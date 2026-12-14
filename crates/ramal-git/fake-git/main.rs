@@ -5,7 +5,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
         let exe = std::env::current_exe().unwrap();
-        let stem = exe.file_stem().unwrap().to_string_lossy().into_owned();
+        let name = exe.file_name().unwrap().to_string_lossy().into_owned();
+        let stem = name.strip_suffix(".exe").unwrap_or(&name);
         let v = stem.strip_prefix("fake-git-").unwrap_or("2.31.0");
         println!("git version {v}");
         return;
