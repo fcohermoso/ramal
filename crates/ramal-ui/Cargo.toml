@@ -9,3 +9,16 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[dependencies]
+ramal-core.workspace = true
+ramal-git.workspace = true
+ramal-graph.workspace = true
+# Exact version (ADR 0002): updated only on purpose, in its own branch.
+gpui-kit = "=1.0.0"
+async-channel = "2"
+jiff = "1"
+
+[dev-dependencies]
+gpui-kit = { version = "=1.0.0", features = ["test-support"] }
+ramal-test-support.workspace = true
+tempfile.workspace = true

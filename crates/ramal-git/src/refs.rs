@@ -25,6 +25,9 @@ pub struct GitRef {
 pub struct Refs {
     /// The commit HEAD points at; `None` in a repo without commits.
     pub head: Option<ObjectId>,
+    /// The branch HEAD is on (drawn in bold); `None` when HEAD is detached.
+    /// Not part of `show-ref`'s output: [`crate::Repo::refs`] fills it.
+    pub head_branch: Option<String>,
     /// In git's order (sorted by full name).
     pub refs: Vec<GitRef>,
 }

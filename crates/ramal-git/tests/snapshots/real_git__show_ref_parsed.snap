@@ -6,6 +6,7 @@ Refs {
     head: Some(
         a189a6454fbf33d1047d59c0a47239886c27a7ae,
     ),
+    head_branch: None,
     refs: [
         GitRef {
             kind: Branch,

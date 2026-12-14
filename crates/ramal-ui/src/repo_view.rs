@@ -1,0 +1,647 @@
+//! The graph of one repository (PRD corte 2): commit list with the graph,
+//! refs and resizable columns, automatic loading at the end of the scroll,
+//! the skeleton while the first page loads and the "Acelera este repo"
+//! advice.
+
+use std::ops::Range;
+use std::time::{Duration, Instant};
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::skeleton::Skeleton;
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use jiff::tz::TimeZone;
+use ramal_core::{History, HistoryConfig, LoadEvent, RepoSession};
+use ramal_git::{GitError, Repo};
+
+use crate::ToggleGraphStyle;
+use crate::columns::{Column, Columns, Separator};
+use crate::graph_paint::{LANE_WIDTH, ROW_HEIGHT, paint_row, paint_uncommitted};
+use crate::graph_shapes::GraphStyle;
+use crate::labels::{LabelKind, format_date, row_labels};
+use crate::pager::Pager;
+
+/// Width of a column separator in the header and of the gap between cells.
+const SEPARATOR: f32 = 5.0;
+/// The graph column starts wide enough for the lanes of the first page,
+/// between 3 (room for its title) and this many.
+const INITIAL_LANES: u16 = 12;
+
+#[derive(Clone, Copy, Debug)]
+pub struct ViewConfig {
+    pub history: HistoryConfig,
+    /// From this many commits a repo without commit-graph is large enough
+    /// to offer writing one.
+    pub large_repo: usize,
+}
+
+impl Default for ViewConfig {
+    fn default() -> Self {
+        Self {
+            history: HistoryConfig::default(),
+            large_repo: 10_000,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Advice {
+    Unknown,
+    Hidden,
+    Offered,
+    Writing,
+    Failed(String),
+}
+
+/// A separator being dragged: which one and the last pointer x.
+#[derive(Clone, Copy)]
+struct Drag {
+    separator: Separator,
+    last_x: Pixels,
+}
+
+pub struct RepoView {
+    session: Option<RepoSession>,
+    config: ViewConfig,
+    history: Option<History>,
+    error: Option<String>,
+    started: Instant,
+    columns: Columns,
+    graph_width_set: bool,
+    pager: Pager,
+    style: GraphStyle,
+    list: UniformListScrollHandle,
+    uncommitted: Option<usize>,
+    advice: Advice,
+    separators: [FocusHandle; 4],
+    drag: Option<Drag>,
+    tz: TimeZone,
+    _tasks: Vec<Task<()>>,
+}
+
+impl RepoView {
+    pub fn new(
+        repo: Result<Repo, GitError>,
+        config: ViewConfig,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut view = Self {
+            session: None,
+            config,
+            history: None,
+            error: None,
+            started: Instant::now(),
+            columns: Columns::new(LANE_WIDTH * 3.0),
+            graph_width_set: false,
+            pager: Pager::default(),
+            style: GraphStyle::default(),
+            list: UniformListScrollHandle::new(),
+            uncommitted: None,
+            advice: Advice::Unknown,
+            separators: std::array::from_fn(|_| cx.focus_handle()),
+            drag: None,
+            tz: TimeZone::system(),
+            _tasks: Vec::new(),
+        };
+        match repo {
+            Ok(repo) => view.start(repo, cx),
+            Err(e) => view.error = Some(open_error_message(&e)),
+        }
+        view
+    }
+
+    fn start(&mut self, repo: Repo, cx: &mut Context<Self>) {
+        let mut session = RepoSession::new(repo.clone());
+        let (tx, rx) = async_channel::unbounded();
+        session.load_history(self.config.history, move |e| {
+            let _ = tx.send_blocking(e);
+        });
+        self.session = Some(session);
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            while let Ok(e) = rx.recv().await {
+                if this.update(cx, |v, cx| v.apply(e, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+
+        // The skeleton shows the time spent while git walks the history.
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let waiting = this
+                    .update(cx, |v, cx| {
+                        cx.notify();
+                        v.history.is_none() && v.error.is_none()
+                    })
+                    .unwrap_or(false);
+                if !waiting {
+                    break;
+                }
+            }
+        }));
+
+        let large = self.config.large_repo;
+        let probe = RepoSession::new(repo.clone());
+        let check = cx.background_spawn(async move { probe.should_offer_commit_graph(large) });
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let offer = check.await.unwrap_or(false);
+            let _ = this.update(cx, |v, cx| {
+                if v.advice == Advice::Unknown {
+                    v.advice = if offer {
+                        Advice::Offered
+                    } else {
+                        Advice::Hidden
+                    };
+                    cx.notify();
+                }
+            });
+        }));
+
+        let probe = RepoSession::new(repo);
+        let status = cx.background_spawn(async move { probe.uncommitted_files() });
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let n = status.await.ok();
+            let _ = this.update(cx, |v, cx| {
+                v.uncommitted = n;
+                cx.notify();
+            });
+        }));
+    }
+
+    fn apply(&mut self, event: LoadEvent, cx: &mut Context<Self>) {
+        match event {
+            LoadEvent::Snapshot(h) => {
+                if !self.graph_width_set && !h.is_empty() {
+                    let lanes = (0..h.len())
+                        .map(|r| h.graph_width(r))
+                        .max()
+                        .unwrap_or(1)
+                        .clamp(3, INITIAL_LANES);
+                    self.columns = Columns::new(lanes as f32 * LANE_WIDTH + LANE_WIDTH / 2.0);
+                    self.graph_width_set = true;
+                }
+                self.history = Some(h);
+            }
+            LoadEvent::Failed(e) => self.error = Some(e.to_string()),
+        }
+        cx.notify();
+    }
+
+    pub fn history_len(&self) -> usize {
+        self.history.as_ref().map_or(0, History::len)
+    }
+
+    pub fn head_row(&self) -> Option<usize> {
+        self.history.as_ref()?.head_row()
+    }
+
+    pub fn columns(&self) -> &Columns {
+        &self.columns
+    }
+
+    /// Files of the uncommitted changes row, once counted.
+    pub fn uncommitted(&self) -> Option<usize> {
+        self.uncommitted
+    }
+
+    /// Whether the commit-graph check has finished.
+    pub fn advice_checked(&self) -> bool {
+        self.advice != Advice::Unknown
+    }
+
+    /// The uncommitted changes row shows above the commits (story 24).
+    fn uncommitted_row(&self) -> bool {
+        self.uncommitted.is_some_and(|n| n > 0)
+    }
+
+    fn on_visible(&mut self, rows: Range<usize>) {
+        let Some(h) = &self.history else { return };
+        if self.pager.wants_more(rows, h.len(), h.is_complete())
+            && let Some(s) = &self.session
+        {
+            s.load_more();
+        }
+    }
+
+    fn accept_advice(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = &self.session else { return };
+        self.advice = Advice::Writing;
+        let writer = RepoSession::new(s.repo().clone());
+        let write = cx.background_spawn(async move { writer.write_commit_graph() });
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let result = write.await;
+            let _ = this.update(cx, |v, cx| {
+                v.advice = match result {
+                    Ok(()) => Advice::Hidden,
+                    Err(e) => Advice::Failed(e.to_string()),
+                };
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn render_advice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = cx.theme();
+        let text = match &self.advice {
+            Advice::Unknown | Advice::Hidden => return None,
+            Advice::Offered => "This repository has no commit-graph, so it opens slowly. Ramal can write one with `git commit-graph write --reachable`.".to_string(),
+            Advice::Writing => "Writing the commit-graph…".to_string(),
+            Advice::Failed(e) => format!("Could not write the commit-graph: {e}"),
+        };
+        let offered = self.advice == Advice::Offered;
+        Some(
+            h_flex()
+                .id("speed-up")
+                .test_support()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .text_sm()
+                .bg(theme.secondary)
+                .border_b_1()
+                .border_color(theme.border)
+                .child(div().flex_1().min_w_0().child(text))
+                .when(offered, |d| {
+                    d.child(
+                        Button::new("speed-up-accept")
+                            .small()
+                            .primary()
+                            .label("Speed up this repo")
+                            .on_click(cx.listener(|this, _, _, cx| this.accept_advice(cx))),
+                    )
+                })
+                .when(self.advice != Advice::Writing, |d| {
+                    d.child(
+                        Button::new("speed-up-dismiss")
+                            .small()
+                            .ghost()
+                            .label("Dismiss")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.advice = Advice::Hidden;
+                                cx.notify();
+                            })),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    fn render_header(&self, focused: [bool; 4], cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let cell = |id: &'static str, title: &'static str| {
+            div()
+                .id(id)
+                .test_support()
+                .flex_none()
+                .overflow_hidden()
+                .truncate()
+                .px_1()
+                .child(title)
+        };
+        let mut header = h_flex()
+            .h(px(ROW_HEIGHT))
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.muted_foreground)
+            .border_b_1()
+            .border_color(theme.border);
+        let cells: [(Column, &'static str, &'static str); 5] = [
+            (Column::Graph, "col-graph", "Graph"),
+            (Column::Description, "col-description", "Description"),
+            (Column::Date, "col-date", "Date"),
+            (Column::Author, "col-author", "Author"),
+            (Column::Commit, "col-commit", "Commit"),
+        ];
+        for (i, (col, id, title)) in cells.into_iter().enumerate() {
+            let c = cell(id, title);
+            header = header.child(if col == Column::Description {
+                c.flex_1().min_w(px(self.columns.width(col)))
+            } else {
+                c.w(px(self.columns.width(col)))
+            });
+            if let Some(&sep) = Separator::ALL.get(i) {
+                header = header.child(self.render_separator(sep, i, focused[i], &theme, cx));
+            }
+        }
+        header.into_any_element()
+    }
+
+    fn render_separator(
+        &self,
+        sep: Separator,
+        i: usize,
+        focused: bool,
+        theme: &component::Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .id(sep.id())
+            .test_support()
+            .track_focus(&self.separators[i])
+            .flex_none()
+            .w(px(SEPARATOR))
+            .h_full()
+            .cursor_col_resize()
+            .child(div().mx_auto().w(px(1.)).h_full().bg(if focused {
+                theme.ring
+            } else {
+                theme.border
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    window.focus(&this.separators[i], cx);
+                    this.drag = Some(Drag {
+                        separator: sep,
+                        last_x: e.position.x,
+                    });
+                    cx.stop_propagation();
+                }),
+            )
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                let right = match e.keystroke.key.as_str() {
+                    "left" => false,
+                    "right" => true,
+                    _ => return,
+                };
+                this.columns.nudge(sep, right);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+
+    fn render_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        if let Some(e) = &self.error {
+            return div()
+                .id("load-error")
+                .test_support()
+                .p_4()
+                .text_color(theme.danger)
+                .child(e.clone())
+                .into_any_element();
+        }
+        let Some(h) = &self.history else {
+            let secs = self.started.elapsed().as_secs();
+            return v_flex()
+                .id("skeleton")
+                .test_support()
+                .gap_2()
+                .p_3()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(format!("Reading the history… {secs} s")),
+                )
+                .children((0..12).map(|i| {
+                    Skeleton::new()
+                        .h(px(ROW_HEIGHT - 10.0))
+                        .w(relative(0.45 + 0.05 * (i % 5) as f32))
+                }))
+                .into_any_element();
+        };
+        if h.is_empty() {
+            return v_flex()
+                .id("empty-repo")
+                .test_support()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .child(div().text_lg().child("This repository has no commits yet"))
+                .child(div().text_sm().text_color(theme.muted_foreground).child(
+                    match self.uncommitted {
+                        Some(n) if n > 0 => format!("{n} uncommitted files"),
+                        _ => "Make the first commit to see the graph here.".to_string(),
+                    },
+                ))
+                .into_any_element();
+        }
+
+        let offset = usize::from(self.uncommitted_row());
+        let count = h.len() + offset;
+        let list = uniform_list(
+            "commit-list",
+            count,
+            cx.processor(move |this, range: Range<usize>, _window, cx| {
+                let commits = range.start.saturating_sub(offset)..range.end.saturating_sub(offset);
+                this.on_visible(commits);
+                range
+                    .map(|ix| this.render_row(ix, offset, cx))
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.list)
+        .size_full();
+        div()
+            .id("commits")
+            .test_support()
+            .flex_1()
+            .min_h_0()
+            .child(list)
+            .into_any_element()
+    }
+
+    fn render_row(&self, ix: usize, offset: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let h = self
+            .history
+            .as_ref()
+            .expect("rows only exist with a history");
+        let graph_w = self.columns.width(Column::Graph);
+        let fixed = |c: Column| {
+            div()
+                .flex_none()
+                .w(px(self.columns.width(c)))
+                .px_1()
+                .overflow_hidden()
+                .truncate()
+        };
+        let row = h_flex()
+            .h(px(ROW_HEIGHT))
+            .w_full()
+            .gap(px(SEPARATOR))
+            .text_sm()
+            .hover(|d| d.bg(theme.list_hover));
+
+        if ix < offset {
+            let n = self.uncommitted.unwrap_or(0);
+            let head = h.head_row();
+            let lane = head.map_or(0, |r| h.graph_row(r).lane);
+            let line_down = head == Some(0);
+            return row
+                .id("uncommitted")
+                .test_support()
+                .text_color(theme.muted_foreground)
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(graph_w))
+                        .h_full()
+                        .overflow_hidden()
+                        .child(
+                            canvas(
+                                |_, _, _| {},
+                                move |bounds, _, window, _| {
+                                    paint_uncommitted(lane, line_down, bounds, window)
+                                },
+                            )
+                            .size_full(),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .px_1()
+                        .truncate()
+                        .italic()
+                        .child(format!("Uncommitted Changes ({n})")),
+                )
+                .into_any_element();
+        }
+
+        let r = ix - offset;
+        let graph_row = h.graph_row(r);
+        let is_head = h.head_row() == Some(r);
+        let last = r + 1 == h.len();
+        let style = self.style;
+        let lanes = h.graph_width(r) as f32;
+        let bg = theme.background;
+        let (author, _) = h.author(r);
+        let labels = row_labels(h, r);
+        let hash = h.hash(r).to_string();
+
+        row.id(("row", r))
+            .test_support()
+            .when(is_head, |d| d.bg(theme.accent.opacity(0.5)))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(graph_w))
+                    .h_full()
+                    .overflow_hidden()
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, window, _| {
+                                paint_row(&graph_row, style, is_head, last, bg, bounds, window)
+                            },
+                        )
+                        .w(px(lanes * LANE_WIDTH))
+                        .h_full(),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w(px(self.columns.width(Column::Description)))
+                    .gap_1()
+                    .px_1()
+                    .overflow_hidden()
+                    .children(labels.into_iter().map(|l| {
+                        let (fg, bd) = match l.kind {
+                            LabelKind::Branch => (theme.foreground, theme.primary),
+                            LabelKind::Remote => (theme.muted_foreground, theme.border),
+                            LabelKind::Tag => (theme.foreground, theme.warning),
+                        };
+                        div()
+                            .flex_none()
+                            .px_1()
+                            .rounded_sm()
+                            .border_1()
+                            .border_color(bd)
+                            .text_xs()
+                            .text_color(fg)
+                            .when(l.current, |d| d.font_weight(FontWeight::BOLD))
+                            .child(l.text)
+                    }))
+                    .child(div().min_w_0().truncate().child(h.subject(r).to_string())),
+            )
+            .child(
+                fixed(Column::Date)
+                    .text_color(theme.muted_foreground)
+                    .child(format_date(h.author_time(r), &self.tz)),
+            )
+            .child(
+                fixed(Column::Author)
+                    .text_color(theme.muted_foreground)
+                    .child(author.to_string()),
+            )
+            .child(
+                fixed(Column::Commit)
+                    .font_family("monospace")
+                    .text_color(theme.muted_foreground)
+                    .child(hash[..8].to_string()),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for RepoView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let advice = self.render_advice(cx);
+        let focused = std::array::from_fn(|i| self.separators[i].is_focused(window));
+        let header = self.render_header(focused, cx);
+        let body = self.render_body(cx);
+        let opened = self.session.is_some();
+        v_flex()
+            .size_full()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .on_action(cx.listener(|this, _: &ToggleGraphStyle, _, cx| {
+                this.style = match this.style {
+                    GraphStyle::Rounded => GraphStyle::Angular,
+                    GraphStyle::Angular => GraphStyle::Rounded,
+                };
+                cx.notify();
+            }))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                let Some(drag) = &mut this.drag else { return };
+                if e.pressed_button != Some(MouseButton::Left) {
+                    this.drag = None;
+                    return;
+                }
+                let dx = e.position.x - drag.last_x;
+                drag.last_x = e.position.x;
+                let sep = drag.separator;
+                this.columns.drag(sep, f32::from(dx));
+                cx.notify();
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, _| this.drag = None),
+            )
+            .children(advice)
+            .when(!opened, |d| {
+                d.child(
+                    div()
+                        .id("open-error")
+                        .test_support()
+                        .p_4()
+                        .text_color(theme.danger)
+                        .child(self.error.clone().unwrap_or_default()),
+                )
+            })
+            .when(opened, |d| d.child(header).child(body))
+    }
+}
+
+/// Why a repo could not be opened (PRD story 10), with what to do next.
+fn open_error_message(e: &GitError) -> String {
+    match e {
+        GitError::NotFound { .. } => {
+            "Git is not installed. Install it from https://git-scm.com/downloads and open Ramal again.".to_string()
+        }
+        e => format!("{e}."),
+    }
+}

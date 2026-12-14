@@ -111,7 +111,9 @@ fn repo_without_commits_has_an_empty_log_and_no_refs() {
         .unwrap();
     assert!(out.stdout.is_empty());
     let opened = Repo::open(git, repo.path()).unwrap();
-    assert_eq!(opened.refs().unwrap(), Default::default());
+    let refs = opened.refs().unwrap();
+    assert_eq!((refs.head, refs.refs.len()), (None, 0));
+    assert_eq!(refs.head_branch.as_deref(), Some("main"));
 }
 
 #[test]
@@ -143,4 +145,20 @@ fn a_folder_outside_any_repo_is_a_typed_error() {
         Err(GitError::NotARepository { .. }) => {}
         other => panic!("expected NotARepository, got {other:?}"),
     }
+}
+
+#[test]
+fn refs_name_the_current_branch_and_none_when_head_is_detached() {
+    let mut repo = TestRepo::new();
+    repo.commit("a");
+    repo.branch("feature/ñ");
+    repo.checkout("feature/ñ");
+    let opened = Repo::open(repo.git_exe(), repo.path()).unwrap();
+    assert_eq!(
+        opened.refs().unwrap().head_branch.as_deref(),
+        Some("feature/ñ")
+    );
+
+    repo.git(&["checkout", "-q", "--detach"]);
+    assert_eq!(opened.refs().unwrap().head_branch, None);
 }
