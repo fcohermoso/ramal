@@ -258,3 +258,38 @@ fn the_uncommitted_changes_open_with_untracked_files(cx: &mut TestAppContext) {
         assert!(w.try_find("diff-list:m.txt").is_some());
     });
 }
+
+#[gpui_kit::test]
+fn a_large_untracked_file_opens_when_asked(cx: &mut TestAppContext) {
+    let r = repo();
+    let line = "y".repeat(99) + "\n";
+    let n = ramal_core::UNTRACKED_LIMIT as usize / line.len() + 1;
+    r.write("big.txt", line.repeat(n));
+    let o = open(cx, &r);
+    wait_until(cx, &o, "the uncommitted row", |w, _, _| {
+        w.try_find("uncommitted").is_some()
+    });
+    act(cx, &o, |w, cx| w.click("uncommitted", cx));
+    wait_until(cx, &o, "the big file", |w, _, _| {
+        w.try_find("file:big.txt").is_some()
+    });
+    act(cx, &o, |w, cx| w.click("file:big.txt", cx));
+    wait_until(cx, &o, "the diff", |_, v, cx| diff(v, cx).is_some());
+    let additions = |o: &Open, cx: &mut TestAppContext| {
+        o.view.read_with(cx, |v, cx| {
+            v.diff().unwrap().read(cx).additions("big.txt", cx)
+        })
+    };
+    assert_eq!(additions(&o, cx), Some(0), "not read yet");
+    wait_until(cx, &o, "the button", |w, _, _| {
+        w.try_find("diff-large:big.txt").is_some()
+    });
+    act(cx, &o, |w, cx| w.click("diff-large:big.txt", cx));
+    wait_until(cx, &o, "the whole file", |_, v, cx| {
+        v.diff().unwrap().read(cx).additions("big.txt", cx) == Some(n)
+    });
+    let collapsed = o.view.read_with(cx, |v, cx| {
+        v.diff().unwrap().read(cx).is_collapsed("big.txt", cx)
+    });
+    assert!(!collapsed, "a file opened on purpose is not collapsed");
+}

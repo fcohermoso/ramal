@@ -2,7 +2,7 @@
 //! the list of files on the left and every diff in one scroll on the right,
 //! using GPUI Kit's `Diff`. Esc goes back to the graph.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::base::{Disableable as _, Selectable as _};
@@ -17,7 +17,7 @@ use gpui_kit::*;
 use ramal_core::DiffReader;
 use ramal_git::{DifftoolTarget, ObjectId};
 
-use crate::diff_options::{DiffPrefs, DifftoolButton, starts_collapsed};
+use crate::diff_options::{DiffPrefs, DifftoolButton, format_size, starts_collapsed};
 
 /// What the diff view compares.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +65,9 @@ pub enum DiffViewEvent {
 struct Patch {
     files: Vec<DiffFile>,
     untracked: Arc<HashSet<String>>,
+    /// Untracked files too large to read with the rest, by size; each has
+    /// an "Open large diff" button.
+    large: Arc<HashMap<String, u64>>,
     tool: Option<Arc<str>>,
 }
 
@@ -76,6 +79,9 @@ pub struct DiffView {
     patch: Option<Result<Patch, String>>,
     focus: FocusHandle,
     _load: Task<()>,
+    /// Large files being read, or why they could not be.
+    large_reads: HashMap<String, Option<String>>,
+    _large_tasks: Vec<Task<()>>,
 }
 
 impl EventEmitter<DiffViewEvent> for DiffView {}
@@ -114,6 +120,8 @@ impl DiffView {
             patch: None,
             focus,
             _load: load,
+            large_reads: HashMap::new(),
+            _large_tasks: Vec::new(),
         }
     }
 
@@ -134,6 +142,69 @@ impl DiffView {
         }
         self.patch = Some(patch);
         cx.notify();
+    }
+
+    /// "Open large diff": reads the whole untracked file and puts it in
+    /// place of the empty one.
+    fn open_large(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.large_reads.get(&path).is_some_and(Option::is_none) {
+            return;
+        }
+        self.large_reads.insert(path.clone(), None);
+        let reader = self.reader.clone();
+        let read = {
+            let path = path.clone();
+            cx.background_spawn(async move {
+                let text = reader.untracked_file(&path).map_err(|e| e.to_string())?;
+                let file = DiffFile::parse(&text)
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| "empty patch".to_string())?;
+                Ok::<_, String>(file)
+            })
+        };
+        self._large_tasks.push(cx.spawn(async move |this, cx| {
+            let file = read.await;
+            let _ = this.update(cx, |v, cx| v.large_read(path, file, cx));
+        }));
+        cx.notify();
+    }
+
+    fn large_read(&mut self, path: String, file: Result<DiffFile, String>, cx: &mut Context<Self>) {
+        let Some(Ok(p)) = &mut self.patch else { return };
+        let file = match file {
+            Ok(f) => f,
+            Err(e) => {
+                self.large_reads.insert(path, Some(e));
+                cx.notify();
+                return;
+            }
+        };
+        self.large_reads.remove(&path);
+        if let Some(slot) = p.files.iter_mut().find(|f| f.path().as_ref() == path) {
+            *slot = file;
+        }
+        let mut large = (*p.large).clone();
+        large.remove(&path);
+        p.large = Arc::new(large);
+        let files = p.files.clone();
+        self.state.update(cx, |s, cx| {
+            s.set_files(files, cx);
+            s.set_file_collapsed(&path, false, cx);
+            s.scroll_to_file(&path, cx);
+        });
+        cx.notify();
+    }
+
+    /// Lines added to a file, as shown.
+    pub fn additions(&self, path: &str, cx: &App) -> Option<usize> {
+        self.state
+            .read(cx)
+            .files()
+            .iter()
+            .find(|f| f.path().as_ref() == path)
+            .map(|f| f.additions())
     }
 
     /// The patch is read and parsed.
@@ -268,12 +339,45 @@ impl DiffView {
             .into_any_element()
     }
 
-    fn render_diff(&self, p: &Patch) -> impl IntoElement {
+    fn render_diff(&self, p: &Patch, cx: &mut Context<Self>) -> impl IntoElement {
         let (reader, target) = (self.reader.clone(), self.source.difftool_target());
         let (tool, untracked) = (p.tool.clone(), p.untracked.clone());
+        let (large, reads) = (p.large.clone(), Arc::new(self.large_reads.clone()));
+        let (this, theme) = (cx.entity().downgrade(), cx.theme().clone());
         Diff::new(&self.state)
             .syntax_highlight(true)
             .hover_highlight(DiffHoverHighlight::Line)
+            .notice(move |file, _, _| {
+                let path = file.path().to_string();
+                let size = *large.get(&path)?;
+                let this = this.clone();
+                let (status, reading) = match reads.get(&path) {
+                    None => (
+                        format!("Large untracked file ({}), not loaded.", format_size(size)),
+                        false,
+                    ),
+                    Some(None) => ("Loading…".to_string(), true),
+                    Some(Some(e)) => (format!("Could not read it: {e}"), false),
+                };
+                Some(
+                    h_flex()
+                        .gap_2()
+                        .p_2()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(status)
+                        .child(
+                            Button::new(SharedString::from(format!("diff-large:{path}")))
+                                .xsmall()
+                                .label("Open large diff")
+                                .disabled(reading)
+                                .on_click(move |_, _, cx| {
+                                    let path = path.clone();
+                                    let _ = this.update(cx, |v, cx| v.open_large(path, cx));
+                                }),
+                        ),
+                )
+            })
             .render_header_suffix(move |file, _, _| {
                 let path = file.path().to_string();
                 let b = DifftoolButton::new(tool.as_deref(), untracked.contains(&path));
@@ -296,17 +400,22 @@ impl DiffView {
 
 /// Reads and parses the patch, off the main thread.
 fn read_patch(reader: &DiffReader, source: &DiffSource) -> Result<Patch, String> {
-    let (text, untracked) = match source {
-        DiffSource::Commit { id, .. } => (reader.commit(*id).map_err(|e| e.to_string())?, vec![]),
+    let (text, untracked, large) = match source {
+        DiffSource::Commit { id, .. } => (
+            reader.commit(*id).map_err(|e| e.to_string())?,
+            vec![],
+            vec![],
+        ),
         DiffSource::Uncommitted => {
             let p = reader.uncommitted().map_err(|e| e.to_string())?;
-            (p.text, p.untracked)
+            (p.text, p.untracked, p.large)
         }
     };
     let files = DiffFile::parse(&text).map_err(|e| format!("Could not read the patch: {e}"))?;
     Ok(Patch {
         files,
         untracked: Arc::new(untracked.into_iter().collect()),
+        large: Arc::new(large.into_iter().collect()),
         tool: reader.difftool().ok().flatten().map(Arc::from),
     })
 }
@@ -333,7 +442,13 @@ impl Render for DiffView {
                 .min_h_0()
                 .size_full()
                 .child(self.render_file_list(&p.files, cx))
-                .child(div().flex_1().min_w_0().h_full().child(self.render_diff(p)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(self.render_diff(p, cx)),
+                )
                 .into_any_element(),
         };
         v_flex()

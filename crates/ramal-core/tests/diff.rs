@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use ramal_core::RepoSession;
+use ramal_core::{RepoSession, UNTRACKED_LIMIT};
 use ramal_git::{DifftoolTarget, ObjectId, Repo};
 use ramal_test_support::TestRepo;
 
@@ -135,4 +135,26 @@ fn the_difftool_opens_an_uncommitted_file() {
         .open_difftool(DifftoolTarget::Uncommitted, "a.txt")
         .unwrap();
     assert_eq!(wait_for(&copy), "in the working tree\n");
+}
+
+#[test]
+fn large_untracked_files_are_left_out_until_asked_for() {
+    let mut r = TestRepo::new();
+    r.write("a.txt", "1\n");
+    r.commit_all("root");
+    let line = "x".repeat(99) + "\n";
+    let big = line.repeat(UNTRACKED_LIMIT as usize / line.len() + 1);
+    r.write("big.txt", &big);
+    r.write("small.txt", "s\n");
+
+    let diffs = open(&r).diffs();
+    let patch = diffs.uncommitted().unwrap();
+    assert_eq!(files(&patch.text), ["big.txt", "small.txt"]);
+    assert!(!patch.text.contains(&line), "the big file is not read");
+    assert_eq!(patch.large, [("big.txt".to_string(), big.len() as u64)]);
+    assert_eq!(patch.untracked, ["big.txt", "small.txt"]);
+
+    let full = diffs.untracked_file("big.txt").unwrap();
+    assert_eq!(files(&full), ["big.txt"]);
+    assert_eq!(full.matches(&line).count(), big.len() / line.len());
 }

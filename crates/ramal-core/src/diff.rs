@@ -12,7 +12,14 @@ use ramal_git::{
 pub struct UncommittedPatch {
     pub text: String,
     pub untracked: Vec<String>,
+    /// Untracked files over [`UNTRACKED_LIMIT`], with their size: the patch
+    /// only names them; [`DiffReader::untracked_file`] reads one.
+    pub large: Vec<(String, u64)>,
 }
+
+/// Untracked files larger than this many bytes are not read with the rest
+/// of the uncommitted changes.
+pub const UNTRACKED_LIMIT: u64 = 1024 * 1024;
 
 /// Reads patches of one repo, from any thread.
 #[derive(Clone)]
@@ -54,15 +61,30 @@ impl DiffReader {
         let mut patch = UncommittedPatch {
             text: String::from_utf8_lossy(&tracked?.stdout).into_owned(),
             untracked: Vec::new(),
+            large: Vec::new(),
         };
         for path in parse_paths(&untracked?.stdout) {
             // A file removed since git listed it is simply left out.
-            if let Ok(contents) = std::fs::read(root.join(&path)) {
+            let Ok(meta) = std::fs::metadata(root.join(&path)) else {
+                continue;
+            };
+            if meta.len() > UNTRACKED_LIMIT {
+                patch.text.push_str(&untracked_patch(&path, b""));
+                patch.large.push((path.clone(), meta.len()));
+            } else if let Ok(contents) = std::fs::read(root.join(&path)) {
                 patch.text.push_str(&untracked_patch(&path, &contents));
-                patch.untracked.push(path);
+            } else {
+                continue;
             }
+            patch.untracked.push(path);
         }
         Ok(patch)
+    }
+
+    /// The patch that adds one untracked file, however large.
+    pub fn untracked_file(&self, path: &str) -> std::io::Result<String> {
+        let contents = std::fs::read(self.repo.root().join(path))?;
+        Ok(untracked_patch(path, &contents))
     }
 
     /// The configured external diff tool, if any (story 36).

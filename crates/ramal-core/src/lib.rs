@@ -8,7 +8,7 @@ mod loader;
 mod session;
 
 pub use detail::{CommitDetail, DETAIL_CACHE, DetailReader};
-pub use diff::{DiffReader, UncommittedPatch};
+pub use diff::{DiffReader, UNTRACKED_LIMIT, UncommittedPatch};
 pub use history::{History, ParentRef, memory_budget};
 pub use loader::{HistoryConfig, LoadEvent};
 pub use session::RepoSession;

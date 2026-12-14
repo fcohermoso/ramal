@@ -38,3 +38,11 @@ fn untracked_files_cannot_open_in_the_difftool() {
     assert!(!b.enabled);
     assert!(b.hint.contains("untracked"), "{}", b.hint);
 }
+
+#[test]
+fn sizes_read_in_kilobytes_or_megabytes() {
+    use ramal_ui::diff_options::format_size;
+    assert_eq!(format_size(900), "900 B");
+    assert_eq!(format_size(1536), "1.5 KB");
+    assert_eq!(format_size(3 * 1024 * 1024 + 300_000), "3.3 MB");
+}
