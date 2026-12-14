@@ -1,0 +1,6 @@
+---
+source: crates/ramal-git/tests/diff.rs
+expression: "untracked_patch(\"empty\", b\"\")"
+---
+diff --git a/empty b/empty
+new file mode 100644

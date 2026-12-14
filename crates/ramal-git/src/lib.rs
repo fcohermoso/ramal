@@ -2,6 +2,7 @@
 //! over bytes; every process is started through [`Git::command`].
 
 mod detail;
+mod diff;
 mod error;
 mod git;
 mod locate;
@@ -17,6 +18,10 @@ pub use detail::{
     ChangeKind, ChangedFile, CommitSummary, FileChange, Lines, NumStat, commit_summary_command,
     merge_changes, name_status_command, numstat_command, parse_commit_summary, parse_name_status,
     parse_numstat, parse_status_entries, uncommitted_numstat_command,
+};
+pub use diff::{
+    DifftoolTarget, EMPTY_TREE, PatchBase, commit_patch_command, difftool_command, parse_paths,
+    uncommitted_patch_command, untracked_files_command, untracked_patch,
 };
 pub use error::GitError;
 pub use git::Git;

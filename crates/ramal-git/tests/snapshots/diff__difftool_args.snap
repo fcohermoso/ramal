@@ -1,0 +1,29 @@
+---
+source: crates/ramal-git/tests/diff.rs
+expression: "[args(&difftool_command(git, r.path(), DifftoolTarget::Commit\n{ id: commit, parent: Some(parent), }, \"src/a b.rs\",)),\nargs(&difftool_command(git, r.path(), DifftoolTarget::Commit\n{ id: commit, parent: None, }, \"a.txt\",)),\nargs(&difftool_command(git, r.path(), DifftoolTarget::Uncommitted,\n\"a.txt\",)),]"
+---
+[
+    [
+        "difftool",
+        "--no-prompt",
+        "2222222222222222222222222222222222222222",
+        "1111111111111111111111111111111111111111",
+        "--",
+        "src/a b.rs",
+    ],
+    [
+        "difftool",
+        "--no-prompt",
+        "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+        "1111111111111111111111111111111111111111",
+        "--",
+        "a.txt",
+    ],
+    [
+        "difftool",
+        "--no-prompt",
+        "HEAD",
+        "--",
+        "a.txt",
+    ],
+]

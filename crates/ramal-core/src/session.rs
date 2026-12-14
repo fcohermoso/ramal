@@ -32,6 +32,11 @@ impl RepoSession {
         DetailReader::new(self.repo.clone(), self.details.clone())
     }
 
+    /// Reads patches for the diff view from any thread.
+    pub fn diffs(&self) -> crate::DiffReader {
+        crate::DiffReader::new(self.repo.clone())
+    }
+
     pub fn repo(&self) -> &Repo {
         &self.repo
     }

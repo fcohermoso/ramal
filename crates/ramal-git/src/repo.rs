@@ -97,6 +97,26 @@ impl Repo {
         Ok(count > n)
     }
 
+    /// The external diff tool: `diff.tool`, or else `merge.tool`, as `git
+    /// difftool` chooses it. `None` when neither is set (or both are empty).
+    pub fn difftool(&self) -> Result<Option<String>, GitError> {
+        for key in ["diff.tool", "merge.tool"] {
+            let mut cmd = self.git.command(Some(&self.root));
+            cmd.args(["config", "--get", key]);
+            match self.git.run(cmd) {
+                Ok(out) => {
+                    let tool = String::from_utf8_lossy(out.stdout.trim_ascii()).into_owned();
+                    if !tool.is_empty() {
+                        return Ok(Some(tool));
+                    }
+                }
+                Err(GitError::Failed { code: Some(1), .. }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(None)
+    }
+
     /// A boolean setting; `None` when it is not set (`git config` exits
     /// with 1).
     fn config_bool(&self, key: &str) -> Result<Option<bool>, GitError> {

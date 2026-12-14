@@ -1,0 +1,7 @@
+---
+source: crates/ramal-git/tests/diff.rs
+expression: "untracked_patch(\"img.bin\", b\"\\x89PNG\\x00\\x01\")"
+---
+diff --git a/img.bin b/img.bin
+new file mode 100644
+Binary files /dev/null and b/img.bin differ

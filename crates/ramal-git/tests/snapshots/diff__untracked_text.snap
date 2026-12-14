@@ -1,0 +1,11 @@
+---
+source: crates/ramal-git/tests/diff.rs
+expression: "untracked_patch(\"dir/ñew.txt\", b\"one\\ntwo\\n\")"
+---
+diff --git a/dir/ñew.txt b/dir/ñew.txt
+new file mode 100644
+--- /dev/null
++++ b/dir/ñew.txt
+@@ -0,0 +1,2 @@
++one
++two
