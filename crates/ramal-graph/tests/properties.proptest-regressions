@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 8afb919a704fabb3656ae587003b6504e8e575e00aedfe7f87c0f6644456ae2c # shrinks to (commits, cut_after) = ([Commit { id: "c0", parents: ["c3"] }, Commit { id: "c1", parents: [] }, Commit { id: "c2", parents: [] }], 1), blocks = []

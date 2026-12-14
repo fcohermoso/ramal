@@ -126,7 +126,7 @@ pub fn generate_history(repo: &TestRepo, commits: usize, seed: u64) -> Generated
             let _ = writeln!(out, "{} :{p}", if i == 0 { "from" } else { "merge" });
         }
         out.push('\n');
-        if refname == "refs/heads/main" && mark % 500 == 0 {
+        if refname == "refs/heads/main" && mark.is_multiple_of(500) {
             stats.tags += 1;
             let _ = writeln!(out, "reset refs/tags/v{}\nfrom :{mark}\n", mark / 500);
         }

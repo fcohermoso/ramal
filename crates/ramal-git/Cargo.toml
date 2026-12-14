@@ -21,6 +21,6 @@ tempfile.workspace = true
 # (fake-git-2.30.9) and echoes its environment.
 [[bin]]
 name = "fake-git"
-path = "tests/fake_git/main.rs"
+path = "fake-git/main.rs"
 test = false
 doc = false

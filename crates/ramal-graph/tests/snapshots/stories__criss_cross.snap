@@ -1,0 +1,13 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (criss_cross))
+---
+*        X c0  out 0>1 c1
+|\
+| | *    Y c2  out 2>0 c0
+|_|/|
+* | |    P c0
+| |/|
+| *      Q c1  in 2>1 c2
+|/|
+*        R c0  in 1>0 c1

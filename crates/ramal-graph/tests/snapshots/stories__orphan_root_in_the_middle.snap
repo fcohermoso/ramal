@@ -1,0 +1,11 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (orphan_root_in_the_middle))
+---
+*      M2 c0
+|
+| *    P1 c1
+|
+*      M1 c0
+|
+*      M0 c0

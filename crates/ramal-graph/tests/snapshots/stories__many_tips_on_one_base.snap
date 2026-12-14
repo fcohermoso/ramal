@@ -1,0 +1,15 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (many_tips_on_one_base))
+---
+*          T1 c0
+|
+| *        T2 c1
+| |
+| | *      T3 c2
+| | |
+| | | *    T4 c3
+|/|/|/|
+*          B c0  in 1>0 c1  in 2>0 c2  in 3>0 c3
+|
+*          A c0

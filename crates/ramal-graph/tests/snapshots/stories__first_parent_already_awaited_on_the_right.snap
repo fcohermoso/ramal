@@ -1,0 +1,11 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (first_parent_already_awaited_on_the_right))
+---
+*      Y c0
+|
+| *    X c1
+| |
+* |    B c0
+|/|
+*      A c0  in 1>0 c1

@@ -53,10 +53,10 @@ pub fn parse_show_ref(out: &[u8]) -> Result<Refs, ParseError> {
         }
         if let Some(tag) = name.strip_suffix("^{}") {
             // The peeled commit of the annotated tag listed just before.
-            if let Some(last) = refs.refs.last_mut().filter(|r| r.kind == RefKind::Tag) {
-                if tag.strip_prefix("refs/tags/") == Some(last.name.as_str()) {
-                    last.target = target;
-                }
+            if let Some(last) = refs.refs.last_mut().filter(|r| r.kind == RefKind::Tag)
+                && tag.strip_prefix("refs/tags/") == Some(last.name.as_str())
+            {
+                last.target = target;
             }
             continue;
         }
