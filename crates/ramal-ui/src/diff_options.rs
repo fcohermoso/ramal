@@ -1,6 +1,7 @@
 //! Choices of the diff view that need no window (PRD stories 33, 35, 36).
 
 use gpui_kit::component::diff::{DiffInlineUnit, DiffMode};
+use ramal_core::state::{DiffLayout, InlineMarks};
 
 /// Files with more changed lines than this start collapsed (story 35).
 pub const LARGE_FILE_LINES: usize = 2000;
@@ -67,5 +68,35 @@ pub fn format_size(bytes: u64) -> String {
         b if b < KB => format!("{bytes} B"),
         b if b < KB * KB => format!("{:.1} KB", b / KB),
         b => format!("{:.1} MB", b / (KB * KB)),
+    }
+}
+
+impl From<DiffLayout> for DiffPrefs {
+    fn from(l: DiffLayout) -> Self {
+        Self {
+            mode: if l.side_by_side {
+                DiffMode::Split
+            } else {
+                DiffMode::Unified
+            },
+            inline: match l.inline {
+                InlineMarks::Words => Some(DiffInlineUnit::Word),
+                InlineMarks::Characters => Some(DiffInlineUnit::Character),
+                InlineMarks::Lines => None,
+            },
+        }
+    }
+}
+
+impl From<DiffPrefs> for DiffLayout {
+    fn from(p: DiffPrefs) -> Self {
+        Self {
+            side_by_side: p.mode == DiffMode::Split,
+            inline: match p.inline {
+                Some(DiffInlineUnit::Character) => InlineMarks::Characters,
+                Some(_) => InlineMarks::Words,
+                None => InlineMarks::Lines,
+            },
+        }
     }
 }

@@ -22,3 +22,4 @@ jiff = "1"
 gpui-kit = { version = "=1.0.0", features = ["test-support"] }
 ramal-test-support.workspace = true
 tempfile.workspace = true
+dunce = "1"

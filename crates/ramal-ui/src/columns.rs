@@ -1,6 +1,8 @@
 //! Widths of the commit list columns (PRD story 14). The description has
 //! no width of its own: it takes the space the others leave.
 
+use ramal_core::state::ColumnWidths;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Column {
     Graph,
@@ -59,6 +61,26 @@ impl Columns {
             date: 150.0,
             author: 150.0,
             commit: 80.0,
+        }
+    }
+
+    /// The widths as saved in `state.json`.
+    pub fn widths(&self) -> ColumnWidths {
+        ColumnWidths {
+            graph: self.graph,
+            date: self.date,
+            author: self.author,
+            commit: self.commit,
+        }
+    }
+
+    /// Saved widths, kept above the minimums.
+    pub fn from_widths(w: ColumnWidths) -> Self {
+        Self {
+            graph: w.graph.max(Self::MIN_GRAPH),
+            date: w.date.max(Self::MIN),
+            author: w.author.max(Self::MIN),
+            commit: w.commit.max(Self::MIN),
         }
     }
 

@@ -46,3 +46,20 @@ fn sizes_read_in_kilobytes_or_megabytes() {
     assert_eq!(format_size(1536), "1.5 KB");
     assert_eq!(format_size(3 * 1024 * 1024 + 300_000), "3.3 MB");
 }
+
+#[test]
+fn the_diff_layout_is_saved_and_read_back() {
+    use gpui_kit::component::diff::{DiffInlineUnit, DiffMode};
+    use ramal_core::state::DiffLayout;
+    for mode in [DiffMode::Split, DiffMode::Unified] {
+        for inline in [
+            None,
+            Some(DiffInlineUnit::Word),
+            Some(DiffInlineUnit::Character),
+        ] {
+            let p = DiffPrefs { mode, inline };
+            assert_eq!(DiffPrefs::from(DiffLayout::from(p)), p);
+        }
+    }
+    assert_eq!(DiffPrefs::from(DiffLayout::default()), DiffPrefs::default());
+}

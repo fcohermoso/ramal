@@ -11,4 +11,6 @@ workspace = true
 
 
 [dependencies]
+ramal-core.workspace = true
 ramal-ui.workspace = true
+async-channel = "2"

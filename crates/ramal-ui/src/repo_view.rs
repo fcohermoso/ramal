@@ -16,6 +16,7 @@ use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::tz::TimeZone;
+use ramal_core::state::ColumnWidths;
 use ramal_core::{DetailReader, History, HistoryConfig, LoadEvent, RepoSession};
 use ramal_git::{GitError, Repo};
 
@@ -90,6 +91,30 @@ pub enum DetailTarget {
     /// A commit, by its row.
     Commit(usize),
 }
+
+/// What a repo view asks to remember between sessions (#14).
+#[derive(Clone, Copy, Debug)]
+pub enum RepoViewEvent {
+    /// A column was resized.
+    Columns(ColumnWidths),
+    /// "Acelera este repo" was dismissed for good.
+    AdviceDismissed,
+    /// The last diff was shown this way: the next ones open the same way.
+    DiffPrefs(DiffPrefs),
+    /// The commit detail was resized.
+    DetailHeight(f32),
+}
+
+/// What a new view starts from: the state of its repo and of the app.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Remembered {
+    pub columns: Option<ColumnWidths>,
+    pub advice_dismissed: bool,
+    pub diff: DiffPrefs,
+    pub detail_height: Option<f32>,
+}
+
+impl EventEmitter<RepoViewEvent> for RepoView {}
 
 pub struct RepoView {
     session: Option<RepoSession>,
@@ -167,6 +192,31 @@ impl RepoView {
             Err(e) => view.error = Some(open_error_message(&e)),
         }
         view
+    }
+
+    /// Starts from what was remembered. Call it right after [`Self::new`].
+    pub fn restore(&mut self, r: Remembered) {
+        if let Some(w) = r.columns {
+            self.columns = Columns::from_widths(w);
+            self.graph_width_set = true;
+        }
+        if r.advice_dismissed && self.advice == Advice::Unknown {
+            self.advice = Advice::Hidden;
+        }
+        self.diff_prefs = r.diff;
+        if let Some(h) = r.detail_height {
+            self.detail_height = DetailHeight::new(h);
+        }
+    }
+
+    /// The diff layout chosen in another tab.
+    pub fn set_diff_prefs(&mut self, prefs: DiffPrefs) {
+        self.diff_prefs = prefs;
+    }
+
+    /// The detail height chosen in another tab.
+    pub fn set_detail_height(&mut self, height: f32, cx: &mut Context<Self>) {
+        self.resize_detail(|h, _| *h = DetailHeight::new(height), cx);
     }
 
     fn start(&mut self, repo: Repo, cx: &mut Context<Self>) {
@@ -365,7 +415,10 @@ impl RepoView {
                     window.focus(&this.focus, cx);
                     cx.notify();
                 }
-                DiffViewEvent::Prefs(p) => this.diff_prefs = *p,
+                DiffViewEvent::Prefs(p) => {
+                    this.diff_prefs = *p;
+                    cx.emit(RepoViewEvent::DiffPrefs(*p));
+                }
             },
         );
         self._subscriptions = vec![sub];
@@ -497,6 +550,7 @@ impl RepoView {
                             .label("Dismiss")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.advice = Advice::Hidden;
+                                cx.emit(RepoViewEvent::AdviceDismissed);
                                 cx.notify();
                             })),
                     )
@@ -584,6 +638,7 @@ impl RepoView {
                     _ => return,
                 };
                 this.columns.nudge(sep, right);
+                cx.emit(RepoViewEvent::Columns(this.columns.widths()));
                 cx.stop_propagation();
                 cx.notify();
             }))
@@ -748,6 +803,7 @@ impl RepoView {
                     _ => return,
                 };
                 this.resize_detail(|h, viewport| h.nudge(down, viewport), cx);
+                cx.emit(RepoViewEvent::DetailHeight(this.detail_height.chosen()));
                 cx.stop_propagation();
             }))
             .into_any_element()
@@ -968,7 +1024,15 @@ impl Render for RepoView {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, _| this.drag = None),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| match this.drag.take() {
+                    Some(Drag::Column { .. }) => {
+                        cx.emit(RepoViewEvent::Columns(this.columns.widths()));
+                    }
+                    Some(Drag::Detail { .. }) => {
+                        cx.emit(RepoViewEvent::DetailHeight(this.detail_height.chosen()));
+                    }
+                    None => {}
+                }),
             )
             .children(advice)
             .when(!opened, |d| {

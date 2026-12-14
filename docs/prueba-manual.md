@@ -9,6 +9,6 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 - [ ] **Vista de diff:** lado a lado y unificado, palabras/caracteres/líneas, resaltado, fichero grande plegado, binarios y renombrados, "Open in <tool>" con y sin difftool, volver con Esc.
 - [ ] **Menús y diálogos:** un menú de cada tipo; un diálogo con validación de nombre, Enter y Esc; error de git visible.
 - [ ] **Tema:** claro, oscuro y seguir al sistema al cambiarlo en caliente.
-- [ ] **Pestañas y sesión:** abrir tres repos, cerrar y reabrir Ramal, `ramal ruta` con Ramal abierto.
+- [ ] **Pestañas y sesión:** "Open folder…" (Ctrl/Cmd+O), arrastrar una carpeta a la ventana y al icono, una carpeta con varios repos (abrir uno y todos), recientes (fijar y quitar), abrir tres repos, cerrar y reabrir Ramal (pestañas, ventana, anchos de columna, altura del detalle y modo del diff), `ramal ruta` con Ramal abierto.
 - [ ] **Refresco:** un commit desde la terminal aparece solo y sin mover el scroll.
 - [ ] **Idioma:** español completo, sin claves sueltas ni textos cortados.
