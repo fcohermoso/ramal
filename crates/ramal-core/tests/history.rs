@@ -228,3 +228,16 @@ fn the_model_fits_the_memory_budget() {
     );
     assert_eq!(ramal_core::memory_budget(175_000), 64 * 1024 * 1024);
 }
+
+#[test]
+fn the_snapshot_knows_the_current_branch() {
+    let repo = story_repo();
+    let mut session = open(&repo);
+    let h = complete(&start(&mut session, HistoryConfig::default()));
+    assert_eq!(h.current_branch(), Some("main"));
+
+    repo.git(&["checkout", "-q", "--detach", "HEAD~1"]);
+    let h = complete(&start(&mut session, HistoryConfig::default()));
+    assert_eq!(h.current_branch(), None);
+    assert_eq!(h.head_row(), Some(1));
+}

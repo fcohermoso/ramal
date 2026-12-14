@@ -4,6 +4,15 @@ use std::path::{Path, PathBuf};
 
 use crate::{Git, GitError, ParseError, Refs, parse_show_ref, show_ref_command};
 
+/// The commit-graph file of a repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommitGraph {
+    pub present: bool,
+    /// `core.commitGraph`: false means git ignores the file, so Ramal must
+    /// not offer to write it.
+    pub enabled: bool,
+}
+
 /// A SHA-1 repository with a work tree, opened at its root.
 #[derive(Clone, Debug)]
 pub struct Repo {
@@ -44,16 +53,88 @@ impl Repo {
         &self.git
     }
 
+    /// Whether the repo has a commit-graph file (single or split chain)
+    /// and whether git may use it (`core.commitGraph`, true by default).
+    pub fn commit_graph(&self) -> Result<CommitGraph, GitError> {
+        let mut cmd = self.git.command(Some(&self.root));
+        cmd.args([
+            "rev-parse",
+            "--git-path",
+            "objects/info/commit-graph",
+            "--git-path",
+            "objects/info/commit-graphs/commit-graph-chain",
+        ]);
+        let out = self.git.run(cmd)?;
+        let present = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(|l| self.root.join(l.trim()))
+            .any(|p| p.is_file());
+        Ok(CommitGraph {
+            present,
+            enabled: self.config_bool("core.commitGraph")?.unwrap_or(true),
+        })
+    }
+
+    /// `git commit-graph write --reachable`. The only write Ramal makes to
+    /// `.git` on its own, and only with the user's permission (PRD story 25).
+    pub fn write_commit_graph(&self) -> Result<(), GitError> {
+        let mut cmd = self.git.command(Some(&self.root));
+        cmd.args(["commit-graph", "write", "--reachable"]);
+        self.git.run(cmd).map(drop)
+    }
+
+    /// Whether the branches, tags and remotes reach more than `n` commits.
+    /// Unsorted, so git stops after `n + 1` even without a commit-graph.
+    pub fn has_more_commits_than(&self, n: usize) -> Result<bool, GitError> {
+        let mut cmd = self.git.command(Some(&self.root));
+        cmd.args(["rev-list", "--count", "--branches", "--tags", "--remotes"])
+            .arg(format!("--max-count={}", n.saturating_add(1)));
+        let out = self.git.run(cmd)?;
+        let count: usize = std::str::from_utf8(out.stdout.trim_ascii())
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| ParseError::new("rev-list --count", &out.stdout))?;
+        Ok(count > n)
+    }
+
+    /// A boolean setting; `None` when it is not set (`git config` exits
+    /// with 1).
+    fn config_bool(&self, key: &str) -> Result<Option<bool>, GitError> {
+        let mut cmd = self.git.command(Some(&self.root));
+        cmd.args(["config", "--type=bool", "--get", key]);
+        match self.git.run(cmd) {
+            Ok(out) => Ok(Some(out.stdout.trim_ascii() == b"true")),
+            Err(GitError::Failed { code: Some(1), .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// HEAD, branches, remote branches and tags. `git show-ref` exits with 1
     /// when there are no refs at all, which is not an error here.
     pub fn refs(&self) -> Result<Refs, GitError> {
-        match self.git.run(show_ref_command(&self.git, &self.root)) {
-            Ok(out) => Ok(parse_show_ref(&out.stdout)?),
+        let mut refs = match self.git.run(show_ref_command(&self.git, &self.root)) {
+            Ok(out) => parse_show_ref(&out.stdout)?,
             Err(GitError::Failed {
                 code: Some(1),
                 stderr,
                 ..
-            }) if stderr.trim().is_empty() => Ok(Refs::default()),
+            }) if stderr.trim().is_empty() => Refs::default(),
+            Err(e) => return Err(e),
+        };
+        refs.head_branch = self.head_branch()?;
+        Ok(refs)
+    }
+
+    /// `git symbolic-ref -q --short HEAD`, which exits with 1 when HEAD is
+    /// detached.
+    fn head_branch(&self) -> Result<Option<String>, GitError> {
+        let mut cmd = self.git.command(Some(&self.root));
+        cmd.args(["symbolic-ref", "-q", "--short", "HEAD"]);
+        match self.git.run(cmd) {
+            Ok(out) => Ok(Some(
+                String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            )),
+            Err(GitError::Failed { code: Some(1), .. }) => Ok(None),
             Err(e) => Err(e),
         }
     }

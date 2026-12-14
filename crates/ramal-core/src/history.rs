@@ -256,6 +256,11 @@ impl History {
         &self.refs.refs
     }
 
+    /// The branch HEAD is on; `None` when HEAD is detached.
+    pub fn current_branch(&self) -> Option<&str> {
+        self.refs.refs.head_branch.as_deref()
+    }
+
     /// Row of the commit HEAD points at, if it is loaded.
     pub fn head_row(&self) -> Option<usize> {
         self.find(self.refs.refs.head.as_ref()?)

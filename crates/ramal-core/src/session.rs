@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ramal_git::Repo;
+use ramal_git::{GitError, Repo};
 
 use crate::loader::{HistoryConfig, LoadEvent, LoadHandle};
 
@@ -50,6 +50,23 @@ impl RepoSession {
             forward,
         ));
         generation
+    }
+
+    /// Whether to show the "Acelera este repo" advice (PRD story 25): the
+    /// repo has more than `min_commits` commits, no commit-graph, and git
+    /// may use one (`core.commitGraph`). Only reads; blocks on git.
+    pub fn should_offer_commit_graph(&self, min_commits: usize) -> Result<bool, GitError> {
+        let graph = self.repo.commit_graph()?;
+        if graph.present || !graph.enabled {
+            return Ok(false);
+        }
+        self.repo.has_more_commits_than(min_commits)
+    }
+
+    /// Writes the commit-graph once the user accepted the advice. Blocks
+    /// on git (seconds in a large repo).
+    pub fn write_commit_graph(&self) -> Result<(), GitError> {
+        self.repo.write_commit_graph()
     }
 
     /// Asks the current load for one more page (`HistoryConfig::more`).
