@@ -33,3 +33,17 @@ _Avoid_: paridad con neo (sin versión)
 **Fase**:
 Un bloque de funciones posterior al MVP, numerado y entregable por separado.
 _Avoid_: release, milestone
+
+## Grafo
+
+**Carril**:
+Una columna vertical del grafo que sigue la ascendencia de una rama visual.
+_Avoid_: lane, columna (en el grafo), track
+
+**Filas estables**:
+Propiedad del layout por la que una fila ya mostrada no cambia de posición ni de color al cargar más commits.
+_Avoid_: prefix-stable, layout incremental
+
+**Padre no cargado**:
+Un padre de un commit visible que aún no está entre los commits cargados; se distingue de una raíz, que no tiene padres.
+_Avoid_: padre truncado, padre fuera de ventana
