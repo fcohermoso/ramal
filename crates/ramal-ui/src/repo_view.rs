@@ -1,9 +1,12 @@
 //! The graph of one repository (PRD corte 2): commit list with the graph,
 //! refs and resizable columns, automatic loading at the end of the scroll,
 //! the skeleton while the first page loads and the "Acelera este repo"
-//! advice.
+//! advice. A click on a row opens its detail under it (corte 3), so rows
+//! are not all equally tall and the list is a gpui `list`.
 
-use std::ops::Range;
+mod detail;
+
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme as _;
@@ -13,11 +16,13 @@ use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::tz::TimeZone;
-use ramal_core::{History, HistoryConfig, LoadEvent, RepoSession};
+use ramal_core::{DetailReader, History, HistoryConfig, LoadEvent, RepoSession};
 use ramal_git::{GitError, Repo};
 
+use self::detail::{DETAIL_HEIGHT, Loaded, OpenDetail, Target};
 use crate::ToggleGraphStyle;
 use crate::columns::{Column, Columns, Separator};
+use crate::detail_layout::centre_top;
 use crate::graph_paint::{LANE_WIDTH, ROW_HEIGHT, paint_row, paint_uncommitted};
 use crate::graph_shapes::GraphStyle;
 use crate::labels::{LabelKind, format_date, row_labels};
@@ -35,6 +40,10 @@ pub struct ViewConfig {
     /// From this many commits a repo without commit-graph is large enough
     /// to offer writing one.
     pub large_repo: usize,
+    /// Scroll an opened detail to the middle (story 28).
+    pub centre_detail: bool,
+    /// Show the uncommitted changes row (story 24).
+    pub show_uncommitted: bool,
 }
 
 impl Default for ViewConfig {
@@ -42,6 +51,8 @@ impl Default for ViewConfig {
         Self {
             history: HistoryConfig::default(),
             large_repo: 10_000,
+            centre_detail: true,
+            show_uncommitted: true,
         }
     }
 }
@@ -62,6 +73,14 @@ struct Drag {
     last_x: Pixels,
 }
 
+/// What an open detail shows, for tests and callers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetailTarget {
+    Uncommitted,
+    /// A commit, by its row.
+    Commit(usize),
+}
+
 pub struct RepoView {
     session: Option<RepoSession>,
     config: ViewConfig,
@@ -72,11 +91,16 @@ pub struct RepoView {
     graph_width_set: bool,
     pager: Pager,
     style: GraphStyle,
-    list: UniformListScrollHandle,
+    list: ListState,
+    /// Items in `list`: the uncommitted row (0 or 1), then the commits.
+    list_items: (usize, usize),
     uncommitted: Option<usize>,
     advice: Advice,
     separators: [FocusHandle; 4],
+    focus: FocusHandle,
     drag: Option<Drag>,
+    details: Option<DetailReader>,
+    open: Option<OpenDetail>,
     tz: TimeZone,
     _tasks: Vec<Task<()>>,
 }
@@ -98,11 +122,16 @@ impl RepoView {
             graph_width_set: false,
             pager: Pager::default(),
             style: GraphStyle::default(),
-            list: UniformListScrollHandle::new(),
+            list: ListState::new(0, ListAlignment::Top, px(ROW_HEIGHT * 10.0))
+                .with_uniform_item_height(px(ROW_HEIGHT)),
+            list_items: (0, 0),
             uncommitted: None,
             advice: Advice::Unknown,
             separators: std::array::from_fn(|_| cx.focus_handle()),
+            focus: cx.focus_handle(),
             drag: None,
+            details: None,
+            open: None,
             tz: TimeZone::system(),
             _tasks: Vec::new(),
         };
@@ -119,6 +148,7 @@ impl RepoView {
         session.load_history(self.config.history, move |e| {
             let _ = tx.send_blocking(e);
         });
+        self.details = Some(session.details());
         self.session = Some(session);
         self._tasks.push(cx.spawn(async move |this, cx| {
             while let Ok(e) = rx.recv().await {
@@ -163,15 +193,120 @@ impl RepoView {
             });
         }));
 
+        if !self.config.show_uncommitted {
+            return;
+        }
         let probe = RepoSession::new(repo);
         let status = cx.background_spawn(async move { probe.uncommitted_files() });
         self._tasks.push(cx.spawn(async move |this, cx| {
             let n = status.await.ok();
             let _ = this.update(cx, |v, cx| {
                 v.uncommitted = n;
+                v.sync_list();
                 cx.notify();
             });
         }));
+    }
+
+    /// Keeps the list items in step with the uncommitted row and the
+    /// loaded commits. Commits are only appended, so scrolled rows stay.
+    fn sync_list(&mut self) {
+        let offset = usize::from(self.uncommitted_row());
+        let commits = self.history_len();
+        let (old_offset, old_commits) = self.list_items;
+        if offset != old_offset {
+            self.list.splice(0..old_offset, offset);
+        }
+        if commits > old_commits {
+            let end = offset + old_commits;
+            self.list.splice(end..end, commits - old_commits);
+        }
+        self.list_items = (offset, commits);
+    }
+
+    /// List index of a detail target, if its row is shown.
+    fn item_of(&self, t: Target) -> Option<usize> {
+        let offset = self.list_items.0;
+        match t {
+            Target::Uncommitted => (offset == 1).then_some(0),
+            Target::Commit { row, .. } => (row < self.list_items.1).then_some(row + offset),
+        }
+    }
+
+    /// A click on a row: opens its detail, or closes it if it is open.
+    fn toggle_detail(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        if self.open.as_ref().is_some_and(|o| o.target == target) {
+            self.close_detail(cx);
+            return;
+        }
+        let Some(reader) = self.details.clone() else {
+            return;
+        };
+        let previous = self.open.replace(OpenDetail::new(target));
+        if let Some(ix) = previous.and_then(|p| self.item_of(p.target)) {
+            self.list.remeasure_items(ix..ix + 1);
+        }
+        if let Some(ix) = self.item_of(target) {
+            self.list.remeasure_items(ix..ix + 1);
+            if self.config.centre_detail {
+                let viewport = f32::from(self.list.viewport_bounds().size.height);
+                let top = centre_top(ix, ROW_HEIGHT + DETAIL_HEIGHT, viewport, ROW_HEIGHT);
+                self.list.scroll_to(ListOffset {
+                    item_ix: top,
+                    offset_in_item: px(0.),
+                });
+            }
+        }
+        let read = cx.background_spawn(async move {
+            match target {
+                Target::Uncommitted => reader
+                    .uncommitted()
+                    .map(|f| Loaded::Uncommitted(Arc::new(f))),
+                Target::Commit { id, .. } => reader.commit(id).map(Loaded::Commit),
+            }
+        });
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let loaded = read.await.unwrap_or_else(|e| Loaded::Failed(e.to_string()));
+            let _ = this.update(cx, |v, cx| {
+                if let Some(open) = v.open.as_mut().filter(|o| o.target == target) {
+                    open.set_loaded(loaded);
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    fn close_detail(&mut self, cx: &mut Context<Self>) {
+        if let Some(ix) = self.open.take().and_then(|o| self.item_of(o.target)) {
+            self.list.remeasure_items(ix..ix + 1);
+        }
+        cx.notify();
+    }
+
+    fn toggle_folder(&mut self, path: &str, cx: &mut Context<Self>) {
+        if let Some(open) = &mut self.open
+            && !open.collapsed.remove(path)
+        {
+            open.collapsed.insert(path.to_string());
+        }
+        cx.notify();
+    }
+
+    /// The target of the open detail, if any.
+    pub fn open_detail(&self) -> Option<DetailTarget> {
+        self.open.as_ref().map(|o| match o.target {
+            Target::Uncommitted => DetailTarget::Uncommitted,
+            Target::Commit { row, .. } => DetailTarget::Commit(row),
+        })
+    }
+
+    /// Whether the open detail has finished loading.
+    pub fn detail_loaded(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|o| !matches!(o.loaded, Loaded::Loading))
     }
 
     fn apply(&mut self, event: LoadEvent, cx: &mut Context<Self>) {
@@ -187,6 +322,7 @@ impl RepoView {
                     self.graph_width_set = true;
                 }
                 self.history = Some(h);
+                self.sync_list();
             }
             LoadEvent::Failed(e) => self.error = Some(e.to_string()),
         }
@@ -215,14 +351,19 @@ impl RepoView {
         self.advice != Advice::Unknown
     }
 
-    /// The uncommitted changes row shows above the commits (story 24).
+    /// The uncommitted changes row shows above the commits (story 24),
+    /// once the history has commits.
     fn uncommitted_row(&self) -> bool {
-        self.uncommitted.is_some_and(|n| n > 0)
+        self.uncommitted.is_some_and(|n| n > 0) && self.history_len() > 0
     }
 
-    fn on_visible(&mut self, rows: Range<usize>) {
+    /// A commit row is being laid out: the list draws the visible rows
+    /// plus some overdraw, so this tells how far down the user has seen.
+    fn on_row_rendered(&mut self, row: usize) {
         let Some(h) = &self.history else { return };
-        if self.pager.wants_more(rows, h.len(), h.is_complete())
+        if self
+            .pager
+            .wants_more(row..row + 1, h.len(), h.is_complete())
             && let Some(s) = &self.session
         {
             s.load_more();
@@ -426,20 +567,10 @@ impl RepoView {
                 .into_any_element();
         }
 
-        let offset = usize::from(self.uncommitted_row());
-        let count = h.len() + offset;
-        let list = uniform_list(
-            "commit-list",
-            count,
-            cx.processor(move |this, range: Range<usize>, _window, cx| {
-                let commits = range.start.saturating_sub(offset)..range.end.saturating_sub(offset);
-                this.on_visible(commits);
-                range
-                    .map(|ix| this.render_row(ix, offset, cx))
-                    .collect::<Vec<_>>()
-            }),
+        let list = list(
+            self.list.clone(),
+            cx.processor(|this, ix: usize, _window, cx| this.render_item(ix, cx)),
         )
-        .track_scroll(&self.list)
         .size_full();
         div()
             .id("commits")
@@ -447,6 +578,71 @@ impl RepoView {
             .flex_1()
             .min_h_0()
             .child(list)
+            .into_any_element()
+    }
+
+    /// Item `ix` of the list: a row, and its detail under it when open.
+    fn render_item(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let offset = self.list_items.0;
+        let target = match ix.checked_sub(offset) {
+            None => Target::Uncommitted,
+            Some(row) => {
+                self.on_row_rendered(row);
+                let Some(h) = &self.history else {
+                    return div().into_any_element();
+                };
+                Target::Commit {
+                    row,
+                    id: h.hash(row),
+                }
+            }
+        };
+        let row = self.render_row(ix, offset, cx);
+        let row = div().w_full().child(row).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.toggle_detail(target, window, cx);
+            }),
+        );
+        if self.open.as_ref().is_none_or(|o| o.target != target) {
+            return row.into_any_element();
+        }
+        v_flex()
+            .w_full()
+            .child(row)
+            .child(
+                h_flex()
+                    .w_full()
+                    .child(self.render_continuing_lines(target))
+                    .child(div().flex_1().min_w_0().child(self.render_detail(cx))),
+            )
+            .into_any_element()
+    }
+
+    /// The lines that leave the row of an open detail go on, straight,
+    /// past the detail to the next row.
+    fn render_continuing_lines(&self, target: Target) -> AnyElement {
+        let graph_w = self.columns.width(Column::Graph);
+        let lanes = match (target, &self.history) {
+            (Target::Commit { row, .. }, Some(h)) => {
+                crate::graph_paint::lanes_below(&h.graph_row(row))
+            }
+            _ => Vec::new(),
+        };
+        div()
+            .flex_none()
+            .w(px(graph_w))
+            .h(px(DETAIL_HEIGHT))
+            .overflow_hidden()
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        crate::graph_paint::paint_straight(&lanes, bounds, window)
+                    },
+                )
+                .size_full(),
+            )
             .into_any_element()
     }
 
@@ -598,6 +794,14 @@ impl Render for RepoView {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .id("repo-view")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" && this.open.is_some() {
+                    this.close_detail(cx);
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(cx.listener(|this, _: &ToggleGraphStyle, _, cx| {
                 this.style = match this.style {
                     GraphStyle::Rounded => GraphStyle::Angular,

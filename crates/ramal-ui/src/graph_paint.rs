@@ -145,3 +145,25 @@ pub fn paint_uncommitted(lane: Lane, line_down: bool, b: Bounds<Pixels>, window:
         BorderStyle::default(),
     ));
 }
+
+/// Lanes and colours of the lines that leave a row by its bottom border.
+pub fn lanes_below(row: &Row) -> Vec<(Lane, u8)> {
+    use ramal_graph::EdgeKind;
+    row.edges
+        .iter()
+        .filter(|e| matches!(e.kind, EdgeKind::Through | EdgeKind::Out))
+        .map(|e| (e.to, e.colour))
+        .collect()
+}
+
+/// Vertical lines across the whole height of `b`, one per lane.
+pub fn paint_straight(lanes: &[(Lane, u8)], b: Bounds<Pixels>, window: &mut Window) {
+    let h = f32::from(b.size.height);
+    for &(lane, c) in lanes {
+        let x = lane as f32 * LANE_WIDTH + LANE_WIDTH / 2.0;
+        let mut p = PathBuilder::stroke(px(STROKE));
+        p.move_to(at(&b, (x, 0.0)));
+        p.line_to(at(&b, (x, h)));
+        stroke(p, colour(c), false, window);
+    }
+}
