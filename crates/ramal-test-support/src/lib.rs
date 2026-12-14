@@ -183,6 +183,23 @@ impl TestRepo {
         self.git(&["update-ref", &r, rev]);
     }
 
+    /// Writes a file of the work tree, creating its folders.
+    pub fn write(&self, path: &str, contents: impl AsRef<[u8]>) {
+        let p = self.path().join(path);
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(p, contents).unwrap();
+    }
+
+    /// Stages everything (`git add -A`) and commits it. Returns its hash.
+    pub fn commit_all(&mut self, message: &str) -> String {
+        self.tick();
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "--allow-empty", "-m", message]);
+        self.rev_parse("HEAD")
+    }
+
     pub fn rev_parse(&self, rev: &str) -> String {
         self.git(&["rev-parse", rev]).trim().to_string()
     }

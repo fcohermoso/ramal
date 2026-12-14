@@ -2,6 +2,8 @@
 //! gpui lives in plain modules, tested without a window.
 
 pub mod columns;
+pub mod detail_layout;
+pub mod file_tree;
 mod graph_paint;
 pub mod graph_shapes;
 pub mod labels;
@@ -14,7 +16,7 @@ use gpui_kit::component::Theme;
 use gpui_kit::*;
 use ramal_git::{Git, Repo};
 
-pub use repo_view::{RepoView, ViewConfig};
+pub use repo_view::{DetailTarget, RepoView, ViewConfig};
 
 actions!(ramal, [Quit, ToggleGraphStyle]);
 

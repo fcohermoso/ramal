@@ -1,0 +1,50 @@
+---
+source: crates/ramal-git/tests/detail.rs
+expression: files
+---
+[
+    ChangedFile {
+        kind: Renamed,
+        path: "dir/ñew name.txt",
+        old_path: Some(
+            "old name.txt",
+        ),
+        lines: Counted {
+            added: 0,
+            deleted: 0,
+        },
+    },
+    ChangedFile {
+        kind: Deleted,
+        path: "gone.txt",
+        old_path: None,
+        lines: Counted {
+            added: 0,
+            deleted: 1,
+        },
+    },
+    ChangedFile {
+        kind: Modified,
+        path: "img.bin",
+        old_path: None,
+        lines: Binary,
+    },
+    ChangedFile {
+        kind: Modified,
+        path: "keep.txt",
+        old_path: None,
+        lines: Counted {
+            added: 2,
+            deleted: 1,
+        },
+    },
+    ChangedFile {
+        kind: Added,
+        path: "src/new.rs",
+        old_path: None,
+        lines: Counted {
+            added: 1,
+            deleted: 0,
+        },
+    },
+]

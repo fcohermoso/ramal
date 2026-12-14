@@ -32,6 +32,7 @@ fn config(initial: usize, more: usize, large_repo: usize) -> ViewConfig {
             ..HistoryConfig::default()
         },
         large_repo,
+        ..ViewConfig::default()
     }
 }
 
@@ -115,13 +116,16 @@ fn scrolling_to_the_end_loads_more_without_moving_rows(cx: &mut TestAppContext) 
     let repo = repo_with(150);
     let o = open(cx, &repo, config(60, 20, usize::MAX));
     wait_until(cx, &o, "the first page", |_, v| v.history_len() == 60);
+    // The list only scrolls as far as it has measured, so the wheel turns
+    // several times, as a user's would, until row 50 is on screen.
     let top_before = with_window(cx, &o, |w, cx| {
-        w.scroll(
-            "commits",
-            ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
-            cx,
-        );
-        w.render_frame(cx);
+        for _ in 0..20 {
+            if w.try_find(("row", 50usize)).is_some() {
+                break;
+            }
+            w.scroll("commits", ScrollDelta::Pixels(point(px(0.), px(-300.))), cx);
+            w.render_frame(cx);
+        }
         w.find(("row", 50usize)).bounds()
     });
     wait_until(cx, &o, "another page", |_, v| v.history_len() > 60);

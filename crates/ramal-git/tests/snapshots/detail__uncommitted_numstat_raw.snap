@@ -1,0 +1,9 @@
+---
+source: crates/ramal-git/tests/detail.rs
+expression: escape(&num.stdout)
+---
+1	3	keep.txt␀
+-	-	␀
+img.bin␀
+moved.bin␀
+1	0	staged.txt␀

@@ -6,12 +6,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ramal_git::{GitError, Repo};
 
+use crate::detail::DetailReader;
 use crate::loader::{HistoryConfig, LoadEvent, LoadHandle};
 
 pub struct RepoSession {
     repo: Repo,
     generation: Arc<AtomicU64>,
     loading: Option<LoadHandle>,
+    details: Arc<crate::detail::Cache>,
 }
 
 impl RepoSession {
@@ -20,7 +22,14 @@ impl RepoSession {
             repo,
             generation: Arc::default(),
             loading: None,
+            details: DetailReader::new_cache(),
         }
+    }
+
+    /// Reads commit details from any thread; every reader of this session
+    /// shares one LRU cache.
+    pub fn details(&self) -> DetailReader {
+        DetailReader::new(self.repo.clone(), self.details.clone())
     }
 
     pub fn repo(&self) -> &Repo {

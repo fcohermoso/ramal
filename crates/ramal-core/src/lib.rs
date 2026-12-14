@@ -1,10 +1,12 @@
 //! Session of each repository, without gpui (ADR 0004): the history in
 //! columns, loaded in streaming on system threads.
 
+mod detail;
 mod history;
 mod loader;
 mod session;
 
+pub use detail::{CommitDetail, DETAIL_CACHE, DetailReader};
 pub use history::{History, ParentRef, memory_budget};
 pub use loader::{HistoryConfig, LoadEvent};
 pub use session::RepoSession;
