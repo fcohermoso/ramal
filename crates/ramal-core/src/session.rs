@@ -63,6 +63,14 @@ impl RepoSession {
         self.repo.has_more_commits_than(min_commits)
     }
 
+    /// Files that differ from HEAD (staged, unstaged and untracked), for
+    /// the uncommitted changes row (PRD story 24). Blocks on git.
+    pub fn uncommitted_files(&self) -> Result<usize, GitError> {
+        let git = self.repo.git();
+        let out = git.run(ramal_git::status_command(git, self.repo.root()))?;
+        Ok(ramal_git::count_status_entries(&out.stdout))
+    }
+
     /// Writes the commit-graph once the user accepted the advice. Blocks
     /// on git (seconds in a large repo).
     pub fn write_commit_graph(&self) -> Result<(), GitError> {

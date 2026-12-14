@@ -13,6 +13,7 @@ rust-version = "1.100"
 ramal-git = { path = "crates/ramal-git" }
 ramal-graph = { path = "crates/ramal-graph" }
 ramal-core = { path = "crates/ramal-core" }
+ramal-ui = { path = "crates/ramal-ui" }
 ramal-test-support = { path = "crates/ramal-test-support" }
 insta = "1"
 proptest = "1"

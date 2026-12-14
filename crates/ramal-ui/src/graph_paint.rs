@@ -1,0 +1,147 @@
+//! Strokes the shapes of a graph row with gpui. What to draw is decided in
+//! [`crate::graph_shapes`]; this only translates and paints.
+
+use gpui_kit::{
+    Background, BorderStyle, Bounds, Hsla, PathBuilder, Pixels, Window, hsla, linear_color_stop,
+    linear_gradient, point, px, quad, rgb, size,
+};
+use ramal_graph::{Lane, Row};
+
+use crate::graph_shapes::{GraphStyle, Metrics, Point, Shape, row_shapes};
+
+pub const LANE_WIDTH: f32 = 16.0;
+pub const ROW_HEIGHT: f32 = 24.0;
+const METRICS: Metrics = Metrics {
+    lane_width: LANE_WIDTH,
+    row_height: ROW_HEIGHT,
+};
+const STROKE: f32 = 2.0;
+const VERTEX_RADIUS: f32 = 4.0;
+
+/// neo-git-graph's default `graph.colours` (story 20).
+pub const PALETTE: [u32; 12] = [
+    0x0085d9, 0xd9008f, 0x00d90a, 0xd98500, 0xa300d9, 0xff0000, 0x00d9cc, 0xe138e8, 0x85d900,
+    0xdc5b23, 0x6f24d6, 0xffcc00,
+];
+
+fn colour(c: u8) -> Hsla {
+    rgb(PALETTE[c as usize % PALETTE.len()]).into()
+}
+
+fn at(b: &Bounds<Pixels>, p: Point) -> gpui_kit::Point<Pixels> {
+    point(b.origin.x + px(p.0), b.origin.y + px(p.1))
+}
+
+/// Paints one commit row. `bg` fills the HEAD vertex, drawn hollow.
+pub fn paint_row(
+    row: &Row,
+    style: GraphStyle,
+    head: bool,
+    last: bool,
+    bg: Hsla,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
+    for shape in row_shapes(row, style, METRICS, head, last) {
+        paint_shape(&shape, bg, &bounds, window);
+    }
+}
+
+fn paint_shape(shape: &Shape, bg: Hsla, b: &Bounds<Pixels>, window: &mut Window) {
+    match *shape {
+        Shape::Line {
+            from,
+            to,
+            colour: c,
+            fade,
+        } => {
+            let mut p = PathBuilder::stroke(px(STROKE));
+            p.move_to(at(b, from));
+            p.line_to(at(b, to));
+            stroke(p, colour(c), fade, window);
+        }
+        Shape::Curve {
+            from,
+            ctrl1,
+            ctrl2,
+            to,
+            colour: c,
+            fade,
+        } => {
+            let mut p = PathBuilder::stroke(px(STROKE));
+            p.move_to(at(b, from));
+            p.cubic_bezier_to(at(b, to), at(b, ctrl1), at(b, ctrl2));
+            stroke(p, colour(c), fade, window);
+        }
+        Shape::Arrow {
+            tip,
+            down,
+            colour: c,
+        } => {
+            let back = if down { -4.0 } else { 4.0 };
+            let mut p = PathBuilder::fill();
+            p.move_to(at(b, tip));
+            p.line_to(at(b, (tip.0 - 3.5, tip.1 + back)));
+            p.line_to(at(b, (tip.0 + 3.5, tip.1 + back)));
+            p.close();
+            if let Ok(path) = p.build() {
+                window.paint_path(path, colour(c));
+            }
+        }
+        Shape::Vertex {
+            centre,
+            colour: c,
+            head,
+        } => {
+            let r = VERTEX_RADIUS;
+            let col = colour(c);
+            let o = at(b, (centre.0 - r, centre.1 - r));
+            window.paint_quad(quad(
+                Bounds::new(o, size(px(2.0 * r), px(2.0 * r))),
+                px(r),
+                if head { bg } else { col },
+                px(if head { STROKE } else { 0.0 }),
+                col,
+                BorderStyle::default(),
+            ));
+        }
+    }
+}
+
+/// A line to a parent that is not loaded fades out downwards (story 19).
+fn stroke(p: PathBuilder, c: Hsla, fade: bool, window: &mut Window) {
+    let Ok(path) = p.build() else { return };
+    let fill: Background = if fade {
+        linear_gradient(
+            180.0,
+            linear_color_stop(c, 0.0),
+            linear_color_stop(c.opacity(0.0), 1.0),
+        )
+    } else {
+        c.into()
+    };
+    window.paint_path(path, fill);
+}
+
+/// The grey vertex of the uncommitted changes row, in HEAD's lane, with a
+/// line down when HEAD is the next row.
+pub fn paint_uncommitted(lane: Lane, line_down: bool, b: Bounds<Pixels>, window: &mut Window) {
+    let grey = hsla(0.0, 0.0, 0.55, 1.0);
+    let x = lane as f32 * LANE_WIDTH + LANE_WIDTH / 2.0;
+    let mid = ROW_HEIGHT / 2.0;
+    if line_down {
+        let mut p = PathBuilder::stroke(px(STROKE));
+        p.move_to(at(&b, (x, mid)));
+        p.line_to(at(&b, (x, ROW_HEIGHT)));
+        stroke(p, grey, false, window);
+    }
+    let r = VERTEX_RADIUS;
+    window.paint_quad(quad(
+        Bounds::new(at(&b, (x - r, mid - r)), size(px(2.0 * r), px(2.0 * r))),
+        px(r),
+        hsla(0.0, 0.0, 0.0, 0.0),
+        px(STROKE),
+        grey,
+        BorderStyle::default(),
+    ));
+}
