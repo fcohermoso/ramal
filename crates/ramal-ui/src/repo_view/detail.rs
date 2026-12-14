@@ -264,8 +264,14 @@ impl RepoView {
                             Some(old) => format!("{name}  ← {old}"),
                             None => name,
                         };
+                        let path = f.path.clone();
                         line.id(SharedString::from(format!("file:{}", f.path)))
                             .test_support()
+                            .cursor_pointer()
+                            .hover(|d| d.bg(theme.list_hover))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_diff(path.clone(), window, cx);
+                            }))
                             .pl(px(depth as f32 * 14. + 10.))
                             .child(div().w(px(12.)).text_color(colour).child(letter))
                             .child(div().flex_1().min_w_0().truncate().child(shown))

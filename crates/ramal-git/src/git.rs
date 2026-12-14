@@ -78,6 +78,21 @@ impl Git {
     pub fn run(&self, cmd: Command) -> Result<Output, GitError> {
         run(cmd)
     }
+
+    /// Starts a command without waiting for it, such as an external tool
+    /// with its own window. A thread reaps it when it ends.
+    pub fn spawn(&self, mut cmd: Command) -> Result<(), GitError> {
+        let mut child = cmd
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|source| GitError::Spawn {
+                command: describe(&cmd),
+                source,
+            })?;
+        std::thread::spawn(move || child.wait());
+        Ok(())
+    }
 }
 
 fn command_for(path: &Path) -> Command {

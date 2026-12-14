@@ -1,0 +1,11 @@
+---
+source: crates/ramal-git/tests/diff.rs
+expression: "patch(&r, commit_patch_command(git, r.path(), &id(&merge)))"
+---
+diff --git a/topic.txt b/topic.txt
+new file mode 100644
+index 0000000..7820408
+--- /dev/null
++++ b/topic.txt
+@@ -0,0 +1 @@
++from topic

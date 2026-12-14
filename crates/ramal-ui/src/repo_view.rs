@@ -23,6 +23,8 @@ use self::detail::{Loaded, OpenDetail, Target};
 use crate::ToggleGraphStyle;
 use crate::columns::{Column, Columns, Separator};
 use crate::detail_layout::{DetailHeight, centre_top};
+use crate::diff_options::DiffPrefs;
+use crate::diff_view::{DiffSource, DiffView, DiffViewEvent};
 use crate::graph_paint::{LANE_WIDTH, ROW_HEIGHT, paint_row, paint_uncommitted};
 use crate::graph_shapes::GraphStyle;
 use crate::labels::{LabelKind, format_date, row_labels};
@@ -114,6 +116,11 @@ pub struct RepoView {
     viewport: f32,
     details: Option<DetailReader>,
     open: Option<OpenDetail>,
+    /// The diff view, over the whole tab while it is open (corte 4).
+    diff: Option<Entity<DiffView>>,
+    /// How the last diff was shown; the next one opens the same way.
+    diff_prefs: DiffPrefs,
+    _subscriptions: Vec<Subscription>,
     tz: TimeZone,
     _tasks: Vec<Task<()>>,
 }
@@ -149,6 +156,9 @@ impl RepoView {
             viewport: 0.0,
             details: None,
             open: None,
+            diff: None,
+            diff_prefs: DiffPrefs::default(),
+            _subscriptions: Vec::new(),
             tz: TimeZone::system(),
             _tasks: Vec::new(),
         };
@@ -317,6 +327,50 @@ impl RepoView {
             Target::Uncommitted => DetailTarget::Uncommitted,
             Target::Commit { row, .. } => DetailTarget::Commit(row),
         })
+    }
+
+    /// The diff view, while it is open.
+    pub fn diff(&self) -> Option<&Entity<DiffView>> {
+        self.diff.as_ref()
+    }
+
+    /// A click on a file of the open detail: the diff view of the detail,
+    /// with that file in view (story 32).
+    fn open_diff(&mut self, file: String, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(open), Some(session)) = (&self.open, &self.session) else {
+            return;
+        };
+        let source = match (&open.target, &open.loaded) {
+            (Target::Commit { id, .. }, Loaded::Commit(d)) => {
+                let hash = id.to_string();
+                let subject = d.summary.message.lines().next().unwrap_or_default();
+                DiffSource::Commit {
+                    id: *id,
+                    parent: d.summary.parents.first().copied(),
+                    title: format!("{}  {subject}", &hash[..8]),
+                }
+            }
+            (Target::Uncommitted, Loaded::Uncommitted(_)) => DiffSource::Uncommitted,
+            _ => return,
+        };
+        let reader = session.diffs();
+        let prefs = self.diff_prefs;
+        let view = cx.new(|cx| DiffView::new(source, reader, file, prefs, window, cx));
+        let sub = cx.subscribe_in(
+            &view,
+            window,
+            |this, _, e: &DiffViewEvent, window, cx| match e {
+                DiffViewEvent::Close => {
+                    this.diff = None;
+                    window.focus(&this.focus, cx);
+                    cx.notify();
+                }
+                DiffViewEvent::Prefs(p) => this.diff_prefs = *p,
+            },
+        );
+        self._subscriptions = vec![sub];
+        self.diff = Some(view);
+        cx.notify();
     }
 
     /// Whether the open detail has finished loading.
@@ -927,7 +981,10 @@ impl Render for RepoView {
                         .child(self.error.clone().unwrap_or_default()),
                 )
             })
-            .when(opened, |d| d.child(header).child(body))
+            .when_some(self.diff.clone(), |d, diff| d.child(diff))
+            .when(opened && self.diff.is_none(), |d| {
+                d.child(header).child(body)
+            })
     }
 }
 

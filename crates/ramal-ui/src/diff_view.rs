@@ -1,0 +1,468 @@
+//! The diff view (PRD stories 32-36, ADR 0003): it takes the whole tab, with
+//! the list of files on the left and every diff in one scroll on the right,
+//! using GPUI Kit's `Diff`. Esc goes back to the graph.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use gpui_kit::base::{Disableable as _, Selectable as _};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::diff::{
+    Diff, DiffFile, DiffFileStatus, DiffHoverHighlight, DiffInlineUnit, DiffMode, DiffSide,
+    DiffState,
+};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::*;
+use ramal_core::DiffReader;
+use ramal_git::{DifftoolTarget, ObjectId};
+
+use crate::diff_options::{DiffPrefs, DifftoolButton, format_size, starts_collapsed};
+
+/// What the diff view compares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiffSource {
+    /// A commit against its first parent.
+    Commit {
+        id: ObjectId,
+        parent: Option<ObjectId>,
+        /// Short hash and subject, for the toolbar.
+        title: String,
+    },
+    /// The uncommitted changes against HEAD, untracked files as added.
+    Uncommitted,
+}
+
+impl DiffSource {
+    fn title(&self) -> &str {
+        match self {
+            DiffSource::Commit { title, .. } => title,
+            DiffSource::Uncommitted => "Uncommitted Changes",
+        }
+    }
+
+    fn difftool_target(&self) -> DifftoolTarget {
+        match self {
+            DiffSource::Commit { id, parent, .. } => DifftoolTarget::Commit {
+                id: *id,
+                parent: *parent,
+            },
+            DiffSource::Uncommitted => DifftoolTarget::Uncommitted,
+        }
+    }
+}
+
+/// What the diff view tells the view that opened it.
+#[derive(Clone, Copy, Debug)]
+pub enum DiffViewEvent {
+    /// Esc or the back button.
+    Close,
+    /// The mode or the marking inside lines changed: the next diff opens
+    /// the same way.
+    Prefs(DiffPrefs),
+}
+
+struct Patch {
+    files: Vec<DiffFile>,
+    untracked: Arc<HashSet<String>>,
+    /// Untracked files too large to read with the rest, by size; each has
+    /// an "Open large diff" button.
+    large: Arc<HashMap<String, u64>>,
+    tool: Option<Arc<str>>,
+}
+
+pub struct DiffView {
+    source: DiffSource,
+    reader: DiffReader,
+    state: Entity<DiffState>,
+    prefs: DiffPrefs,
+    patch: Option<Result<Patch, String>>,
+    focus: FocusHandle,
+    _load: Task<()>,
+    /// Large files being read, or why they could not be.
+    large_reads: HashMap<String, Option<String>>,
+    _large_tasks: Vec<Task<()>>,
+}
+
+impl EventEmitter<DiffViewEvent> for DiffView {}
+
+impl DiffView {
+    /// Starts reading the patch of `source`; once parsed, `file` is
+    /// scrolled into view.
+    pub(crate) fn new(
+        source: DiffSource,
+        reader: DiffReader,
+        file: String,
+        prefs: DiffPrefs,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let state = cx.new(|cx| {
+            DiffState::new(Vec::<DiffFile>::new(), cx)
+                .with_mode(prefs.mode)
+                .with_inline_unit(prefs.inline)
+        });
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let read = {
+            let (reader, source) = (reader.clone(), source.clone());
+            cx.background_spawn(async move { read_patch(&reader, &source) })
+        };
+        let load = cx.spawn(async move |this, cx| {
+            let patch = read.await;
+            let _ = this.update(cx, |v, cx| v.set_patch(patch, &file, cx));
+        });
+        Self {
+            source,
+            reader,
+            state,
+            prefs,
+            patch: None,
+            focus,
+            _load: load,
+            large_reads: HashMap::new(),
+            _large_tasks: Vec::new(),
+        }
+    }
+
+    fn set_patch(&mut self, patch: Result<Patch, String>, file: &str, cx: &mut Context<Self>) {
+        if let Ok(p) = &patch {
+            let large: Vec<SharedString> = p
+                .files
+                .iter()
+                .filter(|f| starts_collapsed(f.additions(), f.deletions()))
+                .map(|f| f.path().clone())
+                .collect();
+            let files = p.files.clone();
+            self.state.update(cx, |s, cx| {
+                s.set_files(files, cx);
+                s.set_files_collapsed(large, true, cx);
+                s.scroll_to_file(file, cx);
+            });
+        }
+        self.patch = Some(patch);
+        cx.notify();
+    }
+
+    /// "Open large diff": reads the whole untracked file and puts it in
+    /// place of the empty one.
+    fn open_large(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.large_reads.get(&path).is_some_and(Option::is_none) {
+            return;
+        }
+        self.large_reads.insert(path.clone(), None);
+        let reader = self.reader.clone();
+        let read = {
+            let path = path.clone();
+            cx.background_spawn(async move {
+                let text = reader.untracked_file(&path).map_err(|e| e.to_string())?;
+                let file = DiffFile::parse(&text)
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| "empty patch".to_string())?;
+                Ok::<_, String>(file)
+            })
+        };
+        self._large_tasks.push(cx.spawn(async move |this, cx| {
+            let file = read.await;
+            let _ = this.update(cx, |v, cx| v.large_read(path, file, cx));
+        }));
+        cx.notify();
+    }
+
+    fn large_read(&mut self, path: String, file: Result<DiffFile, String>, cx: &mut Context<Self>) {
+        let Some(Ok(p)) = &mut self.patch else { return };
+        let file = match file {
+            Ok(f) => f,
+            Err(e) => {
+                self.large_reads.insert(path, Some(e));
+                cx.notify();
+                return;
+            }
+        };
+        self.large_reads.remove(&path);
+        if let Some(slot) = p.files.iter_mut().find(|f| f.path().as_ref() == path) {
+            *slot = file;
+        }
+        let mut large = (*p.large).clone();
+        large.remove(&path);
+        p.large = Arc::new(large);
+        let files = p.files.clone();
+        self.state.update(cx, |s, cx| {
+            s.set_files(files, cx);
+            s.set_file_collapsed(&path, false, cx);
+            s.scroll_to_file(&path, cx);
+        });
+        cx.notify();
+    }
+
+    /// Lines added to a file, as shown.
+    pub fn additions(&self, path: &str, cx: &App) -> Option<usize> {
+        self.state
+            .read(cx)
+            .files()
+            .iter()
+            .find(|f| f.path().as_ref() == path)
+            .map(|f| f.additions())
+    }
+
+    /// The patch is read and parsed.
+    pub fn loaded(&self) -> bool {
+        matches!(self.patch, Some(Ok(_)))
+    }
+
+    /// The file of the first line in view.
+    pub fn top_file(&self, cx: &App) -> Option<String> {
+        let s = self.state.read(cx);
+        s.top_visible_line(DiffSide::Modified)
+            .or_else(|| s.top_visible_line(DiffSide::Original))
+            .map(|p| p.path().to_string())
+    }
+
+    pub fn mode(&self, cx: &App) -> DiffMode {
+        self.state.read(cx).mode()
+    }
+
+    pub fn is_collapsed(&self, path: &str, cx: &App) -> bool {
+        self.state.read(cx).is_file_collapsed(path)
+    }
+
+    fn set_prefs(&mut self, prefs: DiffPrefs, cx: &mut Context<Self>) {
+        self.prefs = prefs;
+        self.state.update(cx, |s, cx| {
+            s.set_mode(prefs.mode, cx);
+            s.set_inline_unit(prefs.inline, cx);
+        });
+        cx.emit(DiffViewEvent::Prefs(prefs));
+        cx.notify();
+    }
+
+    fn render_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let prefs = self.prefs;
+        let mode = |id: &'static str, label: &'static str, m: DiffMode| {
+            Button::new(id)
+                .xsmall()
+                .ghost()
+                .label(label)
+                .selected(prefs.mode == m)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_prefs(DiffPrefs { mode: m, ..prefs }, cx)
+                }))
+        };
+        let inline = |id: &'static str, label: &'static str, u: Option<DiffInlineUnit>| {
+            Button::new(id)
+                .xsmall()
+                .ghost()
+                .label(label)
+                .selected(prefs.inline == u)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_prefs(DiffPrefs { inline: u, ..prefs }, cx)
+                }))
+        };
+        h_flex()
+            .flex_none()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                Button::new("diff-back")
+                    .xsmall()
+                    .ghost()
+                    .label("← Graph")
+                    .tooltip("Back to the graph (Esc)")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(DiffViewEvent::Close))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.source.title().to_string()),
+            )
+            .child(mode("diff-mode-split", "Side by side", DiffMode::Split))
+            .child(mode("diff-mode-unified", "Unified", DiffMode::Unified))
+            .child(div().w(px(12.)))
+            .child(inline(
+                "diff-inline-words",
+                "Words",
+                Some(DiffInlineUnit::Word),
+            ))
+            .child(inline(
+                "diff-inline-chars",
+                "Characters",
+                Some(DiffInlineUnit::Character),
+            ))
+            .child(inline("diff-inline-lines", "Lines only", None))
+            .into_any_element()
+    }
+
+    fn render_file_list(&self, files: &[DiffFile], cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        v_flex()
+            .id("diff-files")
+            .flex_none()
+            .w(px(260.))
+            .h_full()
+            .overflow_y_scroll()
+            .py_1()
+            .text_sm()
+            .border_r_1()
+            .border_color(theme.border)
+            .children(files.iter().map(|f| {
+                let path = f.path().clone();
+                let (letter, colour) = match f.status() {
+                    DiffFileStatus::Added => ("A", theme.success),
+                    DiffFileStatus::Deleted => ("D", theme.danger),
+                    DiffFileStatus::Renamed | DiffFileStatus::Copied => ("R", theme.info),
+                    _ => ("M", theme.warning),
+                };
+                let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+                h_flex()
+                    .id(SharedString::from(format!("diff-list:{path}")))
+                    .test_support()
+                    .gap_1()
+                    .px_2()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.list_hover))
+                    .child(div().w(px(12.)).text_color(colour).child(letter))
+                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let path = path.clone();
+                        this.state.update(cx, |s, cx| s.scroll_to_file(&path, cx));
+                    }))
+            }))
+            .into_any_element()
+    }
+
+    fn render_diff(&self, p: &Patch, cx: &mut Context<Self>) -> impl IntoElement {
+        let (reader, target) = (self.reader.clone(), self.source.difftool_target());
+        let (tool, untracked) = (p.tool.clone(), p.untracked.clone());
+        let (large, reads) = (p.large.clone(), Arc::new(self.large_reads.clone()));
+        let (this, theme) = (cx.entity().downgrade(), cx.theme().clone());
+        Diff::new(&self.state)
+            .syntax_highlight(true)
+            .hover_highlight(DiffHoverHighlight::Line)
+            .notice(move |file, _, _| {
+                let path = file.path().to_string();
+                let size = *large.get(&path)?;
+                let this = this.clone();
+                let (status, reading) = match reads.get(&path) {
+                    None => (
+                        format!("Large untracked file ({}), not loaded.", format_size(size)),
+                        false,
+                    ),
+                    Some(None) => ("Loading…".to_string(), true),
+                    Some(Some(e)) => (format!("Could not read it: {e}"), false),
+                };
+                Some(
+                    h_flex()
+                        .gap_2()
+                        .p_2()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(status)
+                        .child(
+                            Button::new(SharedString::from(format!("diff-large:{path}")))
+                                .xsmall()
+                                .label("Open large diff")
+                                .disabled(reading)
+                                .on_click(move |_, _, cx| {
+                                    let path = path.clone();
+                                    let _ = this.update(cx, |v, cx| v.open_large(path, cx));
+                                }),
+                        ),
+                )
+            })
+            .render_header_suffix(move |file, _, _| {
+                let path = file.path().to_string();
+                let b = DifftoolButton::new(tool.as_deref(), untracked.contains(&path));
+                let reader = reader.clone();
+                Button::new(SharedString::from(format!("difftool:{path}")))
+                    .xsmall()
+                    .ghost()
+                    .label(b.label)
+                    .disabled(!b.enabled)
+                    .tooltip(b.hint)
+                    .on_click(move |_, _, _| {
+                        // A tool that fails to start shows nothing; git
+                        // reports nothing either for a tool that exits.
+                        let _ = reader.open_difftool(target, &path);
+                    })
+            })
+            .size_full()
+    }
+}
+
+/// Reads and parses the patch, off the main thread.
+fn read_patch(reader: &DiffReader, source: &DiffSource) -> Result<Patch, String> {
+    let (text, untracked, large) = match source {
+        DiffSource::Commit { id, .. } => (
+            reader.commit(*id).map_err(|e| e.to_string())?,
+            vec![],
+            vec![],
+        ),
+        DiffSource::Uncommitted => {
+            let p = reader.uncommitted().map_err(|e| e.to_string())?;
+            (p.text, p.untracked, p.large)
+        }
+    };
+    let files = DiffFile::parse(&text).map_err(|e| format!("Could not read the patch: {e}"))?;
+    Ok(Patch {
+        files,
+        untracked: Arc::new(untracked.into_iter().collect()),
+        large: Arc::new(large.into_iter().collect()),
+        tool: reader.difftool().ok().flatten().map(Arc::from),
+    })
+}
+
+impl Render for DiffView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let toolbar = self.render_toolbar(cx);
+        let body: AnyElement = match &self.patch {
+            None => div()
+                .p_4()
+                .text_color(theme.muted_foreground)
+                .child("Loading…")
+                .into_any_element(),
+            Some(Err(e)) => div()
+                .id("diff-error")
+                .test_support()
+                .p_4()
+                .text_color(theme.danger)
+                .child(e.clone())
+                .into_any_element(),
+            Some(Ok(p)) => h_flex()
+                .flex_1()
+                .min_h_0()
+                .size_full()
+                .child(self.render_file_list(&p.files, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(self.render_diff(p, cx)),
+                )
+                .into_any_element(),
+        };
+        v_flex()
+            .id("diff-view")
+            .test_support()
+            .track_focus(&self.focus)
+            .size_full()
+            .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" {
+                    cx.emit(DiffViewEvent::Close);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(toolbar)
+            .child(div().flex_1().min_h_0().child(body))
+    }
+}

@@ -14,7 +14,7 @@ ramal-core.workspace = true
 ramal-git.workspace = true
 ramal-graph.workspace = true
 # Exact version (ADR 0002): updated only on purpose, in its own branch.
-gpui-kit = "=1.0.0"
+gpui-kit = { version = "=1.0.0", features = ["syntect"] }
 async-channel = "2"
 jiff = "1"
 

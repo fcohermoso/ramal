@@ -2,11 +2,13 @@
 //! columns, loaded in streaming on system threads.
 
 mod detail;
+mod diff;
 mod history;
 mod loader;
 mod session;
 
 pub use detail::{CommitDetail, DETAIL_CACHE, DetailReader};
+pub use diff::{DiffReader, UNTRACKED_LIMIT, UncommittedPatch};
 pub use history::{History, ParentRef, memory_budget};
 pub use loader::{HistoryConfig, LoadEvent};
 pub use session::RepoSession;
