@@ -1,0 +1,51 @@
+---
+source: crates/ramal-git/tests/real_git.rs
+expression: parse_show_ref(&out.stdout).unwrap()
+---
+Refs {
+    head: Some(
+        a189a6454fbf33d1047d59c0a47239886c27a7ae,
+    ),
+    refs: [
+        GitRef {
+            kind: Branch,
+            name: "feature/ñ-x",
+            target: 44a090eec66417a0222659f7d5c6f6acbea31132,
+        },
+        GitRef {
+            kind: Branch,
+            name: "main",
+            target: a189a6454fbf33d1047d59c0a47239886c27a7ae,
+        },
+        GitRef {
+            kind: Branch,
+            name: "pages",
+            target: 314a1c310dbdce0856b8e6f3dcaa68b961cc6689,
+        },
+        GitRef {
+            kind: Branch,
+            name: "x",
+            target: 2f795beea1a2b3037f65c4199dee32a17d3b4bec,
+        },
+        GitRef {
+            kind: Branch,
+            name: "y",
+            target: 6eada31b680bd2cdc6ff702b04249ce61ba26eef,
+        },
+        GitRef {
+            kind: Remote,
+            name: "origin/main",
+            target: 6f6e289071fa5be131dd5399115057ebf89b8aea,
+        },
+        GitRef {
+            kind: Tag,
+            name: "light",
+            target: a189a6454fbf33d1047d59c0a47239886c27a7ae,
+        },
+        GitRef {
+            kind: Tag,
+            name: "v1.0",
+            target: a189a6454fbf33d1047d59c0a47239886c27a7ae,
+        },
+    ],
+}

@@ -1,0 +1,16 @@
+[package]
+name = "ramal-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ramal-core.workspace = true
+ramal-git.workspace = true
+ramal-test-support.workspace = true
+

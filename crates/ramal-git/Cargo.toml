@@ -1,0 +1,26 @@
+[package]
+name = "ramal-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+insta.workspace = true
+ramal-test-support.workspace = true
+tempfile.workspace = true
+
+
+# Stand-in for git used by the tests: prints the version in its file name
+# (fake-git-2.30.9) and echoes its environment.
+[[bin]]
+name = "fake-git"
+path = "tests/fake_git/main.rs"
+test = false
+doc = false
