@@ -3,12 +3,16 @@
 
 mod detail;
 mod diff;
+mod discover;
 mod history;
+pub mod instance;
 mod loader;
 mod session;
+pub mod state;
 
 pub use detail::{CommitDetail, DETAIL_CACHE, DetailReader};
 pub use diff::{DiffReader, UNTRACKED_LIMIT, UncommittedPatch};
+pub use discover::{Discovery, SEARCH_DEPTH, discover};
 pub use history::{History, ParentRef, memory_budget};
 pub use loader::{HistoryConfig, LoadEvent};
 pub use session::RepoSession;
