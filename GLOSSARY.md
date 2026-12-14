@@ -13,8 +13,12 @@ La fila sintética en lo alto del grafo que representa los cambios del directori
 _Avoid_: working copy, uncommitted commit
 
 **Detalle de commit**:
-El panel que muestra los metadatos, los ficheros cambiados y su diff de un commit (o de la fila de cambios sin confirmar).
+El panel que muestra los metadatos y los ficheros cambiados de un commit (o de la fila de cambios sin confirmar). El diff de un fichero se abre en la vista de diff.
 _Avoid_: commit view, inspector
+
+**Vista de diff**:
+La vista que sustituye el contenido de la pestaña para mostrar los diffs de un commit, de la fila de cambios sin confirmar o de una comparación: lista de ficheros a la izquierda y diffs a la derecha. Esc vuelve al grafo.
+_Avoid_: diff viewer, editor de diffs
 
 **Comparación**:
 El detalle entre dos commits cualesquiera: los ficheros que cambian de uno a otro.
