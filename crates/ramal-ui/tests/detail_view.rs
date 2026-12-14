@@ -4,9 +4,12 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext, Entity, TestAppContext, Window, WindowHandle, base::Root, px, size};
+use gpui_kit::{
+    AppContext, Entity, TestAppContext, Window, WindowHandle, base::Root, point, px, size,
+};
 use ramal_git::Repo;
 use ramal_test_support::TestRepo;
+use ramal_ui::detail_layout::DetailHeight;
 use ramal_ui::{DetailTarget, RepoView, ViewConfig};
 
 struct Open {
@@ -175,4 +178,67 @@ fn the_uncommitted_row_opens_its_own_detail(cx: &mut TestAppContext) {
     act(cx, &o, |w, _| {
         assert!(w.try_find("file:README.md").is_some())
     });
+}
+
+fn detail_height(o: &Open, cx: &mut TestAppContext) -> f32 {
+    let mut h = 0.0;
+    act(cx, o, |w, cx| {
+        w.render_frame(cx);
+        h = f32::from(w.find("detail").bounds().size.height);
+    });
+    h
+}
+
+#[gpui_kit::test]
+fn dragging_the_handle_under_the_detail_resizes_it(cx: &mut TestAppContext) {
+    let r = repo();
+    let o = open(cx, &r);
+    wait_until(cx, &o, "the rows", |w, _| {
+        w.try_find(("row", 1usize)).is_some()
+    });
+    act(cx, &o, |w, cx| w.click(("row", 0usize), cx));
+    wait_until(cx, &o, "the handle", |w, _| {
+        w.try_find("detail-resize").is_some()
+    });
+    assert_eq!(detail_height(&o, cx), DetailHeight::DEFAULT);
+    act(cx, &o, |w, cx| {
+        let c = w.find("detail-resize").bounds().center();
+        w.drag(c, point(c.x, c.y + px(60.)), cx);
+    });
+    assert_eq!(detail_height(&o, cx), DetailHeight::DEFAULT + 60.0);
+    act(cx, &o, |w, _| {
+        let detail = w.find("detail").bounds();
+        let next = w.find(("row", 1usize)).bounds();
+        assert!(detail.bottom() <= next.top(), "the next row moves down");
+    });
+
+    // The height is kept for the next detail that opens.
+    act(cx, &o, |w, cx| w.click(("row", 1usize), cx));
+    assert_eq!(detail_height(&o, cx), DetailHeight::DEFAULT + 60.0);
+}
+
+#[gpui_kit::test]
+fn arrow_keys_on_the_handle_resize_the_detail(cx: &mut TestAppContext) {
+    let r = repo();
+    let o = open(cx, &r);
+    wait_until(cx, &o, "the rows", |w, _| {
+        w.try_find(("row", 1usize)).is_some()
+    });
+    act(cx, &o, |w, cx| w.click(("row", 0usize), cx));
+    wait_until(cx, &o, "the handle", |w, _| {
+        w.try_find("detail-resize").is_some()
+    });
+    act(cx, &o, |w, cx| {
+        w.click("detail-resize", cx);
+        w.press("down", cx);
+        w.press("down", cx);
+        w.press("up", cx);
+    });
+    assert_eq!(
+        detail_height(&o, cx),
+        DetailHeight::DEFAULT + DetailHeight::KEY_STEP
+    );
+    // Esc still closes the detail with the focus on the handle.
+    act(cx, &o, |w, cx| w.press("escape", cx));
+    assert_eq!(opened(&o, cx), None);
 }

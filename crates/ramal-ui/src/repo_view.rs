@@ -19,10 +19,10 @@ use jiff::tz::TimeZone;
 use ramal_core::{DetailReader, History, HistoryConfig, LoadEvent, RepoSession};
 use ramal_git::{GitError, Repo};
 
-use self::detail::{DETAIL_HEIGHT, Loaded, OpenDetail, Target};
+use self::detail::{Loaded, OpenDetail, Target};
 use crate::ToggleGraphStyle;
 use crate::columns::{Column, Columns, Separator};
-use crate::detail_layout::centre_top;
+use crate::detail_layout::{DetailHeight, centre_top};
 use crate::graph_paint::{LANE_WIDTH, ROW_HEIGHT, paint_row, paint_uncommitted};
 use crate::graph_shapes::GraphStyle;
 use crate::labels::{LabelKind, format_date, row_labels};
@@ -66,12 +66,20 @@ enum Advice {
     Failed(String),
 }
 
-/// A separator being dragged: which one and the last pointer x.
+/// What the pointer is dragging, with its last position on the axis that
+/// matters.
 #[derive(Clone, Copy)]
-struct Drag {
-    separator: Separator,
-    last_x: Pixels,
+enum Drag {
+    Column {
+        separator: Separator,
+        last_x: Pixels,
+    },
+    /// The handle under an open detail (issue #37).
+    Detail { last_y: Pixels },
 }
+
+/// Height of the handle at the bottom edge of an open detail.
+const RESIZE_HANDLE: f32 = 6.0;
 
 /// What an open detail shows, for tests and callers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +107,11 @@ pub struct RepoView {
     separators: [FocusHandle; 4],
     focus: FocusHandle,
     drag: Option<Drag>,
+    detail_height: DetailHeight,
+    resize_focus: FocusHandle,
+    resize_focused: bool,
+    /// Height of the window, which limits the detail.
+    viewport: f32,
     details: Option<DetailReader>,
     open: Option<OpenDetail>,
     tz: TimeZone,
@@ -130,6 +143,10 @@ impl RepoView {
             separators: std::array::from_fn(|_| cx.focus_handle()),
             focus: cx.focus_handle(),
             drag: None,
+            detail_height: DetailHeight::default(),
+            resize_focus: cx.focus_handle(),
+            resize_focused: false,
+            viewport: 0.0,
             details: None,
             open: None,
             tz: TimeZone::system(),
@@ -251,7 +268,7 @@ impl RepoView {
             self.list.remeasure_items(ix..ix + 1);
             if self.config.centre_detail {
                 let viewport = f32::from(self.list.viewport_bounds().size.height);
-                let top = centre_top(ix, ROW_HEIGHT + DETAIL_HEIGHT, viewport, ROW_HEIGHT);
+                let top = centre_top(ix, ROW_HEIGHT + self.detail_px(), viewport, ROW_HEIGHT);
                 self.list.scroll_to(ListOffset {
                     item_ix: top,
                     offset_in_item: px(0.),
@@ -499,7 +516,7 @@ impl RepoView {
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     window.focus(&this.separators[i], cx);
-                    this.drag = Some(Drag {
+                    this.drag = Some(Drag::Column {
                         separator: sep,
                         last_x: e.position.x,
                     });
@@ -614,8 +631,71 @@ impl RepoView {
                 h_flex()
                     .w_full()
                     .child(self.render_continuing_lines(target))
-                    .child(div().flex_1().min_w_0().child(self.render_detail(cx))),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .relative()
+                            .child(self.render_detail(cx))
+                            .child(self.render_resize_handle(cx)),
+                    ),
             )
+            .into_any_element()
+    }
+
+    /// Height of an open detail in the current window.
+    fn detail_px(&self) -> f32 {
+        self.detail_height.get(self.viewport)
+    }
+
+    /// A new height for the open detail: its item is measured again.
+    fn resize_detail(
+        &mut self,
+        change: impl FnOnce(&mut DetailHeight, f32),
+        cx: &mut Context<Self>,
+    ) {
+        change(&mut self.detail_height, self.viewport);
+        if let Some(ix) = self.open.as_ref().and_then(|o| self.item_of(o.target)) {
+            self.list.remeasure_items(ix..ix + 1);
+        }
+        cx.notify();
+    }
+
+    /// The handle along the bottom edge of the open detail: drag it, or
+    /// focus it and use ↑ ↓, to change the height (issue #37).
+    fn render_resize_handle(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let focused = self.resize_focused;
+        div()
+            .id("detail-resize")
+            .test_support()
+            .track_focus(&self.resize_focus)
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(RESIZE_HANDLE))
+            .cursor_row_resize()
+            .when(focused, |d| d.border_b_2().border_color(theme.ring))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    window.focus(&this.resize_focus, cx);
+                    this.drag = Some(Drag::Detail {
+                        last_y: e.position.y,
+                    });
+                    cx.stop_propagation();
+                }),
+            )
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                let down = match e.keystroke.key.as_str() {
+                    "up" => false,
+                    "down" => true,
+                    _ => return,
+                };
+                this.resize_detail(|h, viewport| h.nudge(down, viewport), cx);
+                cx.stop_propagation();
+            }))
             .into_any_element()
     }
 
@@ -632,7 +712,7 @@ impl RepoView {
         div()
             .flex_none()
             .w(px(graph_w))
-            .h(px(DETAIL_HEIGHT))
+            .h(px(self.detail_px()))
             .overflow_hidden()
             .child(
                 canvas(
@@ -784,6 +864,8 @@ impl RepoView {
 
 impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.viewport = f32::from(window.viewport_size().height);
+        self.resize_focused = self.resize_focus.is_focused(window);
         let theme = cx.theme().clone();
         let advice = self.render_advice(cx);
         let focused = std::array::from_fn(|i| self.separators[i].is_focused(window));
@@ -815,11 +897,20 @@ impl Render for RepoView {
                     this.drag = None;
                     return;
                 }
-                let dx = e.position.x - drag.last_x;
-                drag.last_x = e.position.x;
-                let sep = drag.separator;
-                this.columns.drag(sep, f32::from(dx));
-                cx.notify();
+                match drag {
+                    Drag::Column { separator, last_x } => {
+                        let dx = e.position.x - *last_x;
+                        *last_x = e.position.x;
+                        let sep = *separator;
+                        this.columns.drag(sep, f32::from(dx));
+                        cx.notify();
+                    }
+                    Drag::Detail { last_y } => {
+                        let dy = f32::from(e.position.y - *last_y);
+                        *last_y = e.position.y;
+                        this.resize_detail(|h, viewport| h.drag(dy, viewport), cx);
+                    }
+                }
             }))
             .on_mouse_up(
                 MouseButton::Left,

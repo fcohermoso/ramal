@@ -17,9 +17,6 @@ use super::RepoView;
 use crate::file_tree::{FileTree, TreeRow};
 use crate::labels::format_date;
 
-/// Height of an open detail, below its row.
-pub(crate) const DETAIL_HEIGHT: f32 = 300.0;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Uncommitted,
@@ -103,7 +100,7 @@ impl RepoView {
         h_flex()
             .id("detail")
             .test_support()
-            .h(px(DETAIL_HEIGHT))
+            .h(px(self.detail_px()))
             .w_full()
             .items_start()
             .gap_3()
