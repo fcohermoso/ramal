@@ -1,0 +1,15 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (branch_from_an_old_commit))
+---
+*      F c0
+|
+| *    M4 c1
+| |
+| *    M3 c1
+| |
+| *    M2 c1
+| |
+| *    M1 c1
+|/|
+*      A c0  in 1>0 c1

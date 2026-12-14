@@ -1,0 +1,183 @@
+---
+source: crates/ramal-graph/tests/neo_oracle.rs
+expression: report
+---
+## linear
+D    neo 0 c0  ramal 0 c0 
+C    neo 0 c0  ramal 0 c0 
+B    neo 0 c0  ramal 0 c0 
+A    neo 0 c0  ramal 0 c0 
+
+## branch_and_merge
+M    neo 0 c0  ramal 0 c0 
+C    neo 0 c0  ramal 0 c0 
+B    neo 1 c1  ramal 1 c1 
+A    neo 0 c0  ramal 0 c0 
+
+## merge_where_second_parent_is_older
+M    neo 0 c0  ramal 0 c0 
+C    neo 0 c0  ramal 0 c0 
+X    neo 0 c0  ramal 0 c0 
+B    neo 1 c1  ramal 1 c1 
+A    neo 0 c0  ramal 0 c0 
+
+## octopus
+M    neo 0 c0  ramal 0 c0 
+C    neo 2 c2  ramal 2 c2 
+B    neo 1 c1  ramal 1 c1 
+A    neo 0 c0  ramal 0 c0 
+R    neo 0 c0  ramal 0 c0 
+
+## octopus_of_four
+M    neo 0 c0  ramal 0 c0 
+D    neo 3 c3  ramal 3 c3 
+C    neo 2 c2  ramal 2 c2 
+B    neo 1 c1  ramal 1 c1 
+A    neo 0 c0  ramal 0 c0 
+R    neo 0 c0  ramal 0 c0 
+
+## criss_cross
+X    neo 0 c0  ramal 0 c0 
+Y    neo 2 c2  ramal 2 c2 
+P    neo 0 c0  ramal 0 c0 
+Q    neo 1 c1  ramal 1 c1 
+R    neo 0 c0  ramal 0 c0 
+
+## diamond
+T    neo 0 c0  ramal 0 c0 
+L    neo 0 c0  ramal 0 c0 
+R    neo 1 c1  ramal 1 c1 
+B    neo 0 c0  ramal 0 c0 
+
+## two_roots_interleaved
+A3   neo 0 c0  ramal 0 c0 
+B2   neo 1 c1  ramal 1 c1 
+A2   neo 0 c0  ramal 0 c0 
+B1   neo 1 c1  ramal 1 c1 
+A1   neo 0 c0  ramal 0 c0 
+
+## orphan_root_in_the_middle
+M2   neo 0 c0  ramal 0 c0 
+P1   neo 1 c1  ramal 1 c1 
+M1   neo 0 c0  ramal 0 c0 
+M0   neo 0 c0  ramal 0 c0 
+
+## many_tips_on_one_base
+T1   neo 0 c0  ramal 0 c0 
+T2   neo 1 c1  ramal 1 c1 
+T3   neo 2 c2  ramal 2 c2 
+T4   neo 3 c3  ramal 3 c3 
+B    neo 0 c0  ramal 0 c0 
+A    neo 0 c0  ramal 0 c0 
+
+## branch_from_an_old_commit
+F    neo 0 c0  ramal 0 c0 
+M4   neo 1 c1  ramal 1 c1 
+M3   neo 1 c1  ramal 1 c1 
+M2   neo 1 c1  ramal 1 c1 
+M1   neo 1 c1  ramal 1 c1 
+A    neo 0 c0  ramal 0 c0 
+
+## back_merge
+F3   neo 0 c0  ramal 0 c0 
+M2   neo 1 c1  ramal 1 c1 
+F2   neo 0 c0  ramal 0 c0 
+F1   neo 0 c0  ramal 0 c0 
+M1   neo 0 c0  ramal 0 c0 
+M0   neo 0 c0  ramal 0 c0 
+
+## merge_of_merges
+M3   neo 0 c0  ramal 0 c0 
+C    neo 1 c1  ramal 1 c1 
+M2   neo 0 c0  ramal 0 c0 
+B    neo 1 c1  ramal 1 c1 
+M1   neo 0 c0  ramal 0 c0 
+A    neo 0 c0  ramal 0 c0 
+
+## interleaved_feature_branches
+M2   neo 0 c0  ramal 0 c0 
+G2   neo 2 c2  ramal 2 c2 
+M1   neo 0 c0  ramal 0 c0 
+F2   neo 1 c1  ramal 1 c1 
+G1   neo 2 c2  ramal 2 c2 
+F1   neo 1 c1  ramal 1 c1 
+G0   neo 2 c2  ramal 2 c2 
+M0   neo 0 c0  ramal 0 c0 
+
+## first_parent_already_awaited_on_the_right
+Y    neo 0 c0  ramal 0 c0 
+X    neo 1 c1  ramal 1 c1 
+B    neo 0 c0  ramal 0 c0 
+A    neo 0 c0  ramal 0 c0 
+
+## long_line_is_cut
+F    neo 0 c0  ramal 0 c0 
+M6   neo 1 c1  ramal 0 c0   ≠
+M5   neo 1 c1  ramal 0 c0   ≠
+M4   neo 1 c1  ramal 0 c0   ≠
+M3   neo 1 c1  ramal 0 c0   ≠
+M2   neo 1 c1  ramal 0 c0   ≠
+M1   neo 1 c1  ramal 0 c0   ≠
+A    neo 0 c0  ramal 0 c0 
+
+## cut_merge_parent
+M    neo 0 c0  ramal 0 c0 
+M3   neo 0 c0  ramal 0 c0 
+M2   neo 0 c0  ramal 0 c0 
+M1   neo 0 c0  ramal 0 c0 
+F    neo 0 c0  ramal 0 c0 
+R    neo 0 c0  ramal 0 c0 
+
+## cut_line_reaches_a_lane_tip
+T    neo 0 c0  ramal 0 c0 
+S    neo 1 c1  ramal 0 c0   ≠
+Q    neo 1 c1  ramal 0 c0   ≠
+Q2   neo 2 c2  ramal 0 c0   ≠
+Q3   neo 2 c2  ramal 0 c0   ≠
+P    neo 0 c0  ramal 1 c0   ≠
+Q4   neo 1 c2  ramal 0 c0   ≠
+
+## unloaded_parents
+M    neo 0 c0  ramal 0 c0 
+A    neo 0 c0  ramal 0 c0 
+B    neo 1 c1  ramal 1 c1 
+
+## colours_recycle
+M5   neo 0 c0  ramal 0 c0 
+F2   neo 1 c1  ramal 1 c1 
+M4   neo 0 c0  ramal 0 c0 
+F1   neo 1 c1  ramal 1 c1 
+M3   neo 0 c0  ramal 0 c0 
+G2   neo 1 c1  ramal 1 c1 
+M2   neo 0 c0  ramal 0 c0 
+G1   neo 1 c1  ramal 1 c1 
+M1   neo 0 c0  ramal 0 c0 
+
+## wide_fan_out
+T01  neo 0 c0  ramal 0 c0 
+T02  neo 1 c1  ramal 1 c1 
+T03  neo 2 c2  ramal 2 c2 
+T04  neo 3 c3  ramal 3 c3 
+T05  neo 4 c4  ramal 4 c4 
+T06  neo 5 c5  ramal 5 c5 
+T07  neo 6 c6  ramal 6 c6 
+T08  neo 7 c7  ramal 7 c7 
+T09  neo 8 c8  ramal 8 c8 
+T10  neo 9 c9  ramal 9 c9 
+T11  neo 10 c10 ramal 10 c10
+T12  neo 11 c11 ramal 11 c11
+T13  neo 12 c12 ramal 12 c12
+P01  neo 0 c0  ramal 0 c0 
+P02  neo 1 c1  ramal 1 c1 
+P03  neo 2 c2  ramal 2 c2 
+P04  neo 3 c3  ramal 3 c3 
+P05  neo 4 c4  ramal 4 c4 
+P06  neo 5 c5  ramal 5 c5 
+P07  neo 6 c6  ramal 6 c6 
+P08  neo 7 c7  ramal 7 c7 
+P09  neo 8 c8  ramal 8 c8 
+P10  neo 9 c9  ramal 9 c9 
+P11  neo 10 c10 ramal 10 c10
+P12  neo 11 c11 ramal 11 c11
+P13  neo 12 c12 ramal 12 c12
+B    neo 0 c0  ramal 0 c0

@@ -1,0 +1,21 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (colours_recycle))
+---
+*      M5 c0
+|
+| *    F2 c1
+| |
+* |    M4 c0
+| |
+| *    F1 c1
+|/|
+*      M3 c0  in 1>0 c1
+|
+| *    G2 c1
+| |
+* |    M2 c0
+| |
+| *    G1 c1
+|/|
+*      M1 c0  in 1>0 c1

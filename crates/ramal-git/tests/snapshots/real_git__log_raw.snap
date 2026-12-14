@@ -1,0 +1,13 @@
+---
+source: crates/ramal-git/tests/real_git.rs
+expression: escape(&out.stdout)
+---
+314a1c310dbdce0856b8e6f3dcaa68b961cc6689␟␟Ramal Test␟test@ramal.invalid␟1700000600␟1700000600␟orphan root␀
+a189a6454fbf33d1047d59c0a47239886c27a7ae␟6f6e289071fa5be131dd5399115057ebf89b8aea 2f795beea1a2b3037f65c4199dee32a17d3b4bec 6eada31b680bd2cdc6ff702b04249ce61ba26eef␟Ramal Test␟test@ramal.invalid␟1700000480␟1700000480␟Octopus␀
+6f6e289071fa5be131dd5399115057ebf89b8aea␟c0380a0e30367ab24403d5b0be969cda173b90d8 44a090eec66417a0222659f7d5c6f6acbea31132␟Ramal Test␟test@ramal.invalid␟1700000420␟1700000420␟Merge branch 'feature/ñ-x'␀
+c0380a0e30367ab24403d5b0be969cda173b90d8␟9cd1f84f0df1d0e5ce70dd52149c78b5ddcb8687␟Ramal Test␟test@ramal.invalid␟1700000360␟1700000360␟␀
+6eada31b680bd2cdc6ff702b04249ce61ba26eef␟9cd1f84f0df1d0e5ce70dd52149c78b5ddcb8687␟Ramal Test␟test@ramal.invalid␟1700000300␟1700000300␟y1␀
+2f795beea1a2b3037f65c4199dee32a17d3b4bec␟9cd1f84f0df1d0e5ce70dd52149c78b5ddcb8687␟Ramal Test␟test@ramal.invalid␟1700000240␟1700000240␟x1␀
+44a090eec66417a0222659f7d5c6f6acbea31132␟9cd1f84f0df1d0e5ce70dd52149c78b5ddcb8687␟Ramal Test␟test@ramal.invalid␟1700000180␟1700000180␟on feature	with tab␀
+9cd1f84f0df1d0e5ce70dd52149c78b5ddcb8687␟776cb93d43e0cb4b001e14dc6c53a3e4941f7c52␟José Ñandú␟jose@ex.com␟1700000120␟1700000120␟Añade «comillas» y emoji 🚀␀
+776cb93d43e0cb4b001e14dc6c53a3e4941f7c52␟␟Ramal Test␟test@ramal.invalid␟1700000060␟1700000060␟first commit␀

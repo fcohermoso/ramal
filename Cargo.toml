@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.100"
+
+[workspace.dependencies]
+ramal-git = { path = "crates/ramal-git" }
+ramal-graph = { path = "crates/ramal-graph" }
+ramal-core = { path = "crates/ramal-core" }
+ramal-test-support = { path = "crates/ramal-test-support" }
+insta = "1"
+proptest = "1"
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+debug = 1
+
+[profile.dev.package.insta]
+opt-level = 3

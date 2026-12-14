@@ -1,0 +1,11 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (linear))
+---
+*    D c0
+|
+*    C c0
+|
+*    B c0
+|
+*    A c0

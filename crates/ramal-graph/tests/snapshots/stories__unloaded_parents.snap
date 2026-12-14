@@ -1,0 +1,10 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (unloaded_parents))
+---
+*      M c0  ↓ c1
+|
+*      A c0
+|
+| *    B c1
+| |

@@ -1,0 +1,11 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (diamond))
+---
+*      T c0  out 0>1 c1
+|\
+* |    L c0
+| |
+| *    R c1
+|/|
+*      B c0  in 1>0 c1

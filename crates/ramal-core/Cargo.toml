@@ -1,0 +1,19 @@
+[package]
+name = "ramal-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ramal-git.workspace = true
+ramal-graph.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+ramal-test-support.workspace = true
+

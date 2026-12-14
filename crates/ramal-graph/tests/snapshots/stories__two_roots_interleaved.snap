@@ -1,0 +1,13 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (two_roots_interleaved))
+---
+*      A3 c0
+|
+| *    B2 c1
+| |
+* |    A2 c0
+| |
+| *    B1 c1
+|
+*      A1 c0

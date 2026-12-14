@@ -1,0 +1,13 @@
+---
+source: crates/ramal-git/tests/real_git.rs
+expression: parsed
+---
+314a1c3 [] "Ramal Test" <test@ramal.invalid> a=1700000600 c=1700000600 "orphan root"
+a189a64 [6f6e289 2f795be 6eada31] "Ramal Test" <test@ramal.invalid> a=1700000480 c=1700000480 "Octopus"
+6f6e289 [c0380a0 44a090e] "Ramal Test" <test@ramal.invalid> a=1700000420 c=1700000420 "Merge branch 'feature/ñ-x'"
+c0380a0 [9cd1f84] "Ramal Test" <test@ramal.invalid> a=1700000360 c=1700000360 ""
+6eada31 [9cd1f84] "Ramal Test" <test@ramal.invalid> a=1700000300 c=1700000300 "y1"
+2f795be [9cd1f84] "Ramal Test" <test@ramal.invalid> a=1700000240 c=1700000240 "x1"
+44a090e [9cd1f84] "Ramal Test" <test@ramal.invalid> a=1700000180 c=1700000180 "on feature\twith tab"
+9cd1f84 [776cb93] "José Ñandú" <jose@ex.com> a=1700000120 c=1700000120 "Añade «comillas» y emoji 🚀"
+776cb93 [] "Ramal Test" <test@ramal.invalid> a=1700000060 c=1700000060 "first commit"

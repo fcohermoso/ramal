@@ -1,0 +1,22 @@
+//! Running git and parsing its output (ADR 0004). Parsers are pure functions
+//! over bytes; every process is started through [`Git::command`].
+
+mod error;
+mod git;
+mod locate;
+mod log;
+mod object_id;
+mod parse;
+mod refs;
+mod repo;
+mod version;
+
+pub use error::GitError;
+pub use git::Git;
+pub use locate::{Candidate, LocateEnv, Platform};
+pub use log::{LOG_FORMAT, LogReader, LogRecord, LogScope, log_command, parse_log_record};
+pub use object_id::ObjectId;
+pub use parse::ParseError;
+pub use refs::{GitRef, RefKind, Refs, parse_show_ref, show_ref_command};
+pub use repo::Repo;
+pub use version::{GitVersion, MIN_GIT_VERSION};

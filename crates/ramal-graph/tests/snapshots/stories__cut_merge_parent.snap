@@ -1,0 +1,15 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (cut_merge_parent))
+---
+*    M c0  ↓ c1
+|
+*    M3 c0
+|
+*    M2 c0
+|
+*    M1 c0
+|
+*↑   F c0  ↑ c1
+|
+*    R c0

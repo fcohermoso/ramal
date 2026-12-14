@@ -1,0 +1,13 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (octopus))
+---
+*        M c0  out 0>1 c1  out 0>2 c2
+|\__
+| | *    C c2
+| | |
+| * |    B c1
+| | |
+* | |    A c0
+|/|/|
+*        R c0  in 1>0 c1  in 2>0 c2
