@@ -51,3 +51,13 @@ _Avoid_: prefix-stable, layout incremental
 **Padre no cargado**:
 Un padre de un commit visible que aún no está entre los commits cargados; se distingue de una raíz, que no tiene padres.
 _Avoid_: padre truncado, padre fuera de ventana
+
+## Operaciones
+
+**Operación en curso**:
+Un rebase, merge, cherry-pick o revert que git ha detenido (por conflicto o por un `edit`) y que espera Continuar, Saltar o Abortar; Ramal lo detecta por el estado de `.git`, aunque se haya empezado fuera de la app.
+_Avoid_: estado de conflicto, rebase pendiente
+
+**Lista del rebase**:
+Los commits de un rebase interactivo con su orden y su acción (pick, reword, squash, fixup, drop, edit), preparada en Ramal antes de lanzar git.
+_Avoid_: todo, todo list, rebase plan
