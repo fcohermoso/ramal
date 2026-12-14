@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// Unpinned recent repos kept on the welcome screen.
 pub const RECENT_LIMIT: usize = 10;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppState {
     /// Repo roots of the open tabs, in order.
@@ -27,20 +27,6 @@ pub struct AppState {
     pub diff: DiffLayout,
     /// Height of the commit detail, if it was resized.
     pub detail_height: Option<f32>,
-}
-
-impl Default for AppState {
-    fn default() -> Self {
-        Self {
-            tabs: Vec::new(),
-            active_tab: 0,
-            window: None,
-            recents: Recents::default(),
-            repos: BTreeMap::new(),
-            diff: DiffLayout::default(),
-            detail_height: None,
-        }
-    }
 }
 
 impl AppState {
