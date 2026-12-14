@@ -3,6 +3,8 @@
 
 pub mod columns;
 pub mod detail_layout;
+pub mod diff_options;
+mod diff_view;
 pub mod file_tree;
 mod graph_paint;
 pub mod graph_shapes;
@@ -16,6 +18,7 @@ use gpui_kit::component::Theme;
 use gpui_kit::*;
 use ramal_git::{Git, Repo};
 
+pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
 pub use repo_view::{DetailTarget, RepoView, ViewConfig};
 
 actions!(ramal, [Quit, ToggleGraphStyle]);

@@ -6,6 +6,14 @@ use ramal_git::{
     parse_paths, uncommitted_patch_command, untracked_files_command, untracked_patch,
 };
 
+/// The patch of the uncommitted changes and which of its files are
+/// untracked (they have no version in git for the difftool).
+#[derive(Clone, Debug, Default)]
+pub struct UncommittedPatch {
+    pub text: String,
+    pub untracked: Vec<String>,
+}
+
 /// Reads patches of one repo, from any thread.
 #[derive(Clone)]
 pub struct DiffReader {
@@ -27,7 +35,7 @@ impl DiffReader {
     /// The patch of the uncommitted changes against HEAD (or against
     /// nothing in a repo without commits), followed by one that adds each
     /// untracked file. Blocks on git and reads the untracked files.
-    pub fn uncommitted(&self) -> Result<String, GitError> {
+    pub fn uncommitted(&self) -> Result<UncommittedPatch, GitError> {
         let git = self.repo.git();
         let root = self.repo.root();
         let (tracked, untracked) = std::thread::scope(|s| {
@@ -43,11 +51,15 @@ impl DiffReader {
                 untracked.join().expect("git reader thread panicked"),
             )
         });
-        let mut patch = String::from_utf8_lossy(&tracked?.stdout).into_owned();
+        let mut patch = UncommittedPatch {
+            text: String::from_utf8_lossy(&tracked?.stdout).into_owned(),
+            untracked: Vec::new(),
+        };
         for path in parse_paths(&untracked?.stdout) {
             // A file removed since git listed it is simply left out.
             if let Ok(contents) = std::fs::read(root.join(&path)) {
-                patch.push_str(&untracked_patch(&path, &contents));
+                patch.text.push_str(&untracked_patch(&path, &contents));
+                patch.untracked.push(path);
             }
         }
         Ok(patch)

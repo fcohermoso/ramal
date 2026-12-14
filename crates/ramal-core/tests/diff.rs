@@ -49,8 +49,9 @@ fn the_uncommitted_patch_adds_untracked_files_after_the_tracked_ones() {
     r.write("x.log", "ignored\n");
 
     let patch = open(&r).diffs().uncommitted().unwrap();
-    assert_eq!(files(&patch), ["a.txt", ".gitignore", "new/u.txt"]);
-    assert!(patch.contains("+untracked\n"));
+    assert_eq!(files(&patch.text), ["a.txt", ".gitignore", "new/u.txt"]);
+    assert!(patch.text.contains("+untracked\n"));
+    assert_eq!(patch.untracked, [".gitignore", "new/u.txt"]);
 }
 
 #[test]
@@ -61,7 +62,8 @@ fn without_commits_the_uncommitted_patch_adds_everything() {
     r.write("loose.txt", "l\n");
 
     let patch = open(&r).diffs().uncommitted().unwrap();
-    assert_eq!(files(&patch), ["staged.txt", "loose.txt"]);
+    assert_eq!(files(&patch.text), ["staged.txt", "loose.txt"]);
+    assert_eq!(patch.untracked, ["loose.txt"]);
 }
 
 #[test]
