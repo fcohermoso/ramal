@@ -1,0 +1,15 @@
+---
+source: crates/ramal-git/tests/detail.rs
+expression: escape(&out.stdout)
+---
+e54893437908d05a9b0cbe5869049bef16fbdf43␀
+44b51f3c2fbe65c41512f10e9613a05babab0d8b 27d0d934a30b6ebf423c50b1d9e09597b54fbd85␀
+Ramal Test␀
+test@ramal.invalid␀
+1700000240␀
+Ramal Test␀
+test@ramal.invalid␀
+1700000240␀
+Merge topic
+
+With «a» body.

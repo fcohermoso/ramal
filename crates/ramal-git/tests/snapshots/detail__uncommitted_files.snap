@@ -1,0 +1,38 @@
+---
+source: crates/ramal-git/tests/detail.rs
+expression: files
+---
+[
+    ChangedFile {
+        kind: Modified,
+        path: "keep.txt",
+        old_path: None,
+        lines: Counted {
+            added: 1,
+            deleted: 3,
+        },
+    },
+    ChangedFile {
+        kind: Renamed,
+        path: "moved.bin",
+        old_path: Some(
+            "img.bin",
+        ),
+        lines: Binary,
+    },
+    ChangedFile {
+        kind: Added,
+        path: "staged.txt",
+        old_path: None,
+        lines: Counted {
+            added: 1,
+            deleted: 0,
+        },
+    },
+    ChangedFile {
+        kind: Added,
+        path: "untracked dir/ü.txt",
+        old_path: None,
+        lines: Unknown,
+    },
+]

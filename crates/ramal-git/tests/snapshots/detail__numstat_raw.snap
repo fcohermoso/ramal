@@ -1,0 +1,11 @@
+---
+source: crates/ramal-git/tests/detail.rs
+expression: escape(&num.stdout)
+---
+0	0	␀
+old name.txt␀
+dir/ñew name.txt␀
+0	1	gone.txt␀
+-	-	img.bin␀
+2	1	keep.txt␀
+1	0	src/new.rs␀

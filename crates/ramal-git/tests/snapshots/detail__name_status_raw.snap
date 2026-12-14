@@ -1,0 +1,15 @@
+---
+source: crates/ramal-git/tests/detail.rs
+expression: escape(&ns.stdout)
+---
+R100␀
+old name.txt␀
+dir/ñew name.txt␀
+D␀
+gone.txt␀
+M␀
+img.bin␀
+M␀
+keep.txt␀
+A␀
+src/new.rs␀
