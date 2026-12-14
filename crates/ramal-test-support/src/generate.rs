@@ -94,8 +94,8 @@ pub fn generate_history(repo: &TestRepo, commits: usize, seed: u64) -> Generated
                 for _ in 0..take {
                     let b = open.swap_remove(rng.below(open.len()));
                     parents.push(b.tip);
-                    // The merged branch ref stays where it is, like after a PR.
-                    if rng.below(4) == 0 {
+                    // Now and then the merged branch is kept, like after a PR.
+                    if rng.below(50) == 0 {
                         stats.branches += 1;
                         let _ = writeln!(out, "reset refs/heads/{}\nfrom :{}\n", b.name, b.tip);
                     }
@@ -147,5 +147,7 @@ pub fn generate_history(repo: &TestRepo, commits: usize, seed: u64) -> Generated
         .unwrap();
     let status = child.wait().unwrap();
     assert!(status.success(), "git fast-import failed");
+    // fast-import leaves loose refs; real repos keep them packed.
+    repo.git(&["pack-refs", "--all"]);
     stats
 }

@@ -1,0 +1,13 @@
+---
+source: crates/ramal-core/tests/history.rs
+expression: "render_ascii(&rows, &names)"
+---
+*      after release c0
+|
+*      Merge topic c0  out 0>1 c1
+|\
+* |    main work c0
+| |
+| *    topic work c1
+|/|
+*      root c0  in 1>0 c1

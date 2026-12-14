@@ -1,0 +1,75 @@
+# CI (PRD, "Decisiones de tests"):
+# - Windows en cada push: fmt, clippy, tests y ramal-bench (falla solo por memoria).
+# - macOS (Apple Silicon) solo en las PR a main.
+# - Linux con git 2.31 solo para ramal-git y ramal-core (no es soporte de Linux).
+name: CI
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  windows:
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: git --version
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: ramal-bench (100k commits; falla si el modelo supera el presupuesto)
+        run: cargo run --release --locked -p ramal-bench -- --commits 100000
+
+  macos:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: git --version
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  linux-git-2-31:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    env:
+      GIT_VERSION: 2.31.8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Caché de git ${{ env.GIT_VERSION }}
+        id: git-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/git-${{ env.GIT_VERSION }}
+          key: git-${{ env.GIT_VERSION }}-ubuntu-24.04
+      - name: Compilar git ${{ env.GIT_VERSION }}
+        if: steps.git-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zlib1g-dev
+          curl -fsSL "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.xz" | tar -xJ
+          make -C "git-${GIT_VERSION}" -j"$(nproc)" prefix="$HOME/git-${GIT_VERSION}" \
+            NO_TCLTK=1 NO_GETTEXT=1 NO_CURL=1 NO_EXPAT=1 NO_PERL=1 NO_PYTHON=1 install
+      - name: Poner git ${{ env.GIT_VERSION }} en el PATH
+        run: echo "$HOME/git-${GIT_VERSION}/bin" >> "$GITHUB_PATH"
+      - run: git --version | grep -F "git version ${GIT_VERSION}"
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p ramal-git -p ramal-core

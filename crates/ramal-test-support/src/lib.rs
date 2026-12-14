@@ -66,6 +66,11 @@ impl TestRepo {
         repo
     }
 
+    /// Keeps the folder on disk after the repo is dropped and returns it.
+    pub fn keep(self) -> std::path::PathBuf {
+        self.dir.keep()
+    }
+
     pub fn path(&self) -> &Path {
         self.dir.path()
     }

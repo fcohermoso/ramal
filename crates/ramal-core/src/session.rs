@@ -1,0 +1,75 @@
+//! The session of one open repository. For now it only loads the history;
+//! refresh, details and the action queue come in later slices.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use ramal_git::Repo;
+
+use crate::loader::{HistoryConfig, LoadEvent, LoadHandle};
+
+pub struct RepoSession {
+    repo: Repo,
+    generation: Arc<AtomicU64>,
+    loading: Option<LoadHandle>,
+}
+
+impl RepoSession {
+    pub fn new(repo: Repo) -> Self {
+        Self {
+            repo,
+            generation: Arc::default(),
+            loading: None,
+        }
+    }
+
+    pub fn repo(&self) -> &Repo {
+        &self.repo
+    }
+
+    /// Starts loading the history from scratch. The previous load, if any,
+    /// is discarded: its process is killed and none of its events reach
+    /// `sink` any more. Returns the generation of the new load.
+    pub fn load_history(
+        &mut self,
+        config: HistoryConfig,
+        mut sink: impl FnMut(LoadEvent) + Send + 'static,
+    ) -> u64 {
+        self.loading = None;
+        let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let current = self.generation.clone();
+        let forward = move |e: LoadEvent| {
+            if current.load(Ordering::Acquire) == generation {
+                sink(e);
+            }
+        };
+        self.loading = Some(LoadHandle::start(
+            self.repo.clone(),
+            config,
+            generation,
+            forward,
+        ));
+        generation
+    }
+
+    /// Asks the current load for one more page (`HistoryConfig::more`).
+    pub fn load_more(&self) {
+        if let Some(l) = &self.loading {
+            l.load_more();
+        }
+    }
+
+    /// Lets the current load read the whole history.
+    pub fn load_all(&self) {
+        if let Some(l) = &self.loading {
+            l.load_all();
+        }
+    }
+}
+
+impl Drop for RepoSession {
+    fn drop(&mut self) {
+        // Events of a load that outlives its session are dropped.
+        self.generation.fetch_add(1, Ordering::AcqRel);
+    }
+}
