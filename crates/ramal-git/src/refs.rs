@@ -21,6 +21,17 @@ pub struct GitRef {
     pub target: ObjectId,
 }
 
+impl GitRef {
+    /// The full name of a branch, local or remote; `None` for a tag.
+    pub fn branch_name(&self) -> Option<String> {
+        match self.kind {
+            RefKind::Branch => Some(format!("refs/heads/{}", self.name)),
+            RefKind::Remote => Some(format!("refs/remotes/{}", self.name)),
+            RefKind::Tag => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Refs {
     /// The commit HEAD points at; `None` in a repo without commits.

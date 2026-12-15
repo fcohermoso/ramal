@@ -21,12 +21,7 @@ impl Metrics {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum GraphStyle {
-    #[default]
-    Rounded,
-    Angular,
-}
+pub use ramal_core::settings::GraphStyle;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {

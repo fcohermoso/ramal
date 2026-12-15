@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ramal_core::settings::VisibleColumns;
 use ramal_core::state::{
     AppState, ColumnWidths, DialogChoices, DiffLayout, InlineMarks, RECENT_LIMIT, Recents,
     RepoState, StateFile, WindowState, repo_key,
@@ -48,6 +49,11 @@ fn sample() -> AppState {
                 commit: 70.0,
             }),
             commit_graph_advice_dismissed: true,
+            hide_remotes: true,
+            visible_columns: Some(VisibleColumns {
+                date: false,
+                ..VisibleColumns::default()
+            }),
         },
     );
     s

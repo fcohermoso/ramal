@@ -17,7 +17,7 @@ pub struct Open {
     pub window: WindowHandle<Root>,
     pub ws: Entity<Workspace>,
     pub store: StateFile,
-    _state: tempfile::TempDir,
+    pub _state: tempfile::TempDir,
 }
 
 pub fn open(cx: &mut TestAppContext, repo: &Path) -> Open {

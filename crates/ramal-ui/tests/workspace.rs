@@ -347,7 +347,7 @@ fn a_dismissed_speed_up_advice_stays_dismissed(cx: &mut TestAppContext) {
             ..ViewConfig::default()
         },
     };
-    let o = open(cx, &store, config);
+    let o = open(cx, &store, config.clone());
     open_paths(cx, &o, &[r.path()]);
     wait_until(cx, &o, "the advice", |w, _, _| {
         w.try_find("speed-up-dismiss").is_some()

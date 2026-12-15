@@ -29,7 +29,7 @@ impl RepoView {
             return;
         };
         let (tx, rx) = async_channel::unbounded();
-        session.load_history(config, move |e| {
+        self.generation = session.load_history(config, move |e| {
             let _ = tx.send_blocking(e);
         });
         self.loads += 1;
@@ -72,7 +72,7 @@ impl RepoView {
         }));
     }
 
-    fn changed(&mut self, change: Change, cx: &mut Context<Self>) {
+    pub(super) fn changed(&mut self, change: Change, cx: &mut Context<Self>) {
         match (change, self.active) {
             (Change::Refs, true) => self.refresh(cx),
             (Change::WorkTree, true) => self.recount(cx),
@@ -117,11 +117,11 @@ impl RepoView {
                         offset_in_item: top.offset_in_item,
                     });
                 }
-                self.config.history.keeping(h.len())
+                self.config.history.clone().keeping(h.len())
             }
             None => {
                 self.error = None;
-                self.config.history
+                self.config.history.clone()
             }
         };
         self.load(config, cx);
@@ -212,7 +212,8 @@ impl RepoView {
         self._tasks.push(cx.spawn(async move |this, cx| {
             let n = status.await.ok();
             let _ = this.update(cx, |v, cx| {
-                v.uncommitted = n;
+                // Hidden from the preferences meanwhile.
+                v.uncommitted = n.filter(|_| v.config.show_uncommitted);
                 v.sync_list();
                 cx.notify();
             });

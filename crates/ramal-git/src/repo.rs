@@ -218,15 +218,20 @@ impl Repo {
         Ok(refs)
     }
 
-    /// `git symbolic-ref -q --short HEAD`, which exits with 1 when HEAD is
+    /// `git symbolic-ref -q HEAD`, which exits with 1 when HEAD is
     /// detached.
     fn head_branch(&self) -> Result<Option<String>, GitError> {
         let mut cmd = self.git.command(Some(&self.root));
-        cmd.args(["symbolic-ref", "-q", "--short", "HEAD"]);
+        cmd.args(["symbolic-ref", "-q", "HEAD"]);
         match self.git.run(cmd) {
-            Ok(out) => Ok(Some(
-                String::from_utf8_lossy(&out.stdout).trim().to_string(),
-            )),
+            // Not `--short`, which says `heads/x` when there is a tag `x`.
+            Ok(out) => {
+                let full = String::from_utf8_lossy(&out.stdout);
+                let full = full.trim();
+                Ok(Some(
+                    full.strip_prefix("refs/heads/").unwrap_or(full).to_string(),
+                ))
+            }
             Err(GitError::Failed { code: Some(1), .. }) => Ok(None),
             Err(e) => Err(e),
         }

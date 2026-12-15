@@ -3,6 +3,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
+use ramal_core::settings::DateFormat;
 use ramal_core::{History, HistoryConfig, LoadEvent, RepoSession};
 use ramal_git::Repo;
 use ramal_test_support::{EPOCH, TestRepo};
@@ -68,9 +69,40 @@ fn a_detached_head_has_no_current_branch() {
 fn dates_are_shown_as_date_and_time_in_the_given_zone() {
     // EPOCH is 2023-11-14 22:13:20 UTC.
     assert_eq!(
-        format_date(EPOCH, &jiff::tz::TimeZone::UTC),
+        format_date(EPOCH, &jiff::tz::TimeZone::UTC, DateFormat::DateTime, EPOCH),
         "14 Nov 2023 22:13"
     );
     let madrid = jiff::tz::TimeZone::get("Europe/Madrid").unwrap();
-    assert_eq!(format_date(EPOCH, &madrid), "14 Nov 2023 23:13");
+    assert_eq!(
+        format_date(EPOCH, &madrid, DateFormat::DateTime, EPOCH),
+        "14 Nov 2023 23:13"
+    );
+}
+
+#[test]
+fn dates_have_the_format_chosen() {
+    let utc = jiff::tz::TimeZone::UTC;
+    let show = |f| format_date(EPOCH, &utc, f, EPOCH);
+    assert_eq!(show(DateFormat::Date), "14 Nov 2023");
+    assert_eq!(show(DateFormat::IsoDateTime), "2023-11-14 22:13");
+    assert_eq!(show(DateFormat::IsoDate), "2023-11-14");
+}
+
+#[test]
+fn relative_dates_use_the_largest_unit_that_fits() {
+    let ago = |secs: i64| {
+        let utc = jiff::tz::TimeZone::UTC;
+        format_date(EPOCH - secs, &utc, DateFormat::Relative, EPOCH)
+    };
+    const DAY: i64 = 86_400;
+    assert_eq!(ago(0), "0 seconds ago");
+    assert_eq!(ago(1), "1 second ago");
+    assert_eq!(ago(59), "59 seconds ago");
+    assert_eq!(ago(60), "1 minute ago");
+    assert_eq!(ago(5 * 3600), "5 hours ago");
+    assert_eq!(ago(DAY), "1 day ago");
+    assert_eq!(ago(14 * DAY), "2 weeks ago");
+    assert_eq!(ago(90 * DAY), "3 months ago");
+    assert_eq!(ago(800 * DAY), "2 years ago");
+    assert_eq!(ago(-120), "in 2 minutes", "a clock ahead of ours");
 }

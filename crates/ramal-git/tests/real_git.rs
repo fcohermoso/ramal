@@ -48,7 +48,14 @@ fn log_output_and_its_parse() {
     let repo = tricky_repo();
     let git = repo.git_exe();
     let out = git
-        .run(log_command(git, repo.path(), LogScope { remotes: true }))
+        .run(log_command(
+            git,
+            repo.path(),
+            LogScope {
+                remotes: true,
+                branch: None,
+            },
+        ))
         .unwrap();
     insta::assert_snapshot!("log_raw", escape(&out.stdout));
 
@@ -85,7 +92,14 @@ fn log_without_remotes_leaves_remote_only_commits_out() {
     let git = repo.git_exe();
     let count = |remotes| {
         let out = git
-            .run(log_command(git, repo.path(), LogScope { remotes }))
+            .run(log_command(
+                git,
+                repo.path(),
+                LogScope {
+                    remotes,
+                    branch: None,
+                },
+            ))
             .unwrap();
         out.stdout.iter().filter(|b| **b == 0).count()
     };
@@ -161,4 +175,37 @@ fn refs_name_the_current_branch_and_none_when_head_is_detached() {
 
     repo.git(&["checkout", "-q", "--detach"]);
     assert_eq!(opened.refs().unwrap().head_branch, None);
+}
+
+#[test]
+fn log_of_one_branch_has_only_what_it_reaches() {
+    let mut repo = TestRepo::new();
+    repo.commit("base");
+    repo.branch("topic");
+    // A tag with the name of the branch must not be taken for it.
+    repo.commit("main work");
+    repo.tag("topic");
+    repo.checkout("refs/heads/topic");
+    repo.checkout("main");
+    let git = repo.git_exe();
+    let subjects = |branch: &str, remotes| {
+        let scope = LogScope {
+            remotes,
+            branch: Some(branch.to_string()),
+        };
+        let out = git.run(log_command(git, repo.path(), scope)).unwrap();
+        let mut reader = LogReader::new(&out.stdout[..]);
+        let mut found = Vec::new();
+        while let Some(r) = reader.next_record().unwrap() {
+            found.push(String::from_utf8_lossy(r.subject).into_owned());
+        }
+        found
+    };
+    repo.remote_branch("feature", "main");
+    assert_eq!(subjects("refs/heads/topic", true), ["base"]);
+    assert_eq!(subjects("refs/heads/main", false), ["main work", "base"]);
+    assert_eq!(
+        subjects("refs/remotes/origin/feature", true),
+        ["main work", "base"]
+    );
 }

@@ -8,22 +8,26 @@ use std::time::Duration;
 use gpui_kit::base::Selectable as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::menu::AppMenuBar;
+use gpui_kit::component::{Sizable as _, Theme, ThemeMode, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use ramal_core::settings::{GraphStyle, Settings, SettingsFile, ThemeChoice, Warning};
 use ramal_core::state::{AppState, StateFile, WindowState, repo_key};
-use ramal_core::{Discovery, SEARCH_DEPTH, discover};
+use ramal_core::{BranchFilter, Discovery, discover};
 use ramal_git::{Git, GitError, Repo};
 
-use crate::Refresh;
+use crate::menus;
+use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
+use crate::{About, OpenPreferences, OpenWebsite, Refresh, ToggleGraphStyle, ToggleRemotes};
 
 actions!(ramal, [OpenFolder, CloseTab]);
 
 /// How long the window must stay put before its bounds are saved.
 const BOUNDS_SAVE_DELAY: Duration = Duration::from_millis(500);
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct WorkspaceConfig {
     pub view: ViewConfig,
 }
@@ -46,6 +50,12 @@ pub struct Workspace {
     store: StateFile,
     state: AppState,
     config: WorkspaceConfig,
+    settings_file: SettingsFile,
+    settings: Settings,
+    /// What is wrong in `settings.toml`, until dismissed (story 52).
+    settings_warnings: Vec<Warning>,
+    preferences: PreferencesWindow,
+    menu_bar: Option<Entity<AppMenuBar>>,
     tabs: Vec<Tab>,
     active: Option<usize>,
     picker: Option<Picker>,
@@ -53,7 +63,15 @@ pub struct Workspace {
     focus: FocusHandle,
     _bounds: Subscription,
     _activation: Subscription,
+    _appearance: Subscription,
     save_bounds: Option<Task<()>>,
+}
+
+/// The Preferences window: there is one at most.
+enum PreferencesWindow {
+    Closed,
+    Opening,
+    Open(AnyWindowHandle),
 }
 
 impl Workspace {
@@ -65,6 +83,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let state = store.load();
+        let settings_file = SettingsFile::at(store.path().with_file_name("settings.toml"));
+        let (settings, settings_warnings) = settings_file.load();
+        apply_theme(settings.theme, window, cx);
+        let appearance = cx.observe_window_appearance(window, |this, window, cx| {
+            apply_theme(this.settings.theme, window, cx);
+        });
+        let menu_bar = (!menus::SYSTEM_BAR).then(|| AppMenuBar::new(cx));
         let bounds = cx.observe_window_bounds(window, |this, window, cx| {
             this.window_moved(window, cx);
         });
@@ -81,6 +106,11 @@ impl Workspace {
             store,
             state,
             config,
+            settings_file,
+            settings,
+            settings_warnings,
+            preferences: PreferencesWindow::Closed,
+            menu_bar,
             tabs: Vec::new(),
             active: None,
             picker: None,
@@ -88,6 +118,7 @@ impl Workspace {
             focus: cx.focus_handle(),
             _bounds: bounds,
             _activation: activation,
+            _appearance: appearance,
             save_bounds: None,
         };
         let saved = std::mem::take(&mut ws.state.tabs);
@@ -132,6 +163,92 @@ impl Workspace {
         self.tabs.get(i).map(|t| t.view.clone())
     }
 
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// New preferences: saved, and applied at once to every tab.
+    pub fn set_settings(&mut self, s: Settings, window: &mut Window, cx: &mut Context<Self>) {
+        if s == self.settings {
+            return;
+        }
+        if s.theme != self.settings.theme {
+            apply_theme(s.theme, window, cx);
+        }
+        self.settings = s;
+        if let Err(e) = self.settings_file.save(&self.settings) {
+            self.error = Some(format!("The preferences could not be saved: {e}"));
+        }
+        for t in &self.tabs {
+            t.view
+                .update(cx, |v, cx| v.apply_settings(&self.settings, cx));
+        }
+        cx.notify();
+    }
+
+    /// Opens the Preferences window, or brings it to the front.
+    fn open_preferences(&mut self, cx: &mut Context<Self>) {
+        match self.preferences {
+            PreferencesWindow::Opening => return,
+            PreferencesWindow::Open(w) => {
+                if w.update(cx, |_, w, _| w.activate_window()).is_ok() {
+                    return;
+                }
+            }
+            PreferencesWindow::Closed => {}
+        }
+        self.preferences = PreferencesWindow::Opening;
+        let ws = cx.entity();
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(720.), px(700.)), cx)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Preferences — Ramal".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        cx.spawn(async move |this, cx| {
+            let opened = cx.update(|cx| {
+                gpui_kit::open_window(options, cx, move |window, cx| {
+                    cx.new(|cx| Preferences::new(&ws, window, cx))
+                })
+            });
+            let opened = opened.await;
+            let _ = this.update(cx, |ws, cx| {
+                ws.preferences = match opened {
+                    Ok((window, _)) => PreferencesWindow::Open(window),
+                    Err(e) => {
+                        ws.error = Some(format!("The preferences could not be opened: {e}"));
+                        cx.notify();
+                        PreferencesWindow::Closed
+                    }
+                };
+            });
+        })
+        .detach();
+    }
+
+    fn toggle_graph_style(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut s = self.settings.clone();
+        s.graph_style = match s.graph_style {
+            GraphStyle::Rounded => GraphStyle::Angular,
+            GraphStyle::Angular => GraphStyle::Rounded,
+        };
+        self.set_settings(s, window, cx);
+    }
+
+    fn show_about(window: &mut Window, cx: &mut App) {
+        let version = format!("Ramal {}", env!("CARGO_PKG_VERSION"));
+        // Nothing to do with the answer.
+        drop(window.prompt(
+            PromptLevel::Info,
+            &version,
+            Some("A desktop viewer of the history of git repositories."),
+            &["OK"],
+            cx,
+        ));
+    }
+
     /// Opens what was asked for, from the command line, a drop or the
     /// "Open folder…" dialog (stories 2-6). Several folders of repos are
     /// offered one picker at a time, the last one first.
@@ -146,7 +263,7 @@ impl Workspace {
             }
         };
         for path in paths {
-            match discover(&git, &path, SEARCH_DEPTH) {
+            match discover(&git, &path, self.settings.search_depth) {
                 Ok(Discovery::Repo(repo)) => self.open_repo(repo, window, cx),
                 Ok(Discovery::Repos(repos)) => match repos.as_slice() {
                     [] => {
@@ -208,14 +325,19 @@ impl Workspace {
     }
 
     fn add_tab(&mut self, root: PathBuf, repo: Repo, window: &mut Window, cx: &mut Context<Self>) {
-        let config = self.config.view;
         let repo_state = self.state.repo(&root).cloned().unwrap_or_default();
+        let mut config = self.config.view.clone().with_settings(&self.settings);
+        config.history.remotes = !repo_state.hide_remotes;
+        if self.settings.only_current_branch {
+            config.history.branch = BranchFilter::Current;
+        }
         let remembered = Remembered {
             columns: repo_state.columns,
             advice_dismissed: repo_state.commit_graph_advice_dismissed,
             diff: self.state.diff.into(),
             detail_height: self.state.detail_height,
             dialogs: self.state.dialogs,
+            visible_columns: repo_state.visible_columns,
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
@@ -257,6 +379,10 @@ impl Workspace {
                 self.state.dialogs = c;
                 self.for_other_tabs(from, cx, |v, _| v.set_dialog_choices(c));
             }
+            RepoViewEvent::VisibleColumns(v) => {
+                self.state.repo_mut(root).visible_columns = Some(v);
+            }
+            RepoViewEvent::HideRemotes(hide) => self.state.repo_mut(root).hide_remotes = hide,
             // Shown in the tab bar; nothing to remember.
             RepoViewEvent::Pending(_) => {
                 cx.notify();
@@ -453,6 +579,70 @@ impl Workspace {
             .into_any_element()
     }
 
+    fn render_menu_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let bar = self.menu_bar.clone()?;
+        let theme = cx.theme();
+        Some(
+            div()
+                .id("menu-bar")
+                .test_support()
+                .flex_none()
+                .w_full()
+                .h(px(28.))
+                .px_1()
+                .bg(theme.title_bar)
+                .border_b_1()
+                .border_color(theme.border)
+                .child(bar)
+                .into_any_element(),
+        )
+    }
+
+    fn render_settings_warnings(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.settings_warnings.is_empty() {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        Some(
+            h_flex()
+                .id("settings-warning")
+                .test_support()
+                .flex_none()
+                .w_full()
+                .items_start()
+                .px_4()
+                .py_2()
+                .gap_2()
+                .text_sm()
+                .bg(theme.secondary)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(format!(
+                            "Some preferences in {} were not used:",
+                            self.settings_file.path().display()
+                        ))
+                        .children(self.settings_warnings.iter().map(|w| {
+                            div()
+                                .text_color(theme.muted_foreground)
+                                .child(w.to_string())
+                        })),
+                )
+                .child(
+                    Button::new("settings-warning-dismiss")
+                        .xsmall()
+                        .ghost()
+                        .label("×")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.settings_warnings.clear();
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let recents: Vec<_> = self.state.recents.list().cloned().collect();
@@ -642,6 +832,8 @@ impl Render for Workspace {
         let tab_bar = (!self.tabs.is_empty()).then(|| self.render_tab_bar(cx));
         let welcome = active.is_none().then(|| self.render_welcome(cx));
         let picker = self.picker.as_ref().map(|p| self.render_picker(p, cx));
+        let menu_bar = self.render_menu_bar(cx);
+        let warnings = self.render_settings_warnings(cx);
         v_flex()
             .id("workspace")
             .key_context("Workspace")
@@ -652,6 +844,18 @@ impl Render for Workspace {
             .text_color(theme.foreground)
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_active(cx)))
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.prompt_open(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenPreferences, _, cx| this.open_preferences(cx)))
+            .on_action(cx.listener(|this, _: &ToggleGraphStyle, window, cx| {
+                this.toggle_graph_style(window, cx);
+            }))
+            // Also when the list does not have the focus.
+            .on_action(cx.listener(|this, _: &ToggleRemotes, _, cx| {
+                if let Some(t) = this.active.and_then(|i| this.tabs.get(i)) {
+                    t.view.update(cx, |v, cx| v.toggle_remotes(cx));
+                }
+            }))
+            .on_action(|_: &About, window, cx| Self::show_about(window, cx))
+            .on_action(|_: &OpenWebsite, _, cx| cx.open_url(menus::WEBSITE))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 if let Some(i) = this.active {
                     this.close_tab(i, window, cx);
@@ -661,7 +865,9 @@ impl Render for Workspace {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.open_paths(paths.paths().to_vec(), window, cx);
             }))
+            .children(menu_bar)
             .children(tab_bar)
+            .children(warnings)
             .when_some(self.error.clone(), |d, e| {
                 d.child(
                     h_flex()
@@ -693,6 +899,15 @@ impl Render for Workspace {
                     .children(welcome),
             )
             .children(picker)
+    }
+}
+
+/// The theme of the system, or the one forced (story 50).
+fn apply_theme(choice: ThemeChoice, window: &mut Window, cx: &mut App) {
+    match choice {
+        ThemeChoice::System => Theme::sync_system_appearance(Some(window), cx),
+        ThemeChoice::Light => Theme::change(ThemeMode::Light, Some(window), cx),
+        ThemeChoice::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
     }
 }
 

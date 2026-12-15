@@ -10,6 +10,7 @@ pub mod instance;
 mod loader;
 mod refresh;
 mod session;
+pub mod settings;
 pub mod state;
 pub mod watch;
 
@@ -18,6 +19,6 @@ pub use detail::{CommitDetail, DETAIL_CACHE, DetailReader};
 pub use diff::{DiffReader, UNTRACKED_LIMIT, UncommittedPatch};
 pub use discover::{Discovery, SEARCH_DEPTH, discover};
 pub use history::{History, ParentRef, memory_budget};
-pub use loader::{HistoryConfig, LoadEvent};
+pub use loader::{BranchFilter, HistoryConfig, LoadEvent};
 pub use refresh::{Anchor, Placement};
 pub use session::RepoSession;

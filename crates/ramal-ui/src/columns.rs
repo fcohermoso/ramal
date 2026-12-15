@@ -1,6 +1,7 @@
 //! Widths of the commit list columns (PRD story 14). The description has
 //! no width of its own: it takes the space the others leave.
 
+use ramal_core::settings::VisibleColumns;
 use ramal_core::state::ColumnWidths;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,12 +41,28 @@ impl Separator {
     }
 }
 
+impl Separator {
+    /// The column at its left.
+    fn left(self) -> Column {
+        match self {
+            Separator::AfterGraph => Column::Graph,
+            Separator::AfterDescription => Column::Description,
+            Separator::AfterDate => Column::Date,
+            Separator::AfterAuthor => Column::Author,
+        }
+    }
+}
+
+/// The columns after the description, in order: the ones that can hide.
+const OPTIONAL: [Column; 3] = [Column::Date, Column::Author, Column::Commit];
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Columns {
     graph: f32,
     date: f32,
     author: f32,
     commit: f32,
+    visible: VisibleColumns,
 }
 
 impl Columns {
@@ -61,6 +78,56 @@ impl Columns {
             date: 150.0,
             author: 150.0,
             commit: 80.0,
+            visible: VisibleColumns::default(),
+        }
+    }
+
+    /// Which columns show (story 15). The hidden ones keep their width.
+    pub fn set_visible(&mut self, visible: VisibleColumns) {
+        self.visible = visible;
+    }
+
+    pub fn is_visible(&self, c: Column) -> bool {
+        match c {
+            Column::Graph | Column::Description => true,
+            Column::Date => self.visible.date,
+            Column::Author => self.visible.author,
+            Column::Commit => self.visible.commit,
+        }
+    }
+
+    /// The separators between the columns that show, left to right.
+    pub fn separators(&self) -> Vec<Separator> {
+        Separator::ALL
+            .into_iter()
+            .filter(|&s| {
+                self.is_visible(s.left())
+                    && (s == Separator::AfterGraph || self.right_of(s).is_some())
+            })
+            .collect()
+    }
+
+    /// The first column with a width of its own right of `sep`.
+    fn right_of(&self, sep: Separator) -> Option<Column> {
+        let from = match sep {
+            Separator::AfterGraph => return None,
+            Separator::AfterDescription => 0,
+            Separator::AfterDate => 1,
+            Separator::AfterAuthor => 2,
+        };
+        OPTIONAL[from..]
+            .iter()
+            .copied()
+            .find(|c| self.is_visible(*c))
+    }
+
+    fn width_mut(&mut self, c: Column) -> Option<&mut f32> {
+        match c {
+            Column::Graph => Some(&mut self.graph),
+            Column::Description => None,
+            Column::Date => Some(&mut self.date),
+            Column::Author => Some(&mut self.author),
+            Column::Commit => Some(&mut self.commit),
         }
     }
 
@@ -81,6 +148,7 @@ impl Columns {
             date: w.date.max(Self::MIN),
             author: w.author.max(Self::MIN),
             commit: w.commit.max(Self::MIN),
+            visible: VisibleColumns::default(),
         }
     }
 
@@ -97,11 +165,24 @@ impl Columns {
 
     /// Moves a separator `dx` pixels to the right.
     pub fn drag(&mut self, sep: Separator, dx: f32) {
-        match sep {
-            Separator::AfterGraph => self.graph = (self.graph + dx).max(Self::MIN_GRAPH),
-            Separator::AfterDescription => self.date = (self.date - dx).max(Self::MIN),
-            Separator::AfterDate => trade(&mut self.date, &mut self.author, dx),
-            Separator::AfterAuthor => trade(&mut self.author, &mut self.commit, dx),
+        if sep == Separator::AfterGraph {
+            self.graph = (self.graph + dx).max(Self::MIN_GRAPH);
+            return;
+        }
+        let Some(right) = self.right_of(sep) else {
+            return;
+        };
+        let left = sep.left();
+        let right_width = self.width(right);
+        // The description gives or takes what its neighbour does not.
+        let dx = match left {
+            Column::Description => dx.min(right_width - Self::MIN),
+            _ => dx.clamp(Self::MIN - self.width(left), right_width - Self::MIN),
+        };
+        for (c, by) in [(left, dx), (right, -dx)] {
+            if let Some(w) = self.width_mut(c) {
+                *w += by;
+            }
         }
     }
 
@@ -114,12 +195,4 @@ impl Columns {
         };
         self.drag(sep, step);
     }
-}
-
-/// Moves width from `right` to `left` (or back), keeping both above the
-/// minimum.
-fn trade(left: &mut f32, right: &mut f32, dx: f32) {
-    let dx = dx.clamp(Columns::MIN - *left, *right - Columns::MIN);
-    *left += dx;
-    *right -= dx;
 }

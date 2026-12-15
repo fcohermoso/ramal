@@ -2,6 +2,7 @@
 //! dragged with the mouse or moved with ← → when focused. The description
 //! takes whatever space is left.
 
+use ramal_core::settings::VisibleColumns;
 use ramal_ui::columns::{Column, Columns, Separator};
 
 fn widths(c: &Columns) -> [f32; 4] {
@@ -60,4 +61,37 @@ fn arrow_keys_move_a_separator_by_a_step() {
     c.nudge(Separator::AfterGraph, false);
     c.nudge(Separator::AfterGraph, false);
     assert_eq!(c.width(Column::Graph), 70.0 - Columns::KEY_STEP);
+}
+
+#[test]
+fn a_separator_trades_with_the_next_column_that_shows() {
+    let mut c = Columns::new(70.0);
+    c.set_visible(VisibleColumns {
+        author: false,
+        ..VisibleColumns::default()
+    });
+    assert_eq!(
+        c.separators(),
+        [
+            Separator::AfterGraph,
+            Separator::AfterDescription,
+            Separator::AfterDate
+        ]
+    );
+    c.drag(Separator::AfterDate, 10.0);
+    assert_eq!(widths(&c), [70.0, 160.0, 150.0, 70.0]);
+
+    c.set_visible(VisibleColumns {
+        date: false,
+        ..VisibleColumns::default()
+    });
+    c.drag(Separator::AfterDescription, -20.0);
+    assert_eq!(widths(&c), [70.0, 160.0, 170.0, 70.0]);
+
+    c.set_visible(VisibleColumns {
+        date: false,
+        author: false,
+        commit: false,
+    });
+    assert_eq!(c.separators(), [Separator::AfterGraph], "nothing to resize");
 }

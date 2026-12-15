@@ -6,6 +6,7 @@
 
 mod actions;
 mod detail;
+mod filters;
 mod refresh;
 
 use std::sync::Arc;
@@ -15,10 +16,13 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::skeleton::Skeleton;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use ramal_core::settings::{DEFAULT_COLOURS, DateFormat, DateType, Settings, VisibleColumns};
 use ramal_core::state::{ColumnWidths, DialogChoices};
 use ramal_core::watch::RepoWatcher;
 use ramal_core::{
@@ -28,16 +32,17 @@ use ramal_git::{ActionError, Fingerprint, GitError, Repo};
 
 use self::actions::Dialog;
 use self::detail::{Loaded, OpenDetail, Target};
+use self::filters::{BranchPicker, columns_menu};
 use self::refresh::{Pending, Reload};
+use crate::Refresh;
 use crate::columns::{Column, Columns, Separator};
 use crate::detail_layout::{DetailHeight, centre_top};
 use crate::diff_options::DiffPrefs;
 use crate::diff_view::{DiffSource, DiffView, DiffViewEvent};
-use crate::graph_paint::{LANE_WIDTH, ROW_HEIGHT, paint_row, paint_uncommitted};
+use crate::graph_paint::{LANE_WIDTH, Look, ROW_HEIGHT, paint_row, paint_uncommitted};
 use crate::graph_shapes::GraphStyle;
 use crate::labels::{LabelKind, format_date, row_labels};
 use crate::pager::Pager;
-use crate::{Refresh, ToggleGraphStyle};
 
 /// Width of a column separator in the header and of the gap between cells.
 const SEPARATOR: f32 = 5.0;
@@ -45,7 +50,7 @@ const SEPARATOR: f32 = 5.0;
 /// between 3 (room for its title) and this many.
 const INITIAL_LANES: u16 = 12;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ViewConfig {
     pub history: HistoryConfig,
     /// From this many commits a repo without commit-graph is large enough
@@ -57,6 +62,30 @@ pub struct ViewConfig {
     pub show_uncommitted: bool,
     /// Watch the repo for changes made outside Ramal (story 46).
     pub watch: bool,
+    pub date_format: DateFormat,
+    pub date_type: DateType,
+    pub graph_style: GraphStyle,
+    /// `0xrrggbb`; never empty.
+    pub palette: Arc<[u32]>,
+    /// Columns of a repo that has not chosen its own.
+    pub columns: VisibleColumns,
+}
+
+impl ViewConfig {
+    /// What the preferences say about a view; the rest stays. How a repo
+    /// opens (`only_current_branch`) is up to who opens it.
+    pub fn with_settings(mut self, s: &Settings) -> Self {
+        self.history.initial = s.initial_commits;
+        self.history.more = s.more_commits;
+        self.centre_detail = s.centre_detail;
+        self.show_uncommitted = s.show_uncommitted;
+        self.date_format = s.date_format;
+        self.date_type = s.date_type;
+        self.graph_style = s.graph_style;
+        self.palette = s.graph_colours.as_slice().into();
+        self.columns = s.columns;
+        self
+    }
 }
 
 impl Default for ViewConfig {
@@ -67,6 +96,11 @@ impl Default for ViewConfig {
             centre_detail: true,
             show_uncommitted: true,
             watch: true,
+            date_format: DateFormat::default(),
+            date_type: DateType::default(),
+            graph_style: GraphStyle::default(),
+            palette: DEFAULT_COLOURS.into(),
+            columns: VisibleColumns::default(),
         }
     }
 }
@@ -118,6 +152,10 @@ pub enum RepoViewEvent {
     Pending(bool),
     /// A dialog was left with other options (story 37).
     DialogChoices(DialogChoices),
+    /// The repo shows these columns from now on (story 15).
+    VisibleColumns(VisibleColumns),
+    /// The remote branches were hidden or shown (story 22).
+    HideRemotes(bool),
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -128,6 +166,7 @@ pub struct Remembered {
     pub diff: DiffPrefs,
     pub detail_height: Option<f32>,
     pub dialogs: DialogChoices,
+    pub visible_columns: Option<VisibleColumns>,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -141,7 +180,11 @@ pub struct RepoView {
     columns: Columns,
     graph_width_set: bool,
     pager: Pager,
-    style: GraphStyle,
+    /// The columns chosen for this repo; `None` follows the preferences.
+    visible_columns: Option<VisibleColumns>,
+    filter: BranchPicker,
+    /// The load whose snapshots are shown; older ones are late.
+    generation: u64,
     list: ListState,
     /// Items in `list`: the uncommitted row (0 or 1), then the commits.
     list_items: (usize, usize),
@@ -189,19 +232,24 @@ impl RepoView {
     pub fn new(
         repo: Result<Repo, GitError>,
         config: ViewConfig,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let filter = BranchPicker::new(window, cx);
+        let mut columns = Columns::new(LANE_WIDTH * 3.0);
+        columns.set_visible(config.columns);
         let mut view = Self {
             session: None,
             config,
             history: None,
             error: None,
             started: Instant::now(),
-            columns: Columns::new(LANE_WIDTH * 3.0),
+            columns,
             graph_width_set: false,
             pager: Pager::default(),
-            style: GraphStyle::default(),
+            visible_columns: None,
+            filter,
+            generation: 0,
             list: ListState::new(0, ListAlignment::Top, px(ROW_HEIGHT * 10.0))
                 .with_uniform_item_height(px(ROW_HEIGHT)),
             list_items: (0, 0),
@@ -247,6 +295,8 @@ impl RepoView {
             self.columns = Columns::from_widths(w);
             self.graph_width_set = true;
         }
+        self.visible_columns = r.visible_columns;
+        self.sync_visible_columns();
         if r.advice_dismissed && self.advice == Advice::Unknown {
             self.advice = Advice::Hidden;
         }
@@ -271,7 +321,7 @@ impl RepoView {
         let session = RepoSession::new(repo.clone());
         self.details = Some(session.details());
         self.session = Some(session);
-        self.load(self.config.history, cx);
+        self.load(self.config.history.clone(), cx);
         if self.config.watch {
             self.watch(&repo, cx);
         }
@@ -464,6 +514,12 @@ impl RepoView {
     }
 
     fn apply(&mut self, event: LoadEvent, cx: &mut Context<Self>) {
+        if let LoadEvent::Snapshot(h) = &event {
+            if h.generation() < self.generation {
+                return;
+            }
+            self.filter_loaded(h);
+        }
         match event {
             LoadEvent::Snapshot(h) if self.reload.is_some() => self.reloaded(h, cx),
             LoadEvent::Snapshot(h) => {
@@ -474,6 +530,7 @@ impl RepoView {
                         .unwrap_or(1)
                         .clamp(3, INITIAL_LANES);
                     self.columns = Columns::new(lanes as f32 * LANE_WIDTH + LANE_WIDTH / 2.0);
+                    self.sync_visible_columns();
                     self.graph_width_set = true;
                 }
                 self.history = Some(h);
@@ -602,7 +659,11 @@ impl RepoView {
                 .px_1()
                 .child(title)
         };
+        let view = cx.entity().downgrade();
+        let visible = self.columns_shown();
         let mut header = h_flex()
+            .id("header")
+            .context_menu(move |menu, _, _| columns_menu(menu, visible, view.clone()))
             .h(px(ROW_HEIGHT))
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
@@ -616,14 +677,20 @@ impl RepoView {
             (Column::Author, "col-author", "Author"),
             (Column::Commit, "col-commit", "Commit"),
         ];
+        let separators = self.columns.separators();
         for (i, (col, id, title)) in cells.into_iter().enumerate() {
+            if !self.columns.is_visible(col) {
+                continue;
+            }
             let c = cell(id, title);
             header = header.child(if col == Column::Description {
                 c.flex_1().min_w(px(self.columns.width(col)))
             } else {
                 c.w(px(self.columns.width(col)))
             });
-            if let Some(&sep) = Separator::ALL.get(i) {
+            if let Some(&sep) = Separator::ALL.get(i)
+                && separators.contains(&sep)
+            {
                 header = header.child(self.render_separator(sep, i, focused[i], &theme, cx));
             }
         }
@@ -850,6 +917,7 @@ impl RepoView {
             }
             _ => Vec::new(),
         };
+        let palette = self.config.palette.clone();
         div()
             .flex_none()
             .w(px(graph_w))
@@ -859,7 +927,7 @@ impl RepoView {
                 canvas(
                     |_, _, _| {},
                     move |bounds, _, window, _| {
-                        crate::graph_paint::paint_straight(&lanes, bounds, window)
+                        crate::graph_paint::paint_straight(&lanes, &palette, bounds, window)
                     },
                 )
                 .size_full(),
@@ -930,7 +998,8 @@ impl RepoView {
         let graph_row = h.graph_row(r);
         let is_head = h.head_row() == Some(r);
         let last = r + 1 == h.len();
-        let style = self.style;
+        let style = self.config.graph_style;
+        let palette = self.config.palette.clone();
         let lanes = h.graph_width(r) as f32;
         let bg = theme.background;
         let (author, _) = h.author(r);
@@ -957,6 +1026,14 @@ impl RepoView {
             },
         };
         let view = cx.entity().downgrade();
+        let secs = match self.config.date_type {
+            DateType::Author => h.author_time(r),
+            DateType::Commit => h.commit_time(r),
+        };
+        let now = Timestamp::now().as_second();
+        let date = format_date(secs, &self.tz, self.config.date_format, now);
+        let full_date = format_date(secs, &self.tz, DateFormat::DateTime, now);
+        let show = |c: Column| self.columns.is_visible(c);
 
         row.id(("row", r))
             .test_support()
@@ -975,7 +1052,11 @@ impl RepoView {
                         canvas(
                             |_, _, _| {},
                             move |bounds, _, window, _| {
-                                paint_row(&graph_row, style, is_head, last, bg, bounds, window)
+                                let look = Look {
+                                    style,
+                                    palette: &palette,
+                                };
+                                paint_row(&graph_row, look, is_head, last, bg, bounds, window)
                             },
                         )
                         .w(px(lanes * LANE_WIDTH))
@@ -992,22 +1073,32 @@ impl RepoView {
                     .children(labels.into_iter().map(|l| self.render_label(l, cx)))
                     .child(div().min_w_0().truncate().child(h.subject(r).to_string())),
             )
-            .child(
-                fixed(Column::Date)
-                    .text_color(theme.muted_foreground)
-                    .child(format_date(h.author_time(r), &self.tz)),
-            )
-            .child(
-                fixed(Column::Author)
-                    .text_color(theme.muted_foreground)
-                    .child(author.to_string()),
-            )
-            .child(
-                fixed(Column::Commit)
-                    .font_family("monospace")
-                    .text_color(theme.muted_foreground)
-                    .child(hash[..8].to_string()),
-            )
+            .when(show(Column::Date), |d| {
+                d.child(
+                    fixed(Column::Date)
+                        .id("date")
+                        .text_color(theme.muted_foreground)
+                        .child(date)
+                        .tooltip(move |window, cx| {
+                            Tooltip::new(full_date.clone()).build(window, cx)
+                        }),
+                )
+            })
+            .when(show(Column::Author), |d| {
+                d.child(
+                    fixed(Column::Author)
+                        .text_color(theme.muted_foreground)
+                        .child(author.to_string()),
+                )
+            })
+            .when(show(Column::Commit), |d| {
+                d.child(
+                    fixed(Column::Commit)
+                        .font_family("monospace")
+                        .text_color(theme.muted_foreground)
+                        .child(hash[..8].to_string()),
+                )
+            })
             .into_any_element()
     }
 }
@@ -1017,6 +1108,8 @@ impl Render for RepoView {
         self.viewport = f32::from(window.viewport_size().height);
         self.resize_focused = self.resize_focus.is_focused(window);
         let theme = cx.theme().clone();
+        self.sync_branch_picker(window, cx);
+        let filters = self.render_filters(cx);
         let advice = self.render_advice(cx);
         let status = self.render_action_status(cx);
         let dialog = self.render_dialog(cx);
@@ -1037,13 +1130,6 @@ impl Render for RepoView {
                 }
             }))
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
-            .on_action(cx.listener(|this, _: &ToggleGraphStyle, _, cx| {
-                this.style = match this.style {
-                    GraphStyle::Rounded => GraphStyle::Angular,
-                    GraphStyle::Angular => GraphStyle::Rounded,
-                };
-                cx.notify();
-            }))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 let Some(drag) = &mut this.drag else { return };
                 if e.pressed_button != Some(MouseButton::Left) {
@@ -1091,7 +1177,7 @@ impl Render for RepoView {
             })
             .when_some(self.diff.clone(), |d, diff| d.child(diff))
             .when(opened && self.diff.is_none(), |d| {
-                d.child(header).child(body)
+                d.child(filters).child(header).child(body)
             })
             .relative()
             .children(dialog)
