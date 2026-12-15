@@ -23,7 +23,19 @@ pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
 pub use workspace::{CloseTab, OpenFolder, Workspace, WorkspaceConfig, window_bounds};
 
-actions!(ramal, [Quit, ToggleGraphStyle]);
+actions!(ramal, [Quit, ToggleGraphStyle, Refresh]);
+
+/// The key bindings of Ramal. Called once at startup (and by tests).
+pub fn init(cx: &mut App) {
+    let mac = cfg!(target_os = "macos");
+    let key = |mac_key: &'static str, other: &'static str| if mac { mac_key } else { other };
+    cx.bind_keys([
+        KeyBinding::new(key("cmd-q", "ctrl-q"), Quit, None),
+        KeyBinding::new(key("cmd-o", "ctrl-o"), OpenFolder, None),
+        KeyBinding::new(key("cmd-w", "ctrl-w"), CloseTab, None),
+        KeyBinding::new(key("cmd-r", "ctrl-r"), Refresh, None),
+    ]);
+}
 
 /// Opens the Ramal window: the tabs of the last session, plus `paths`.
 /// `incoming` brings the paths that other `ramal` launches hand over
@@ -48,22 +60,17 @@ pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>)
         Theme::sync_system_appearance(None, cx);
         cx.activate(true);
         cx.on_action(|_: &Quit, cx| cx.quit());
-        let mac = cfg!(target_os = "macos");
-        cx.bind_keys([
-            KeyBinding::new(if mac { "cmd-q" } else { "ctrl-q" }, Quit, None),
-            KeyBinding::new(if mac { "cmd-o" } else { "ctrl-o" }, OpenFolder, None),
-            KeyBinding::new(if mac { "cmd-w" } else { "ctrl-w" }, CloseTab, None),
-        ]);
+        init(cx);
         cx.set_menus([
             Menu::new("Ramal").items([MenuItem::action("Quit", Quit)]),
             Menu::new("File").items([
                 MenuItem::action("Open folder…", OpenFolder),
                 MenuItem::action("Close tab", CloseTab),
             ]),
-            Menu::new("View").items([MenuItem::action(
-                "Graph style: rounded / angular",
-                ToggleGraphStyle,
-            )]),
+            Menu::new("View").items([
+                MenuItem::action("Refresh", Refresh),
+                MenuItem::action("Graph style: rounded / angular", ToggleGraphStyle),
+            ]),
         ]);
         // Without a configuration folder nothing is remembered: the state
         // goes to a file that is thrown away.

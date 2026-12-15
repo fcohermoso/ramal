@@ -5,6 +5,7 @@
 //! are not all equally tall and the list is a gpui `list`.
 
 mod detail;
+mod refresh;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,11 +18,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::tz::TimeZone;
 use ramal_core::state::ColumnWidths;
+use ramal_core::watch::RepoWatcher;
 use ramal_core::{DetailReader, History, HistoryConfig, LoadEvent, RepoSession};
-use ramal_git::{GitError, Repo};
+use ramal_git::{Fingerprint, GitError, Repo};
 
 use self::detail::{Loaded, OpenDetail, Target};
-use crate::ToggleGraphStyle;
+use self::refresh::{Pending, Reload};
 use crate::columns::{Column, Columns, Separator};
 use crate::detail_layout::{DetailHeight, centre_top};
 use crate::diff_options::DiffPrefs;
@@ -30,6 +32,7 @@ use crate::graph_paint::{LANE_WIDTH, ROW_HEIGHT, paint_row, paint_uncommitted};
 use crate::graph_shapes::GraphStyle;
 use crate::labels::{LabelKind, format_date, row_labels};
 use crate::pager::Pager;
+use crate::{Refresh, ToggleGraphStyle};
 
 /// Width of a column separator in the header and of the gap between cells.
 const SEPARATOR: f32 = 5.0;
@@ -47,6 +50,8 @@ pub struct ViewConfig {
     pub centre_detail: bool,
     /// Show the uncommitted changes row (story 24).
     pub show_uncommitted: bool,
+    /// Watch the repo for changes made outside Ramal (story 46).
+    pub watch: bool,
 }
 
 impl Default for ViewConfig {
@@ -56,6 +61,7 @@ impl Default for ViewConfig {
             large_repo: 10_000,
             centre_detail: true,
             show_uncommitted: true,
+            watch: true,
         }
     }
 }
@@ -103,6 +109,8 @@ pub enum RepoViewEvent {
     DiffPrefs(DiffPrefs),
     /// The commit detail was resized.
     DetailHeight(f32),
+    /// The view started or stopped waiting for a refresh (story 48).
+    Pending(bool),
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -147,6 +155,17 @@ pub struct RepoView {
     diff_prefs: DiffPrefs,
     _subscriptions: Vec<Subscription>,
     tz: TimeZone,
+    /// Watches the repo while the view lives.
+    watcher: Option<RepoWatcher>,
+    /// The tab is the one shown; hidden tabs only note that a refresh is due.
+    active: bool,
+    pending: Pending,
+    /// A refresh under way: the old history stays on screen until the new
+    /// one has as many rows.
+    reload: Option<Reload>,
+    /// Of the refs when the history was last loaded.
+    fingerprint: Option<Fingerprint>,
+    loads: usize,
     _tasks: Vec<Task<()>>,
 }
 
@@ -185,6 +204,12 @@ impl RepoView {
             diff_prefs: DiffPrefs::default(),
             _subscriptions: Vec::new(),
             tz: TimeZone::system(),
+            watcher: None,
+            active: true,
+            pending: Pending::default(),
+            reload: None,
+            fingerprint: None,
+            loads: 0,
             _tasks: Vec::new(),
         };
         match repo {
@@ -220,20 +245,13 @@ impl RepoView {
     }
 
     fn start(&mut self, repo: Repo, cx: &mut Context<Self>) {
-        let mut session = RepoSession::new(repo.clone());
-        let (tx, rx) = async_channel::unbounded();
-        session.load_history(self.config.history, move |e| {
-            let _ = tx.send_blocking(e);
-        });
+        let session = RepoSession::new(repo.clone());
         self.details = Some(session.details());
         self.session = Some(session);
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            while let Ok(e) = rx.recv().await {
-                if this.update(cx, |v, cx| v.apply(e, cx)).is_err() {
-                    break;
-                }
-            }
-        }));
+        self.load(self.config.history, cx);
+        if self.config.watch {
+            self.watch(&repo, cx);
+        }
 
         // The skeleton shows the time spent while git walks the history.
         self._tasks.push(cx.spawn(async move |this, cx| {
@@ -270,19 +288,7 @@ impl RepoView {
             });
         }));
 
-        if !self.config.show_uncommitted {
-            return;
-        }
-        let probe = RepoSession::new(repo);
-        let status = cx.background_spawn(async move { probe.uncommitted_files() });
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let n = status.await.ok();
-            let _ = this.update(cx, |v, cx| {
-                v.uncommitted = n;
-                v.sync_list();
-                cx.notify();
-            });
-        }));
+        self.recount(cx);
     }
 
     /// Keeps the list items in step with the uncommitted row and the
@@ -435,6 +441,7 @@ impl RepoView {
 
     fn apply(&mut self, event: LoadEvent, cx: &mut Context<Self>) {
         match event {
+            LoadEvent::Snapshot(h) if self.reload.is_some() => self.reloaded(h, cx),
             LoadEvent::Snapshot(h) => {
                 if !self.graph_width_set && !h.is_empty() {
                     let lanes = (0..h.len())
@@ -994,6 +1001,7 @@ impl Render for RepoView {
                     cx.stop_propagation();
                 }
             }))
+            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
             .on_action(cx.listener(|this, _: &ToggleGraphStyle, _, cx| {
                 this.style = match this.style {
                     GraphStyle::Rounded => GraphStyle::Angular,
