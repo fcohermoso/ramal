@@ -15,6 +15,7 @@ use ramal_core::state::{AppState, StateFile, WindowState, repo_key};
 use ramal_core::{Discovery, SEARCH_DEPTH, discover};
 use ramal_git::{Git, GitError, Repo};
 
+use crate::Refresh;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
 
 actions!(ramal, [OpenFolder, CloseTab]);
@@ -51,6 +52,7 @@ pub struct Workspace {
     error: Option<String>,
     focus: FocusHandle,
     _bounds: Subscription,
+    _activation: Subscription,
     save_bounds: Option<Task<()>>,
 }
 
@@ -66,6 +68,14 @@ impl Workspace {
         let bounds = cx.observe_window_bounds(window, |this, window, cx| {
             this.window_moved(window, cx);
         });
+        // Back to the window: did something change while away? (story 48)
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active()
+                && let Some(t) = this.active.and_then(|i| this.tabs.get(i))
+            {
+                t.view.update(cx, |v, cx| v.check_for_changes(cx));
+            }
+        });
         let mut ws = Self {
             git: Git::locate(None),
             store,
@@ -77,6 +87,7 @@ impl Workspace {
             error: None,
             focus: cx.focus_handle(),
             _bounds: bounds,
+            _activation: activation,
             save_bounds: None,
         };
         let saved = std::mem::take(&mut ws.state.tabs);
@@ -100,8 +111,11 @@ impl Workspace {
             Some(root) => ws.tabs.iter().position(|t| t.root == root),
             None => ws.tabs.len().checked_sub(1),
         };
+        ws.sync_active(cx);
         ws.sync_tabs();
         ws.update_title(window);
+        // So that Ctrl/Cmd+R and friends reach it before any click.
+        window.focus(&ws.focus, cx);
         ws
     }
 
@@ -238,8 +252,27 @@ impl Workspace {
                 self.state.detail_height = Some(h);
                 self.for_other_tabs(from, cx, |v, cx| v.set_detail_height(h, cx));
             }
+            // Shown in the tab bar; nothing to remember.
+            RepoViewEvent::Pending(_) => {
+                cx.notify();
+                return;
+            }
         }
         self.save();
+    }
+
+    /// Only the tab on screen refreshes itself; the others wait (story 48).
+    fn sync_active(&self, cx: &mut Context<Self>) {
+        for (i, t) in self.tabs.iter().enumerate() {
+            let active = self.active == Some(i);
+            t.view.update(cx, |v, cx| v.set_active(active, cx));
+        }
+    }
+
+    fn refresh_active(&self, cx: &mut Context<Self>) {
+        if let Some(t) = self.active.and_then(|i| self.tabs.get(i)) {
+            t.view.update(cx, |v, cx| v.refresh(cx));
+        }
     }
 
     fn for_other_tabs(
@@ -255,6 +288,7 @@ impl Workspace {
 
     fn activate(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.active = Some(i);
+        self.sync_active(cx);
         self.save();
         self.update_title(window);
         cx.notify();
@@ -270,6 +304,7 @@ impl Workspace {
             Some(a) if a > i || a == self.tabs.len() => Some(a - 1),
             a => a,
         };
+        self.sync_active(cx);
         self.save();
         self.update_title(window);
         cx.notify();
@@ -321,6 +356,11 @@ impl Workspace {
 
     fn render_tab_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        let pending: Vec<bool> = self
+            .tabs
+            .iter()
+            .map(|t| t.view.read(cx).is_pending())
+            .collect();
         h_flex()
             .id("tab-bar")
             .w_full()
@@ -330,44 +370,60 @@ impl Workspace {
             .border_b_1()
             .border_color(theme.border)
             .overflow_x_scroll()
-            .children(self.tabs.iter().enumerate().map(|(i, t)| {
-                let active = self.active == Some(i);
-                let name = t.root.file_name().map_or_else(
-                    || t.root.display().to_string(),
-                    |n| n.to_string_lossy().into_owned(),
-                );
-                h_flex()
-                    .h_full()
-                    .flex_none()
-                    .pl_3()
-                    .pr_1()
-                    .gap_1()
-                    .border_r_1()
-                    .border_color(theme.border)
-                    .when(active, |d| d.bg(theme.background))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("tab:{i}")))
-                            .test_support()
-                            .cursor_pointer()
-                            .text_sm()
-                            .when(!active, |d| d.text_color(theme.muted_foreground))
-                            .child(name)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.activate(i, window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new(SharedString::from(format!("tab-close:{i}")))
-                            .xsmall()
-                            .ghost()
-                            .label("×")
-                            .tooltip("Close tab")
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.close_tab(i, window, cx);
-                            })),
-                    )
-            }))
+            .children(
+                self.tabs
+                    .iter()
+                    .zip(pending)
+                    .enumerate()
+                    .map(|(i, (t, pending))| {
+                        let active = self.active == Some(i);
+                        let name = t.root.file_name().map_or_else(
+                            || t.root.display().to_string(),
+                            |n| n.to_string_lossy().into_owned(),
+                        );
+                        h_flex()
+                            .h_full()
+                            .flex_none()
+                            .pl_3()
+                            .pr_1()
+                            .gap_1()
+                            .border_r_1()
+                            .border_color(theme.border)
+                            .when(active, |d| d.bg(theme.background))
+                            .when(pending, |d| {
+                                d.child(
+                                    div()
+                                        .id(SharedString::from(format!("tab-pending:{i}")))
+                                        .test_support()
+                                        .size(px(6.))
+                                        .rounded_full()
+                                        .bg(theme.primary),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("tab:{i}")))
+                                    .test_support()
+                                    .cursor_pointer()
+                                    .text_sm()
+                                    .when(!active, |d| d.text_color(theme.muted_foreground))
+                                    .child(name)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.activate(i, window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new(SharedString::from(format!("tab-close:{i}")))
+                                    .xsmall()
+                                    .ghost()
+                                    .label("×")
+                                    .tooltip("Close tab")
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.close_tab(i, window, cx);
+                                    })),
+                            )
+                    }),
+            )
             .child(
                 Button::new("tab-open")
                     .xsmall()
@@ -375,6 +431,19 @@ impl Workspace {
                     .label("+")
                     .tooltip("Open folder…")
                     .on_click(cx.listener(|this, _, window, cx| this.prompt_open(window, cx))),
+            )
+            .child(div().flex_1())
+            .child(
+                Button::new("refresh")
+                    .xsmall()
+                    .ghost()
+                    .label("Refresh")
+                    .tooltip(if cfg!(target_os = "macos") {
+                        "Refresh (Cmd+R)"
+                    } else {
+                        "Refresh (Ctrl+R)"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh_active(cx))),
             )
             .into_any_element()
     }
@@ -576,6 +645,7 @@ impl Render for Workspace {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_active(cx)))
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.prompt_open(window, cx)))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 if let Some(i) = this.active {

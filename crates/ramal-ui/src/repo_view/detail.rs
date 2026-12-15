@@ -20,7 +20,8 @@ use crate::labels::format_date;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Uncommitted,
-    /// A commit, by its row (rows never move) and hash.
+    /// A commit, by its row and hash. Loading more never moves rows; a
+    /// refresh may, and then finds the commit again by its hash.
     Commit {
         row: usize,
         id: ObjectId,

@@ -10,5 +10,5 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 - [ ] **Menús y diálogos:** un menú de cada tipo; un diálogo con validación de nombre, Enter y Esc; error de git visible.
 - [ ] **Tema:** claro, oscuro y seguir al sistema al cambiarlo en caliente.
 - [ ] **Pestañas y sesión:** "Open folder…" (Ctrl/Cmd+O), arrastrar una carpeta a la ventana y al icono, una carpeta con varios repos (abrir uno y todos), recientes (fijar y quitar), abrir tres repos, cerrar y reabrir Ramal (pestañas, ventana, anchos de columna, altura del detalle y modo del diff), `ramal ruta` con Ramal abierto.
-- [ ] **Refresco:** un commit desde la terminal aparece solo y sin mover el scroll.
+- [ ] **Refresco:** un commit desde la terminal aparece solo y sin mover el scroll; editar un fichero solo cambia la fila de cambios sin confirmar; con el detalle abierto, un commit nuevo lo deja abierto y un reset que borra su commit lo cierra; pestaña en segundo plano marcada y refrescada al activarla; botón Refresh y Ctrl/Cmd+R; cambios hechos con la ventana sin foco se ven al volver.
 - [ ] **Idioma:** español completo, sin claves sueltas ni textos cortados.
