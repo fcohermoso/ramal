@@ -144,6 +144,19 @@ impl Repo {
         Ok((git_dir, common))
     }
 
+    /// The names of the remotes, as `git remote` lists them (sorted).
+    pub fn remotes(&self) -> Result<Vec<String>, GitError> {
+        let mut cmd = self.git.command(Some(&self.root));
+        cmd.arg("remote");
+        let out = self.git.run(cmd)?;
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
     /// Which of `paths` (relative to the root, with `/`) `.gitignore`
     /// and friends leave out.
     pub fn ignored(&self, paths: &[String]) -> Result<Vec<String>, GitError> {

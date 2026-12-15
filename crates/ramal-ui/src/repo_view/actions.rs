@@ -14,7 +14,7 @@ use std::rc::Rc;
 use super::*;
 use crate::labels::RefLabel;
 
-/// The remote that tags are pushed to (story 44).
+/// The remote ticked first when a tag is pushed (story 44).
 const PUSH_REMOTE: &str = "origin";
 
 /// What a dialog asks for.
@@ -35,6 +35,8 @@ pub(super) struct Dialog {
     check: Option<bool>,
     /// Whether the name typed is valid; `None` while git checks it.
     valid: Option<bool>,
+    /// The remotes a tag may go to, and whether each is ticked.
+    remotes: Vec<(String, bool)>,
     focus: FocusHandle,
     _sub: Option<Subscription>,
 }
@@ -70,16 +72,26 @@ impl RepoView {
     /// Runs `action` on the queue; refused while another one runs (story
     /// 39). When it ends the view refreshes once.
     fn run(&mut self, action: Action, cx: &mut Context<Self>) {
+        self.run_all(vec![action], cx);
+    }
+
+    /// Runs `actions` in order as one write, stopping at the first failure.
+    fn run_all(&mut self, actions: Vec<Action>, cx: &mut Context<Self>) {
         let Some(q) = &self.actions else { return };
+        let shown = actions
+            .iter()
+            .map(Action::command_line)
+            .collect::<Vec<_>>()
+            .join(" && ");
         let (tx, rx) = async_channel::bounded(1);
-        if q.start(action.clone(), move |r| {
+        if q.start_all(actions, move |r| {
             let _ = tx.send_blocking(r);
         })
         .is_err()
         {
             return;
         }
-        self.running = Some(action.command_line());
+        self.running = Some(shown);
         self.action_error = None;
         self._tasks.push(cx.spawn(async move |this, cx| {
             let result = rx.recv().await;
@@ -115,6 +127,20 @@ impl RepoView {
             Ask::Merge { .. } => (None, Some(self.dialog_choices.merge_no_ff)),
             Ask::DeleteTag { .. } | Ask::PushTag { .. } => (None, None),
         };
+        let remotes = match &ask {
+            Ask::PushTag { .. } => {
+                let first = if self.remotes.iter().any(|r| r == PUSH_REMOTE) {
+                    PUSH_REMOTE
+                } else {
+                    self.remotes.first().map_or("", String::as_str)
+                };
+                self.remotes
+                    .iter()
+                    .map(|r| (r.clone(), r == first))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
         let focus = cx.focus_handle();
         let (input, sub) = match value {
             Some(v) => {
@@ -139,6 +165,7 @@ impl RepoView {
             input,
             check,
             valid: None,
+            remotes,
             focus,
             _sub: sub,
         });
@@ -174,7 +201,9 @@ impl RepoView {
 
     fn can_confirm(&self, cx: &App) -> bool {
         let Some(d) = &self.dialog else { return false };
-        !self.is_busy() && (d.input.is_none() || d.valid == Some(true) && name(d, cx).is_some())
+        let named = d.input.is_none() || d.valid == Some(true) && name(d, cx).is_some();
+        let pushed = !matches!(d.ask, Ask::PushTag { .. }) || d.remotes.iter().any(|(_, on)| *on);
+        !self.is_busy() && named && pushed
     }
 
     fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -191,6 +220,20 @@ impl RepoView {
         let Some(d) = self.dialog.take() else { return };
         let typed = name(&d, cx).unwrap_or_default();
         let check = d.check.unwrap_or(false);
+        if let Ask::PushTag { name } = &d.ask {
+            let actions = d
+                .remotes
+                .iter()
+                .filter(|(_, on)| *on)
+                .map(|(remote, _)| Action::PushTag {
+                    name: name.clone(),
+                    remote: remote.clone(),
+                })
+                .collect();
+            window.focus(&self.focus, cx);
+            self.run_all(actions, cx);
+            return;
+        }
         let action = match d.ask {
             Ask::Rename { from } => Action::RenameBranch { from, to: typed },
             Ask::CheckoutRemote { remote_branch } => Action::CheckoutRemote {
@@ -206,10 +249,7 @@ impl RepoView {
                 Action::Merge { rev, no_ff: check }
             }
             Ask::DeleteTag { name } => Action::DeleteTag { name },
-            Ask::PushTag { name } => Action::PushTag {
-                name,
-                remote: PUSH_REMOTE.to_string(),
-            },
+            Ask::PushTag { .. } => unreachable!("pushed above"),
         };
         window.focus(&self.focus, cx);
         self.run(action, cx);
@@ -281,8 +321,11 @@ impl RepoView {
                 }
             }))
             .context_menu(move |menu, _, cx| {
-                let busy = view.upgrade().is_some_and(|v| v.read(cx).is_busy());
-                label_menu(menu, &menu_label, busy, view.clone())
+                let (busy, no_remotes) = view.upgrade().map_or((false, true), |v| {
+                    let v = v.read(cx);
+                    (v.is_busy(), v.remotes.is_empty())
+                });
+                label_menu(menu, &menu_label, busy, no_remotes, view.clone())
             })
             .into_any_element()
     }
@@ -384,7 +427,12 @@ impl RepoView {
                 "Yes, delete",
             ),
             Ask::PushTag { name } => (
-                format!("Are you sure you want to push the tag {name} to {PUSH_REMOTE}?"),
+                match d.remotes.as_slice() {
+                    [(remote, _)] => {
+                        format!("Are you sure you want to push the tag {name} to {remote}?")
+                    }
+                    _ => format!("Push the tag {name} to the remotes ticked:"),
+                },
                 None,
                 "Yes, push",
             ),
@@ -440,6 +488,22 @@ impl RepoView {
                                     .child("Not a valid branch name."),
                             )
                         })
+                        .when(d.remotes.len() > 1, |c| {
+                            c.children(d.remotes.iter().enumerate().map(|(i, (remote, on))| {
+                                Checkbox::new(SharedString::from(format!("dialog-remote:{remote}")))
+                                    .label(remote.clone())
+                                    .checked(*on)
+                                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                        if let Some(d) = &mut this.dialog
+                                            && let Some(r) = d.remotes.get_mut(i)
+                                        {
+                                            r.1 = *checked;
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .into_any_element()
+                            }))
+                        })
                         .children(check_label.zip(d.check).map(|(label, checked)| {
                             Checkbox::new("dialog-check")
                                 .label(label)
@@ -489,7 +553,13 @@ fn name(d: &Dialog, cx: &App) -> Option<String> {
 /// What a menu item does to the view.
 type MenuAction = Rc<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
 
-fn label_menu(menu: PopupMenu, l: &RefLabel, busy: bool, view: WeakEntity<RepoView>) -> PopupMenu {
+fn label_menu(
+    menu: PopupMenu,
+    l: &RefLabel,
+    busy: bool,
+    no_remotes: bool,
+    view: WeakEntity<RepoView>,
+) -> PopupMenu {
     let item = |label: &str, disabled: bool, f: MenuAction| {
         let view = view.clone();
         PopupMenuItem::new(label.to_string())
@@ -566,7 +636,7 @@ fn label_menu(menu: PopupMenu, l: &RefLabel, busy: bool, view: WeakEntity<RepoVi
             ))
             .item(item(
                 "Push Tag…",
-                busy,
+                busy || no_remotes,
                 Rc::new(move |v, w, cx| v.open_dialog(Ask::PushTag { name: n2.clone() }, w, cx)),
             ))
             .separator()

@@ -454,6 +454,60 @@ fn tags_are_pushed_deleted_and_copied(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), Some("topic"));
 }
 
+fn remote_tags(t: &TestRepo, bare: &Path) -> String {
+    t.git(&["ls-remote", "--tags", bare.to_str().unwrap()])
+}
+
+#[gpui_kit::test]
+fn a_tag_is_pushed_to_the_remotes_ticked(cx: &mut TestAppContext) {
+    let t = repo();
+    let origin = with_origin(&t);
+    let backup = tempfile::tempdir().unwrap();
+    let backup_bare = backup.path().join("backup.git");
+    t.git(&["init", "-q", "--bare", backup_bare.to_str().unwrap()]);
+    t.git(&["remote", "add", "backup", backup_bare.to_str().unwrap()]);
+    t.tag("v1");
+    let o = open(cx, t.path());
+    wait_for_label(cx, &o, "tag", "v1");
+
+    pick(cx, &o, label("tag", "v1"), "Push Tag…");
+    act(cx, &o, |w, _| {
+        assert_eq!(w.find("dialog-remote:origin").checked(), Some(true));
+        assert_eq!(w.find("dialog-remote:backup").checked(), Some(false));
+    });
+    // With none ticked there is nothing to push.
+    act(cx, &o, |w, cx| w.click("dialog-remote:origin", cx));
+    act(cx, &o, |w, cx| {
+        assert_eq!(w.find("dialog-ok").disabled(), Some(true));
+        w.press("enter", cx);
+    });
+    act(cx, &o, |w, _| assert!(w.try_find("dialog").is_some()));
+
+    act(cx, &o, |w, cx| w.click("dialog-remote:backup", cx));
+    act(cx, &o, |w, cx| w.click("dialog-remote:origin", cx));
+    act(cx, &o, |w, cx| w.press("enter", cx));
+    let origin_bare = origin.path().join("origin.git");
+    wait_until(cx, &o, "both pushes", |_, _| {
+        remote_tags(&t, &origin_bare).contains("refs/tags/v1")
+            && remote_tags(&t, &backup_bare).contains("refs/tags/v1")
+    });
+}
+
+#[gpui_kit::test]
+fn without_remotes_a_tag_cannot_be_pushed(cx: &mut TestAppContext) {
+    let t = repo();
+    t.tag("v1");
+    let o = open(cx, t.path());
+    wait_for_label(cx, &o, "tag", "v1");
+    settle(cx, &o);
+    act(cx, &o, |w, cx| w.right_click(label("tag", "v1"), cx));
+    wait_for_menu(cx, &o);
+    act(cx, &o, |w, _| {
+        let item = w.within("popup-menu").find_by_label("Push Tag…");
+        assert_eq!(item.disabled(), Some(true));
+    });
+}
+
 /// Makes every ref update take `secs` seconds.
 fn slow_refs(t: &TestRepo, secs: u32) {
     let hook = t.path().join(".git/hooks/reference-transaction");
