@@ -5,9 +5,10 @@ use gpui_kit::base::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::radio::Radio;
 use ramal_core::ActionQueue;
 use ramal_core::state::DialogChoices;
-use ramal_git::{Action, ActionError};
+use ramal_git::{Action, ActionError, ResetMode};
 
 use std::rc::Rc;
 
@@ -20,12 +21,63 @@ const PUSH_REMOTE: &str = "origin";
 /// What a dialog asks for.
 #[derive(Clone, Debug)]
 pub(super) enum Ask {
-    Rename { from: String },
-    Delete { name: String },
-    Merge { rev: String },
-    CheckoutRemote { remote_branch: String },
-    DeleteTag { name: String },
-    PushTag { name: String },
+    Rename {
+        from: String,
+    },
+    Delete {
+        name: String,
+    },
+    Merge {
+        rev: String,
+    },
+    CheckoutRemote {
+        remote_branch: String,
+    },
+    DeleteTag {
+        name: String,
+    },
+    PushTag {
+        name: String,
+    },
+    AddTag {
+        commit: String,
+    },
+    CreateBranch {
+        commit: String,
+    },
+    CheckoutCommit {
+        commit: String,
+    },
+    /// `sides` names the parents of a merge, to pick one; empty otherwise.
+    CherryPick {
+        commit: String,
+        sides: Vec<String>,
+    },
+    Revert {
+        commit: String,
+        sides: Vec<String>,
+    },
+    MergeCommit {
+        commit: String,
+    },
+    Reset {
+        commit: String,
+    },
+}
+
+/// The kinds of `git reset`, in the order the dialog lists them.
+const RESET_MODES: [(ResetMode, &str); 3] = [
+    (ResetMode::Soft, "Soft - Keep all changes, but reset head"),
+    (
+        ResetMode::Mixed,
+        "Mixed - Keep working tree, but reset index",
+    ),
+    (ResetMode::Hard, "Hard - Discard all changes"),
+];
+
+/// The short hash the dialogs show.
+fn short(commit: &str) -> &str {
+    &commit[..commit.len().min(8)]
 }
 
 pub(super) struct Dialog {
@@ -37,6 +89,10 @@ pub(super) struct Dialog {
     valid: Option<bool>,
     /// The remotes a tag may go to, and whether each is ticked.
     remotes: Vec<(String, bool)>,
+    /// The option picked among the dialog's radio buttons, if it has any.
+    choice: Option<usize>,
+    /// The message of a new tag.
+    message: Option<Entity<InputState>>,
     focus: FocusHandle,
     _sub: Option<Subscription>,
 }
@@ -124,9 +180,28 @@ impl RepoView {
                 None,
             ),
             Ask::Delete { .. } => (None, Some(self.dialog_choices.force_delete)),
-            Ask::Merge { .. } => (None, Some(self.dialog_choices.merge_no_ff)),
-            Ask::DeleteTag { .. } | Ask::PushTag { .. } => (None, None),
+            Ask::Merge { .. } | Ask::MergeCommit { .. } => {
+                (None, Some(self.dialog_choices.merge_no_ff))
+            }
+            Ask::AddTag { .. } | Ask::CreateBranch { .. } => (Some(String::new()), None),
+            Ask::DeleteTag { .. }
+            | Ask::PushTag { .. }
+            | Ask::CheckoutCommit { .. }
+            | Ask::CherryPick { .. }
+            | Ask::Revert { .. }
+            | Ask::Reset { .. } => (None, None),
         };
+        // Annotated, the first parent and Mixed, as neo.
+        let choice = match &ask {
+            Ask::AddTag { .. } => Some(0),
+            Ask::CherryPick { sides, .. } | Ask::Revert { sides, .. } if sides.len() > 1 => Some(0),
+            Ask::Reset { .. } => RESET_MODES
+                .iter()
+                .position(|(m, _)| *m == ResetMode::default()),
+            _ => None,
+        };
+        let tag = matches!(ask, Ask::AddTag { .. });
+        let message = tag.then(|| cx.new(|cx| InputState::new(window, cx)));
         let remotes = match &ask {
             Ask::PushTag { .. } => {
                 let first = if self.remotes.iter().any(|r| r == PUSH_REMOTE) {
@@ -145,14 +220,14 @@ impl RepoView {
         let (input, sub) = match value {
             Some(v) => {
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(v.clone()));
-                let sub = cx.subscribe(&input, |this, input, e: &InputEvent, cx| {
+                let sub = cx.subscribe(&input, move |this, input, e: &InputEvent, cx| {
                     if matches!(e, InputEvent::Change) {
                         let name = input.read(cx).value().to_string();
-                        this.validate(name, cx);
+                        this.validate(name, tag, cx);
                     }
                 });
                 window.focus(&input.read(cx).focus_handle(cx), cx);
-                self.validate(v, cx);
+                self.validate(v, tag, cx);
                 (Some(input), Some(sub))
             }
             None => {
@@ -166,21 +241,30 @@ impl RepoView {
             check,
             valid: None,
             remotes,
+            choice,
+            message,
             focus,
             _sub: sub,
         });
         cx.notify();
     }
 
-    /// Checks a branch name with git in the background (story 38).
-    fn validate(&mut self, name: String, cx: &mut Context<Self>) {
+    /// Checks a branch name, or a tag name, with git in the background
+    /// (story 38).
+    fn validate(&mut self, name: String, tag: bool, cx: &mut Context<Self>) {
         let Some(s) = &self.session else { return };
         if let Some(d) = &mut self.dialog {
             d.valid = None;
         }
         let repo = s.repo().clone();
         let checked = name.clone();
-        let check = cx.background_spawn(async move { repo.is_valid_branch_name(&checked) });
+        let check = cx.background_spawn(async move {
+            if tag {
+                repo.is_valid_tag_name(&checked)
+            } else {
+                repo.is_valid_branch_name(&checked)
+            }
+        });
         self._tasks.push(cx.spawn(async move |this, cx| {
             let ok = check.await.unwrap_or(false);
             let _ = this.update(cx, |v, cx| {
@@ -220,6 +304,7 @@ impl RepoView {
         let Some(d) = self.dialog.take() else { return };
         let typed = name(&d, cx).unwrap_or_default();
         let check = d.check.unwrap_or(false);
+        let choice = d.choice.unwrap_or(0);
         if let Ask::PushTag { name } = &d.ask {
             let actions = d
                 .remotes
@@ -250,6 +335,41 @@ impl RepoView {
             }
             Ask::DeleteTag { name } => Action::DeleteTag { name },
             Ask::PushTag { .. } => unreachable!("pushed above"),
+            Ask::AddTag { commit } => Action::AddTag {
+                name: typed,
+                commit,
+                // An annotated tag may have an empty message, as in neo.
+                message: (choice == 0).then(|| {
+                    d.message
+                        .as_ref()
+                        .map(|m| m.read(cx).value().trim().to_string())
+                        .unwrap_or_default()
+                }),
+            },
+            Ask::CreateBranch { commit } => Action::CreateBranch {
+                name: typed,
+                commit,
+            },
+            Ask::CheckoutCommit { commit } => Action::CheckoutCommit { commit },
+            Ask::CherryPick { commit, sides } => Action::CherryPick {
+                commit,
+                parent: side(&sides, choice),
+            },
+            Ask::Revert { commit, sides } => Action::Revert {
+                commit,
+                parent: side(&sides, choice),
+            },
+            Ask::MergeCommit { commit } => {
+                self.remember_choice(|c| c.merge_no_ff = check, cx);
+                Action::Merge {
+                    rev: commit,
+                    no_ff: check,
+                }
+            }
+            Ask::Reset { commit } => Action::Reset {
+                commit,
+                mode: RESET_MODES[choice.min(RESET_MODES.len() - 1)].0,
+            },
         };
         window.focus(&self.focus, cx);
         self.run(action, cx);
@@ -436,8 +556,68 @@ impl RepoView {
                 None,
                 "Yes, push",
             ),
+            Ask::AddTag { commit } => (
+                format!("Add tag to commit {}", short(commit)),
+                None,
+                "Add Tag",
+            ),
+            Ask::CreateBranch { commit } => (
+                format!(
+                    "Enter the name of the branch to create at commit {}:",
+                    short(commit)
+                ),
+                None,
+                "Create Branch",
+            ),
+            Ask::CheckoutCommit { commit } => (
+                format!(
+                    "Are you sure you want to checkout commit {}? This will result in a 'detached HEAD' state.",
+                    short(commit)
+                ),
+                None,
+                "Yes",
+            ),
+            Ask::CherryPick { commit, .. } => (
+                format!(
+                    "Are you sure you want to cherry pick commit {}?",
+                    short(commit)
+                ),
+                None,
+                "Yes, cherry pick commit",
+            ),
+            Ask::Revert { commit, .. } => (
+                format!("Are you sure you want to revert commit {}?", short(commit)),
+                None,
+                "Yes, revert commit",
+            ),
+            Ask::MergeCommit { commit } => (
+                format!(
+                    "Are you sure you want to merge commit {} into the current branch?",
+                    short(commit)
+                ),
+                Some("Create a new commit even if fast-forward is possible"),
+                "Yes, merge",
+            ),
+            Ask::Reset { commit } => (
+                format!(
+                    "Are you sure you want to reset the current branch to commit {}?",
+                    short(commit)
+                ),
+                None,
+                "Yes, reset",
+            ),
         };
-        let invalid = d.input.is_some() && d.valid == Some(false);
+        let tag = matches!(d.ask, Ask::AddTag { .. });
+        let choices: Vec<String> = match &d.ask {
+            Ask::AddTag { .. } => vec!["Annotated".into(), "Lightweight".into()],
+            Ask::CherryPick { sides, .. } | Ask::Revert { sides, .. } if sides.len() > 1 => {
+                sides.clone()
+            }
+            Ask::Reset { .. } => RESET_MODES.iter().map(|(_, l)| (*l).to_string()).collect(),
+            _ => Vec::new(),
+        };
+        // No warning before anything is typed.
+        let invalid = d.input.is_some() && d.valid == Some(false) && name(d, cx).is_some();
         let can_confirm = self.can_confirm(cx);
         Some(
             div()
@@ -485,9 +665,32 @@ impl RepoView {
                                     .test_support()
                                     .text_sm()
                                     .text_color(theme.danger)
-                                    .child("Not a valid branch name."),
+                                    .child(if tag {
+                                        "Not a valid tag name."
+                                    } else {
+                                        "Not a valid branch name."
+                                    }),
                             )
                         })
+                        .children(choices.into_iter().enumerate().map(|(i, label)| {
+                            Radio::new(SharedString::from(format!("dialog-choice:{i}")))
+                                .label(label)
+                                .checked(d.choice == Some(i))
+                                .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                                    if let Some(d) = &mut this.dialog {
+                                        d.choice = Some(i);
+                                        cx.notify();
+                                    }
+                                }))
+                                .into_any_element()
+                        }))
+                        .children(d.message.as_ref().map(|m| {
+                            v_flex()
+                                .gap_1()
+                                .child(div().text_sm().child("Message (optional)"))
+                                .child(Input::new(m).id("dialog-message"))
+                                .into_any_element()
+                        }))
                         .when(d.remotes.len() > 1, |c| {
                             c.children(d.remotes.iter().enumerate().map(|(i, (remote, on))| {
                                 Checkbox::new(SharedString::from(format!("dialog-remote:{remote}")))
@@ -542,6 +745,11 @@ impl RepoView {
                 .into_any_element(),
         )
     }
+}
+
+/// The `-m` of a cherry-pick or revert: the side picked, for a merge.
+fn side(sides: &[String], choice: usize) -> Option<u32> {
+    (sides.len() > 1).then(|| choice as u32 + 1)
 }
 
 /// The name typed in a dialog, trimmed; `None` when empty.
@@ -642,5 +850,81 @@ fn label_menu(
             .separator()
             .item(copy("Copy Tag Name"))
         }
+    }
+}
+
+/// What the commit menu needs of a row.
+#[derive(Clone)]
+pub(super) struct MenuCommit {
+    pub hash: String,
+    pub subject: String,
+    /// The parents of a merge, as the dialogs name them; empty otherwise.
+    pub sides: Vec<String>,
+}
+
+impl RepoView {
+    /// The menu of a commit row (story 41).
+    pub(super) fn commit_menu(
+        menu: PopupMenu,
+        c: &MenuCommit,
+        busy: bool,
+        view: WeakEntity<RepoView>,
+    ) -> PopupMenu {
+        let item = |label: &str, disabled: bool, f: MenuAction| {
+            let view = view.clone();
+            PopupMenuItem::new(label.to_string())
+                .disabled(disabled)
+                .on_click(move |_, window, cx| {
+                    let f = f.clone();
+                    let _ = view.update(cx, |v, cx| f(v, window, cx));
+                })
+        };
+        let ask = |label: &str, make: fn(&MenuCommit) -> Ask| {
+            let c = c.clone();
+            item(
+                label,
+                busy,
+                Rc::new(move |v, w, cx| v.open_dialog(make(&c), w, cx)),
+            )
+        };
+        let copy = |label: &str, text: String| {
+            item(
+                label,
+                false,
+                Rc::new(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+                }),
+            )
+        };
+        menu.item(ask("Add Tag…", |c| Ask::AddTag {
+            commit: c.hash.clone(),
+        }))
+        .item(ask("Create Branch…", |c| Ask::CreateBranch {
+            commit: c.hash.clone(),
+        }))
+        .separator()
+        .item(ask("Checkout…", |c| Ask::CheckoutCommit {
+            commit: c.hash.clone(),
+        }))
+        .item(ask("Cherry Pick…", |c| Ask::CherryPick {
+            commit: c.hash.clone(),
+            sides: c.sides.clone(),
+        }))
+        .item(ask("Revert…", |c| Ask::Revert {
+            commit: c.hash.clone(),
+            sides: c.sides.clone(),
+        }))
+        .separator()
+        .item(ask("Merge into current branch…", |c| Ask::MergeCommit {
+            commit: c.hash.clone(),
+        }))
+        .item(ask("Reset current branch to this Commit…", |c| {
+            Ask::Reset {
+                commit: c.hash.clone(),
+            }
+        }))
+        .separator()
+        .item(copy("Copy Commit Hash", c.hash.clone()))
+        .item(copy("Copy Commit Subject", c.subject.clone()))
     }
 }

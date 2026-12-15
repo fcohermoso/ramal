@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -20,7 +21,9 @@ use gpui_kit::*;
 use jiff::tz::TimeZone;
 use ramal_core::state::{ColumnWidths, DialogChoices};
 use ramal_core::watch::RepoWatcher;
-use ramal_core::{ActionQueue, DetailReader, History, HistoryConfig, LoadEvent, RepoSession};
+use ramal_core::{
+    ActionQueue, DetailReader, History, HistoryConfig, LoadEvent, ParentRef, RepoSession,
+};
 use ramal_git::{ActionError, Fingerprint, GitError, Repo};
 
 use self::actions::Dialog;
@@ -933,9 +936,34 @@ impl RepoView {
         let (author, _) = h.author(r);
         let labels = row_labels(h, r);
         let hash = h.hash(r).to_string();
+        let parents: Vec<_> = h.parents(r).collect();
+        let commit = actions::MenuCommit {
+            hash: hash.clone(),
+            subject: h.subject(r).to_string(),
+            sides: if parents.len() > 1 {
+                parents
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| match p {
+                        ParentRef::Loaded(p) => {
+                            let p = *p as usize;
+                            format!("{}: {}", &h.hash(p).to_string()[..8], h.subject(p))
+                        }
+                        ParentRef::NotLoaded => format!("Parent {}", i + 1),
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+        };
+        let view = cx.entity().downgrade();
 
         row.id(("row", r))
             .test_support()
+            .context_menu(move |menu, _, cx| {
+                let busy = view.upgrade().is_some_and(|v| v.read(cx).is_busy());
+                Self::commit_menu(menu, &commit, busy, view.clone())
+            })
             .when(is_head, |d| d.bg(theme.accent.opacity(0.5)))
             .child(
                 div()
