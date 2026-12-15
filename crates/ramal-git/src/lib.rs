@@ -30,6 +30,6 @@ pub use log::{LOG_FORMAT, LogReader, LogRecord, LogScope, log_command, parse_log
 pub use object_id::ObjectId;
 pub use parse::ParseError;
 pub use refs::{GitRef, RefKind, Refs, parse_show_ref, show_ref_command};
-pub use repo::{CommitGraph, Repo};
+pub use repo::{CommitGraph, Fingerprint, Repo};
 pub use status::{count_status_entries, status_command};
 pub use version::{GitVersion, MIN_GIT_VERSION};

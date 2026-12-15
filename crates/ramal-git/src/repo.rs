@@ -129,6 +129,66 @@ impl Repo {
         }
     }
 
+    /// The repo's git dir and common dir, absolute. They differ in a
+    /// linked worktree (`.git/worktrees/<name>` and the main `.git`).
+    pub fn git_dirs(&self) -> Result<(PathBuf, PathBuf), GitError> {
+        let mut cmd = self.git.command(Some(&self.root));
+        cmd.args(["rev-parse", "--absolute-git-dir", "--git-common-dir"]);
+        let out = self.git.run(cmd)?;
+        let err = || ParseError::new("rev-parse --git-common-dir", &out.stdout);
+        let text = std::str::from_utf8(&out.stdout).map_err(|_| err())?;
+        let mut lines = text.lines().map(str::trim);
+        let git_dir = PathBuf::from(lines.next().ok_or_else(err)?);
+        // Relative to the folder git ran in.
+        let common = self.root.join(lines.next().ok_or_else(err)?);
+        Ok((git_dir, common))
+    }
+
+    /// Which of `paths` (relative to the root, with `/`) `.gitignore`
+    /// and friends leave out.
+    pub fn ignored(&self, paths: &[String]) -> Result<Vec<String>, GitError> {
+        let mut ignored = Vec::new();
+        // In chunks, to stay well under the command line limit.
+        for chunk in paths.chunks(100) {
+            let mut cmd = self.git.command(Some(&self.root));
+            cmd.args(["-c", "core.quotepath=false", "check-ignore", "--"])
+                .args(chunk);
+            match self.git.run(cmd) {
+                Ok(out) => ignored.extend(
+                    String::from_utf8_lossy(&out.stdout)
+                        .lines()
+                        .filter(|p| !p.is_empty())
+                        .map(str::to_string),
+                ),
+                // None of them is ignored.
+                Err(GitError::Failed { code: Some(1), .. }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(ignored)
+    }
+
+    /// A cheap summary of HEAD and every ref (#13): two fingerprints
+    /// differ when a commit, checkout, branch, tag, stash or fetch moved
+    /// something. Editing files does not change it.
+    pub fn fingerprint(&self) -> Result<Fingerprint, GitError> {
+        let mut out = Vec::new();
+        let mut head = self.git.command(Some(&self.root));
+        head.args(["symbolic-ref", "-q", "HEAD"]);
+        let mut refs = self.git.command(Some(&self.root));
+        refs.args(["show-ref", "--head"]);
+        for cmd in [head, refs] {
+            match self.git.run(cmd) {
+                Ok(o) => out.extend_from_slice(&o.stdout),
+                // Detached HEAD, or no refs at all.
+                Err(GitError::Failed { code: Some(1), .. }) => {}
+                Err(e) => return Err(e),
+            }
+            out.push(0);
+        }
+        Ok(Fingerprint(out))
+    }
+
     /// HEAD, branches, remote branches and tags. `git show-ref` exits with 1
     /// when there are no refs at all, which is not an error here.
     pub fn refs(&self) -> Result<Refs, GitError> {
@@ -172,3 +232,7 @@ fn parse_rev_parse(out: &[u8]) -> Result<(String, PathBuf), ParseError> {
     }
     Ok((format, PathBuf::from(root)))
 }
+
+/// See [`Repo::fingerprint`]: only meant to be compared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fingerprint(Vec<u8>);
