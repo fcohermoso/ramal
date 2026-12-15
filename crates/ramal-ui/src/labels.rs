@@ -3,6 +3,7 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use ramal_core::History;
+use ramal_core::settings::DateFormat;
 use ramal_git::RefKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,13 +43,46 @@ pub fn row_labels(h: &History, row: usize) -> Vec<RefLabel> {
     labels
 }
 
-/// "Date & time", the default date format of neo (story 49).
-pub fn format_date(secs: i64, tz: &TimeZone) -> String {
+/// A date in the format chosen (story 49). `now` is for the relative one.
+pub fn format_date(secs: i64, tz: &TimeZone, format: DateFormat, now: i64) -> String {
+    let pattern = match format {
+        DateFormat::DateTime => "%-d %b %Y %H:%M",
+        DateFormat::Date => "%-d %b %Y",
+        DateFormat::IsoDateTime => "%Y-%m-%d %H:%M",
+        DateFormat::IsoDate => "%Y-%m-%d",
+        DateFormat::Relative => return relative_date(secs, now),
+    };
     match Timestamp::from_second(secs) {
         Ok(t) => t
             .to_zoned_datetime(tz.clone())
-            .strftime("%-d %b %Y %H:%M")
+            .strftime(pattern)
             .to_string(),
         Err(_) => String::new(),
+    }
+}
+
+/// "5 minutes ago", with the largest unit that fits and neo's lengths of a
+/// month and a year.
+fn relative_date(secs: i64, now: i64) -> String {
+    const UNITS: [(i64, &str); 7] = [
+        (31_557_600, "year"),
+        (2_629_800, "month"),
+        (604_800, "week"),
+        (86_400, "day"),
+        (3_600, "hour"),
+        (60, "minute"),
+        (1, "second"),
+    ];
+    let diff = now - secs;
+    let (length, unit) = UNITS
+        .into_iter()
+        .find(|(length, _)| diff.abs() >= *length)
+        .unwrap_or((1, "second"));
+    let n = (diff.abs() as f64 / length as f64).round() as i64;
+    let s = if n == 1 { "" } else { "s" };
+    if diff < 0 {
+        format!("in {n} {unit}{s}")
+    } else {
+        format!("{n} {unit}{s} ago")
     }
 }

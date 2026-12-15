@@ -9,13 +9,14 @@ pub mod file_tree;
 mod graph_paint;
 pub mod graph_shapes;
 pub mod labels;
+mod menus;
 pub mod pager;
+mod preferences;
 mod repo_view;
 mod workspace;
 
 use std::path::PathBuf;
 
-use gpui_kit::component::Theme;
 use gpui_kit::*;
 use ramal_core::state::StateFile;
 
@@ -23,18 +24,24 @@ pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
 pub use workspace::{CloseTab, OpenFolder, Workspace, WorkspaceConfig, window_bounds};
 
-actions!(ramal, [Quit, ToggleGraphStyle, Refresh]);
+pub use menus::menus;
 
-/// The key bindings of Ramal. Called once at startup (and by tests).
+actions!(
+    ramal,
+    [
+        Quit,
+        ToggleGraphStyle,
+        ToggleRemotes,
+        Refresh,
+        OpenPreferences,
+        OpenWebsite,
+        About
+    ]
+);
+
+/// The shortcuts and menus of Ramal. Called once at startup (and by tests).
 pub fn init(cx: &mut App) {
-    let mac = cfg!(target_os = "macos");
-    let key = |mac_key: &'static str, other: &'static str| if mac { mac_key } else { other };
-    cx.bind_keys([
-        KeyBinding::new(key("cmd-q", "ctrl-q"), Quit, None),
-        KeyBinding::new(key("cmd-o", "ctrl-o"), OpenFolder, None),
-        KeyBinding::new(key("cmd-w", "ctrl-w"), CloseTab, None),
-        KeyBinding::new(key("cmd-r", "ctrl-r"), Refresh, None),
-    ]);
+    menus::init(cx);
 }
 
 /// Opens the Ramal window: the tabs of the last session, plus `paths`.
@@ -57,21 +64,10 @@ pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>)
     });
     app.run(move |cx| {
         gpui_kit::init(cx);
-        Theme::sync_system_appearance(None, cx);
+
         cx.activate(true);
         cx.on_action(|_: &Quit, cx| cx.quit());
         init(cx);
-        cx.set_menus([
-            Menu::new("Ramal").items([MenuItem::action("Quit", Quit)]),
-            Menu::new("File").items([
-                MenuItem::action("Open folder…", OpenFolder),
-                MenuItem::action("Close tab", CloseTab),
-            ]),
-            Menu::new("View").items([
-                MenuItem::action("Refresh", Refresh),
-                MenuItem::action("Graph style: rounded / angular", ToggleGraphStyle),
-            ]),
-        ]);
         // Without a configuration folder nothing is remembered: the state
         // goes to a file that is thrown away.
         let store =

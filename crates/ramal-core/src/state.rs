@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::settings::VisibleColumns;
+
 /// Unpinned recent repos kept on the welcome screen.
 pub const RECENT_LIMIT: usize = 10;
 
@@ -59,6 +61,11 @@ pub struct RepoState {
     pub columns: Option<ColumnWidths>,
     /// "Acelera este repo" was dismissed for good (story 25).
     pub commit_graph_advice_dismissed: bool,
+    /// "Show Remote Branches" was unticked (story 22).
+    pub hide_remotes: bool,
+    /// The columns chosen for this repo (story 15); `None` follows the
+    /// preferences.
+    pub visible_columns: Option<VisibleColumns>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

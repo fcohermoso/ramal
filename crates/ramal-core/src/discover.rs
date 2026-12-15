@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ramal_git::{Git, GitError, Repo};
 
-/// How deep a folder that is not a repo is searched (story 6).
+/// How deep a folder that is not a repo is searched by default (story 6).
 pub const SEARCH_DEPTH: usize = 2;
 
 pub enum Discovery {

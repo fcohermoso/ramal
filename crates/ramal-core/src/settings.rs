@@ -55,7 +55,7 @@ impl Default for Settings {
             centre_detail: true,
             show_uncommitted: true,
             only_current_branch: false,
-            search_depth: 2,
+            search_depth: crate::SEARCH_DEPTH,
             columns: VisibleColumns::default(),
             theme: ThemeChoice::default(),
         }

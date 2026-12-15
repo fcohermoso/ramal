@@ -16,6 +16,7 @@ use ramal_git::{ChangeKind, ChangedFile, Lines, ObjectId};
 use super::RepoView;
 use crate::file_tree::{FileTree, TreeRow};
 use crate::labels::format_date;
+use ramal_core::settings::DateFormat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -184,7 +185,12 @@ impl RepoView {
             .child(field(
                 "Date",
                 div()
-                    .child(format_date(s.author_time, &self.tz))
+                    .child(format_date(
+                        s.author_time,
+                        &self.tz,
+                        DateFormat::DateTime,
+                        s.author_time,
+                    ))
                     .into_any_element(),
             ))
             .child(field(

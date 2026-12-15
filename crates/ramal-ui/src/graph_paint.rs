@@ -18,14 +18,17 @@ const METRICS: Metrics = Metrics {
 const STROKE: f32 = 2.0;
 const VERTEX_RADIUS: f32 = 4.0;
 
-/// neo-git-graph's default `graph.colours` (story 20).
-pub const PALETTE: [u32; 12] = [
-    0x0085d9, 0xd9008f, 0x00d90a, 0xd98500, 0xa300d9, 0xff0000, 0x00d9cc, 0xe138e8, 0x85d900,
-    0xdc5b23, 0x6f24d6, 0xffcc00,
-];
+/// How the graph is drawn (story 20).
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    pub style: GraphStyle,
+    /// `0xrrggbb`, used in turns.
+    pub palette: &'a [u32],
+}
 
-fn colour(c: u8) -> Hsla {
-    rgb(PALETTE[c as usize % PALETTE.len()]).into()
+fn colour(palette: &[u32], c: u8) -> Hsla {
+    let i = c as usize % palette.len().max(1);
+    rgb(palette.get(i).copied().unwrap_or_default()).into()
 }
 
 fn at(b: &Bounds<Pixels>, p: Point) -> gpui_kit::Point<Pixels> {
@@ -35,19 +38,19 @@ fn at(b: &Bounds<Pixels>, p: Point) -> gpui_kit::Point<Pixels> {
 /// Paints one commit row. `bg` fills the HEAD vertex, drawn hollow.
 pub fn paint_row(
     row: &Row,
-    style: GraphStyle,
+    look: Look<'_>,
     head: bool,
     last: bool,
     bg: Hsla,
     bounds: Bounds<Pixels>,
     window: &mut Window,
 ) {
-    for shape in row_shapes(row, style, METRICS, head, last) {
-        paint_shape(&shape, bg, &bounds, window);
+    for shape in row_shapes(row, look.style, METRICS, head, last) {
+        paint_shape(&shape, look.palette, bg, &bounds, window);
     }
 }
 
-fn paint_shape(shape: &Shape, bg: Hsla, b: &Bounds<Pixels>, window: &mut Window) {
+fn paint_shape(shape: &Shape, palette: &[u32], bg: Hsla, b: &Bounds<Pixels>, window: &mut Window) {
     match *shape {
         Shape::Line {
             from,
@@ -58,7 +61,7 @@ fn paint_shape(shape: &Shape, bg: Hsla, b: &Bounds<Pixels>, window: &mut Window)
             let mut p = PathBuilder::stroke(px(STROKE));
             p.move_to(at(b, from));
             p.line_to(at(b, to));
-            stroke(p, colour(c), fade, window);
+            stroke(p, colour(palette, c), fade, window);
         }
         Shape::Curve {
             from,
@@ -71,7 +74,7 @@ fn paint_shape(shape: &Shape, bg: Hsla, b: &Bounds<Pixels>, window: &mut Window)
             let mut p = PathBuilder::stroke(px(STROKE));
             p.move_to(at(b, from));
             p.cubic_bezier_to(at(b, to), at(b, ctrl1), at(b, ctrl2));
-            stroke(p, colour(c), fade, window);
+            stroke(p, colour(palette, c), fade, window);
         }
         Shape::Arrow {
             tip,
@@ -85,7 +88,7 @@ fn paint_shape(shape: &Shape, bg: Hsla, b: &Bounds<Pixels>, window: &mut Window)
             p.line_to(at(b, (tip.0 + 3.5, tip.1 + back)));
             p.close();
             if let Ok(path) = p.build() {
-                window.paint_path(path, colour(c));
+                window.paint_path(path, colour(palette, c));
             }
         }
         Shape::Vertex {
@@ -94,7 +97,7 @@ fn paint_shape(shape: &Shape, bg: Hsla, b: &Bounds<Pixels>, window: &mut Window)
             head,
         } => {
             let r = VERTEX_RADIUS;
-            let col = colour(c);
+            let col = colour(palette, c);
             let o = at(b, (centre.0 - r, centre.1 - r));
             window.paint_quad(quad(
                 Bounds::new(o, size(px(2.0 * r), px(2.0 * r))),
@@ -157,13 +160,18 @@ pub fn lanes_below(row: &Row) -> Vec<(Lane, u8)> {
 }
 
 /// Vertical lines across the whole height of `b`, one per lane.
-pub fn paint_straight(lanes: &[(Lane, u8)], b: Bounds<Pixels>, window: &mut Window) {
+pub fn paint_straight(
+    lanes: &[(Lane, u8)],
+    palette: &[u32],
+    b: Bounds<Pixels>,
+    window: &mut Window,
+) {
     let h = f32::from(b.size.height);
     for &(lane, c) in lanes {
         let x = lane as f32 * LANE_WIDTH + LANE_WIDTH / 2.0;
         let mut p = PathBuilder::stroke(px(STROKE));
         p.move_to(at(&b, (x, 0.0)));
         p.line_to(at(&b, (x, h)));
-        stroke(p, colour(c), false, window);
+        stroke(p, colour(palette, c), false, window);
     }
 }
