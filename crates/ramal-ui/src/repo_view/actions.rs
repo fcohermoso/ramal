@@ -609,6 +609,8 @@ impl RepoView {
             div()
                 .absolute()
                 .inset_0()
+                // The rows under it must not get its clicks.
+                .occlude()
                 .flex()
                 .items_center()
                 .justify_center()

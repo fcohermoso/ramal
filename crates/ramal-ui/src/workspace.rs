@@ -757,6 +757,8 @@ impl Workspace {
         div()
             .absolute()
             .inset_0()
+            // What is under it must not get its clicks.
+            .occlude()
             .flex()
             .items_center()
             .justify_center()
