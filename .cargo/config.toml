@@ -1,0 +1,8 @@
+# The C runtime goes inside the executable: a clean Windows does not have
+# the Visual C++ one.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# The oldest macOS supported (PRD story 55), as the installer says.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.0"

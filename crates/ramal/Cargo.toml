@@ -14,3 +14,32 @@ workspace = true
 ramal-core.workspace = true
 ramal-ui.workspace = true
 async-channel = "2"
+
+# The icon and the version of ramal.exe.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+# Installers, not signed (#10): `cargo packager --release -p ramal`.
+[package.metadata.packager]
+product-name = "Ramal"
+identifier = "io.github.fcohermoso.ramal"
+publisher = "fcohermoso"
+description = "A desktop viewer of the history of git repositories"
+category = "DeveloperTool"
+before-packaging-command = "cargo build --release --locked -p ramal"
+out-dir = "../../target/packager"
+binaries-dir = "../../target/release"
+icons = ["icons/icon.ico", "icons/icon.icns"]
+
+[package.metadata.packager.nsis]
+installer-mode = "currentUser"
+installer-icon = "icons/icon.ico"
+languages = ["English", "SpanishInternational"]
+# The uninstaller offers to delete the settings; by default they stay.
+appdata-paths = ["$APPDATA\\$PRODUCTNAME"]
+
+[package.metadata.packager.macos]
+minimum-system-version = "13.0"
+# Ad hoc: without any signature Apple Silicon calls a downloaded app damaged.
+signing-identity = "-"
+info-plist-path = "Info.plist"

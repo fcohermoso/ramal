@@ -1,0 +1,107 @@
+# Instaladores sin firmar (PRD, historias 54 y 55): NSIS por usuario para
+# Windows x64 y .dmg para macOS arm64. Los genera, los instala en una máquina
+# limpia, comprueba que Ramal arranca y los deja como artefactos.
+# A mano, con cada etiqueta v* y en las PR que tocan el empaquetado.
+name: Instaladores
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+    paths:
+      - .cargo/**
+      - .github/workflows/instaladores.yml
+      - crates/ramal/**
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PACKAGER_VERSION: 0.11.8
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-packager --version $env:PACKAGER_VERSION --locked
+      - run: cargo packager --release -p ramal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ramal-windows-x64
+          path: target/packager/*-setup.exe
+          if-no-files-found: error
+      - name: Instalar, arrancar y desinstalar
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Assert($ok, $what) { if (-not $ok) { throw "Falla: $what" }; "ok: $what" }
+          function Wait-Until($test) { foreach ($i in 1..60) { if (& $test) { return $true }; Start-Sleep 1 }; $false }
+
+          $setup = (Get-Item target\packager\*-setup.exe).FullName
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($setup))
+          Assert ($text -match 'requestedExecutionLevel level="asInvoker"') 'no pide permisos de administrador'
+
+          Start-Process $setup '/S' -Wait
+          $dir = "$env:LOCALAPPDATA\Ramal"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ramal'
+          Assert (Test-Path "$dir\ramal.exe") 'se instala en la carpeta del usuario'
+          Assert (Test-Path $key) 'sale en Aplicaciones instaladas'
+          $link = { Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu" -Recurse -Filter Ramal.lnk }
+          Assert (& $link) 'tiene acceso directo en el menú Inicio'
+
+          $app = Start-Process "$dir\ramal.exe" -PassThru
+          Assert (Wait-Until { $app.Refresh(); $app.MainWindowTitle -match 'Ramal' }) 'abre su ventana'
+          Start-Sleep 5
+          Assert (-not $app.HasExited) 'sigue abierto'
+          Stop-Process $app
+          $app.WaitForExit()
+
+          New-Item -ItemType Directory -Force "$env:APPDATA\Ramal" | Out-Null
+          Set-Content "$env:APPDATA\Ramal\settings.toml" 'theme = "dark"'
+          Start-Process "$dir\uninstall.exe" '/S'
+          Assert (Wait-Until { -not (Test-Path $dir) -and -not (Test-Path $key) }) 'se desinstala del todo'
+          Assert (-not (& $link)) 'quita el acceso directo'
+          Assert (Test-Path "$env:APPDATA\Ramal\settings.toml") 'conserva las preferencias'
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-packager --version "$PACKAGER_VERSION" --locked
+      - run: cargo packager --release -p ramal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ramal-macos-arm64
+          path: target/packager/*.dmg
+          if-no-files-found: error
+      - name: Montar, comprobar y arrancar
+        run: |
+          set -euo pipefail
+          check() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "Falla: $1: «$2», se esperaba «$3»"; exit 1; fi; }
+          hdiutil attach target/packager/*.dmg -mountpoint /tmp/ramal-dmg -nobrowse -quiet
+          check "acceso a Aplicaciones en el .dmg" "$(readlink /tmp/ramal-dmg/Applications)" /Applications
+          cp -R /tmp/ramal-dmg/Ramal.app /Applications/
+          hdiutil detach /tmp/ramal-dmg -quiet
+          app=/Applications/Ramal.app
+          plist() { plutil -extract "$1" raw "$app/Contents/Info.plist"; }
+          check "macOS mínimo en Info.plist" "$(plist LSMinimumSystemVersion)" 13.0
+          check "acepta carpetas en el icono" "$(plist CFBundleDocumentTypes.0.LSItemContentTypes.0)" public.folder
+          test -f "$app/Contents/Resources/$(plist CFBundleIconFile)" && echo "ok: icono"
+          exe="$app/Contents/MacOS/$(plist CFBundleExecutable)"
+          check "solo Apple Silicon" "$(lipo -archs "$exe")" arm64
+          check "macOS mínimo en el ejecutable" "$(otool -l "$exe" | awk '/minos/ { print $2; exit }')" 13.0
+          codesign --verify --strict --verbose=2 "$app"
+          open "$app"
+          sleep 15
+          pgrep -x "$(basename "$exe")" && echo "ok: sigue abierto"
+          osascript -e 'quit app "Ramal"' || true

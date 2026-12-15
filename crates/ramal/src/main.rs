@@ -2,6 +2,9 @@
 //! tabs of the last session (PRD stories 3, 4 and 9). When Ramal is already
 //! running, the paths go to its window and this process ends.
 
+// Without a console window. Debug builds keep it, for the panics.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::path::PathBuf;
 
 use ramal_core::instance::{self, Instance};
