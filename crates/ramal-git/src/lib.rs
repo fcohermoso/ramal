@@ -1,6 +1,7 @@
 //! Running git and parsing its output (ADR 0004). Parsers are pure functions
 //! over bytes; every process is started through [`Git::command`].
 
+mod action;
 mod detail;
 mod diff;
 mod error;
@@ -14,6 +15,7 @@ mod repo;
 mod status;
 mod version;
 
+pub use action::{Action, ActionError};
 pub use detail::{
     ChangeKind, ChangedFile, CommitSummary, FileChange, Lines, NumStat, commit_summary_command,
     merge_changes, name_status_command, numstat_command, parse_commit_summary, parse_name_status,

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -72,12 +72,55 @@ pub const WORKTREE_DEBOUNCE: Duration = Duration::from_millis(500);
 /// thousands of files) is still reported this often.
 const MAX_DELAY: Duration = Duration::from_secs(2);
 
+/// Changes the system reports late, after an action of Ramal ended, are
+/// still its own.
+const MUTE_GRACE: Duration = Duration::from_millis(500);
+
+/// Silences a watcher while Ramal itself writes to the repo (#13). The
+/// action's own refresh covers what it changed.
+#[derive(Clone, Debug, Default)]
+pub struct Muter(Arc<Mutex<Mute>>);
+
+#[derive(Debug, Default)]
+struct Mute {
+    on: bool,
+    until: Option<Instant>,
+}
+
+impl Muter {
+    pub fn mute(&self) {
+        if let Ok(mut m) = self.0.lock() {
+            m.on = true;
+        }
+    }
+
+    pub fn unmute(&self) {
+        if let Ok(mut m) = self.0.lock() {
+            m.on = false;
+            m.until = Some(Instant::now() + MUTE_GRACE);
+        }
+    }
+
+    fn is_muted(&self, now: Instant) -> bool {
+        self.0
+            .lock()
+            .map(|m| m.on || m.until.is_some_and(|u| now < u))
+            .unwrap_or(false)
+    }
+}
+
 /// Watches a repo while it lives. Dropping it stops the watching.
 pub struct RepoWatcher {
     _watcher: RecommendedWatcher,
+    muter: Muter,
 }
 
 impl RepoWatcher {
+    /// The handle that silences this watcher.
+    pub fn muter(&self) -> Muter {
+        self.muter.clone()
+    }
+
     /// Starts watching `repo`. `on_change` is called from a background
     /// thread, at most once per burst of changes of each kind.
     pub fn start(
@@ -102,11 +145,16 @@ impl RepoWatcher {
             }
         }
         let repo = repo.clone();
+        let muter = Muter::default();
+        let quiet = muter.clone();
         std::thread::Builder::new()
             .name("ramal-watch".into())
-            .spawn(move || debounce(&repo, &paths, &rx, on_change))
+            .spawn(move || debounce(&repo, &paths, &quiet, &rx, on_change))
             .map_err(|e| WatchError::Notify(notify::Error::io(e)))?;
-        Ok(Self { _watcher: watcher })
+        Ok(Self {
+            _watcher: watcher,
+            muter,
+        })
     }
 }
 
@@ -161,6 +209,7 @@ impl Pending {
 fn debounce(
     repo: &Repo,
     paths: &GitPaths,
+    muter: &Muter,
     rx: &mpsc::Receiver<notify::Result<Event>>,
     mut on_change: impl FnMut(Change),
 ) {
@@ -186,6 +235,13 @@ fn debounce(
             },
         };
         let now = Instant::now();
+        if muter.is_muted(now) {
+            // Ramal's own action: nothing of this burst counts.
+            refs = Pending::default();
+            tree = Pending::default();
+            files = Some(BTreeSet::new());
+            continue;
+        }
         if let Some(Ok(event)) = event {
             if matches!(event.kind, EventKind::Access(_)) {
                 continue;
