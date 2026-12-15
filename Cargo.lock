@@ -5893,6 +5893,8 @@ dependencies = [
  "ramal-git",
  "ramal-graph",
  "ramal-test-support",
+ "rust-i18n",
+ "sys-locale",
  "tempfile",
 ]
 

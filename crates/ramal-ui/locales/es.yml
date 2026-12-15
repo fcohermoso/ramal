@@ -1,0 +1,247 @@
+# Español. Las órdenes de git (commit, checkout, merge, cherry-pick, revert,
+# reset, push) se quedan en inglés; el resto se traduce.
+
+format:
+  thousands: "."
+  thousands_from: "10000"
+  decimal: ","
+  date: "%-d %b %Y"
+  date_time: "%-d %b %Y %H:%M"
+  months: "ene feb mar abr may jun jul ago sep oct nov dic"
+
+ago:
+  year: { one: "hace %{count} año", other: "hace %{count} años" }
+  month: { one: "hace %{count} mes", other: "hace %{count} meses" }
+  week: { one: "hace %{count} semana", other: "hace %{count} semanas" }
+  day: { one: "hace %{count} día", other: "hace %{count} días" }
+  hour: { one: "hace %{count} hora", other: "hace %{count} horas" }
+  minute: { one: "hace %{count} minuto", other: "hace %{count} minutos" }
+  second: { one: "hace %{count} segundo", other: "hace %{count} segundos" }
+
+within:
+  year: { one: "dentro de %{count} año", other: "dentro de %{count} años" }
+  month: { one: "dentro de %{count} mes", other: "dentro de %{count} meses" }
+  week: { one: "dentro de %{count} semana", other: "dentro de %{count} semanas" }
+  day: { one: "dentro de %{count} día", other: "dentro de %{count} días" }
+  hour: { one: "dentro de %{count} hora", other: "dentro de %{count} horas" }
+  minute: { one: "dentro de %{count} minuto", other: "dentro de %{count} minutos" }
+  second: { one: "dentro de %{count} segundo", other: "dentro de %{count} segundos" }
+
+common:
+  cancel: "Cancelar"
+  loading: "Cargando…"
+  ok: "Aceptar"
+  uncommitted: "Cambios sin confirmar"
+
+menu:
+  file: "Archivo"
+  open_folder: "Abrir carpeta…"
+  close_tab: "Cerrar pestaña"
+  preferences: "Preferencias…"
+  exit: "Salir"
+  quit: "Salir de Ramal"
+  view: "Ver"
+  toggle_remotes: "Mostrar u ocultar las ramas remotas"
+  toggle_graph_style: "Estilo del grafo: redondeado o angular"
+  repository: "Repositorio"
+  refresh: "Actualizar"
+  help: "Ayuda"
+  website: "Ramal en GitHub"
+  about: "Acerca de Ramal"
+  branch:
+    checkout: "Checkout de la rama"
+    checkout_remote: "Checkout de la rama…"
+    rename: "Renombrar rama…"
+    delete: "Eliminar rama…"
+    merge: "Merge en la rama actual…"
+    copy: "Copiar nombre de la rama"
+  tag:
+    delete: "Eliminar etiqueta…"
+    push: "Push de la etiqueta…"
+    copy: "Copiar nombre de la etiqueta"
+  commit:
+    add_tag: "Añadir etiqueta…"
+    create_branch: "Crear rama…"
+    checkout: "Checkout…"
+    cherry_pick: "Cherry-pick…"
+    revert: "Revert…"
+    merge: "Merge en la rama actual…"
+    reset: "Reset de la rama actual a este commit…"
+    copy_hash: "Copiar hash del commit"
+    copy_subject: "Copiar asunto del commit"
+
+dialog:
+  invalid_branch: "No es un nombre de rama válido."
+  invalid_tag: "No es un nombre de etiqueta válido."
+  no_ff: "Crear un commit nuevo aunque el fast-forward sea posible"
+  rename:
+    ask: "Escribe el nuevo nombre de la rama %{name}:"
+    ok: "Renombrar rama"
+  checkout_remote:
+    ask: "Escribe el nombre de la rama que se creará al hacer checkout de %{name}:"
+    ok: "Checkout de la rama"
+  delete_branch:
+    ask: "¿Seguro que quieres eliminar la rama %{name}?"
+    force: "Forzar la eliminación"
+    ok: "Sí, eliminar"
+  merge:
+    ask: "¿Seguro que quieres hacer merge de la rama %{name} en la rama actual?"
+    ask_commit: "¿Seguro que quieres hacer merge del commit %{commit} en la rama actual?"
+    ok: "Sí, hacer merge"
+  delete_tag:
+    ask: "¿Seguro que quieres eliminar la etiqueta %{name}?"
+    ok: "Sí, eliminar"
+  push_tag:
+    ask: "¿Seguro que quieres hacer push de la etiqueta %{name} a %{remote}?"
+    ask_remotes: "Push de la etiqueta %{name} a los remotos marcados:"
+    ok: "Sí, hacer push"
+  add_tag:
+    ask: "Añadir una etiqueta al commit %{commit}"
+    annotated: "Anotada"
+    lightweight: "Ligera"
+    message: "Mensaje (opcional)"
+    ok: "Añadir etiqueta"
+  create_branch:
+    ask: "Escribe el nombre de la rama que se creará en el commit %{commit}:"
+    ok: "Crear rama"
+  checkout:
+    ask: "¿Seguro que quieres hacer checkout del commit %{commit}? El repositorio quedará en estado «detached HEAD», sin rama actual."
+    ok: "Sí"
+  cherry_pick:
+    ask: "¿Seguro que quieres hacer cherry-pick del commit %{commit}?"
+    ok: "Sí, hacer cherry-pick"
+  revert:
+    ask: "¿Seguro que quieres hacer revert del commit %{commit}?"
+    ok: "Sí, hacer revert"
+  parent: "Padre %{number}"
+  reset:
+    ask: "¿Seguro que quieres hacer reset de la rama actual al commit %{commit}?"
+    soft: "Soft: conserva todos los cambios y solo mueve HEAD"
+    mixed: "Mixed: conserva los ficheros, pero no el índice"
+    hard: "Hard: descarta todos los cambios"
+    ok: "Sí, hacer reset"
+
+column:
+  graph: "Grafo"
+  description: "Descripción"
+  date: "Fecha"
+  author: "Autor"
+  commit: "Commit"
+
+filter:
+  branch: "Rama"
+  all: "Todas"
+  search: "Filtrar ramas"
+  remotes: "Mostrar ramas remotas"
+
+repo:
+  reading: "Leyendo el historial… %{seconds} s"
+  empty: "Este repositorio aún no tiene commits"
+  empty_hint: "Haz el primer commit para ver aquí el grafo."
+  empty_uncommitted: { one: "%{count} fichero sin confirmar", other: "%{count} ficheros sin confirmar" }
+  uncommitted: "Cambios sin confirmar (%{count})"
+  speed_up:
+    offer: "Este repositorio no tiene commit-graph y por eso tarda en abrirse. Ramal puede crearlo con `git commit-graph write --reachable`."
+    writing: "Creando el commit-graph…"
+    failed: "No se ha podido crear el commit-graph: %{error}"
+    accept: "Acelerar este repo"
+    dismiss: "Descartar"
+
+detail:
+  changed_files:
+    one: "%{count} fichero cambiado; los que git no sigue cuentan como añadidos"
+    other: "%{count} ficheros cambiados; los que git no sigue cuentan como añadidos"
+  no_files: "No hay ficheros cambiados"
+  no_parents: "ninguno (commit raíz)"
+  commit: "Commit"
+  parents: "Padres"
+  author: "Autor"
+  date: "Fecha"
+  committer: "Committer"
+  binary: "binario"
+
+diff:
+  back: "← Grafo"
+  back_hint: "Volver al grafo (Esc)"
+  split: "En paralelo"
+  unified: "Unificado"
+  words: "Palabras"
+  characters: "Caracteres"
+  lines: "Solo líneas"
+  open_in: "Abrir en %{tool}"
+  no_tool: "Configura diff.tool (o merge.tool) en git para abrir los ficheros en una herramienta externa"
+  untracked: "Git no sigue este fichero, así que no hay otra versión con la que compararlo"
+  large: "Fichero grande sin seguimiento (%{size}), no se ha cargado."
+  open_large: "Abrir el diff grande"
+  file_failed: "No se ha podido leer: %{error}"
+  patch_failed: "No se ha podido leer el parche: %{error}"
+  patch_empty: "parche vacío"
+
+window:
+  about: "Un visor de escritorio del historial de repositorios de git."
+  close_tab: "Cerrar pestaña"
+  open_folder: "Abrir carpeta…"
+  open: "Abrir"
+  refresh: "Actualizar"
+  refresh_hint: "Actualizar (%{keys})"
+  no_repo: "No hay ningún repositorio de git en %{folder} ni en sus subcarpetas."
+  drop: "Suelta una carpeta aquí, o"
+  recent: "Recientes"
+  pin: "Fijar"
+  unpin: "Desfijar"
+  remove_recent: "Quitar de la lista"
+  repos_found: "%{count} repositorios en %{folder}"
+  open_all: "Abrir todos"
+
+prefs:
+  title: "Preferencias — Ramal"
+  save_failed: "No se han podido guardar las preferencias: %{error}"
+  open_failed: "No se han podido abrir las preferencias: %{error}"
+  not_used: "Algunas preferencias de %{file} no se han usado:"
+  theme: "Tema"
+  theme_system: "Como el sistema"
+  theme_light: "Claro"
+  theme_dark: "Oscuro"
+  language: "Idioma"
+  language_system: "Como el sistema"
+  language_en: "English"
+  language_es: "Español"
+  language_restart: "Reinicia Ramal para verlo en español."
+  date_format: "Formato de fecha"
+  date_time: "Fecha y hora"
+  date_only: "Solo fecha"
+  iso_date_time: "Fecha y hora ISO"
+  iso_date: "Solo fecha ISO"
+  relative: "Relativa"
+  date_type: "Fecha que se muestra"
+  author_date: "La del autor"
+  commit_date: "La del commit"
+  graph_style: "Estilo del grafo"
+  rounded: "Redondeado"
+  angular: "Angular"
+  graph_colours: "Colores del grafo"
+  graph_colours_hint: "Colores como #rrggbb, separados por comas."
+  columns: "Columnas, si el repositorio no tiene las suyas"
+  initial_commits: "Commits que se cargan al abrir"
+  more_commits: "Commits que se cargan al desplazarse"
+  commits_hint: "Un número a partir de 1."
+  search_depth: "Niveles de carpetas en los que buscar repositorios"
+  search_depth_hint: "Un número de 0 a 10."
+  centre_detail: "Centrar el detalle de un commit al abrirlo"
+  show_uncommitted: "Mostrar los cambios sin confirmar"
+  only_current_branch: "Mostrar solo la rama actual al abrir un repositorio"
+  warning:
+    not_valid: "%{value} no es válido; se usa el valor por defecto"
+    unknown: "ajuste desconocido"
+    not_a_table: "tiene que ser una tabla; se usan los valores por defecto"
+    unreadable: "No se puede leer %{file}, así que se usan los valores por defecto. %{error}"
+
+error:
+  no_git: "Git no está instalado. Instálalo desde https://git-scm.com/downloads y vuelve a abrir Ramal"
+  git_version: "%{path} ha devuelto una versión inesperada: %{output}"
+  git_too_old: "git %{found} es demasiado antiguo; Ramal necesita %{needed} o posterior"
+  not_a_repo: "%{path} no es un repositorio de git"
+  object_format: "Los repositorios %{format} no son compatibles"
+  spawn: "no se ha podido ejecutar `%{command}`: %{error}"
+  failed: "`%{command}` ha fallado (%{code}): %{output}"
+  parse: "git ha dado una respuesta inesperada: %{error}"

@@ -17,6 +17,9 @@ ramal-graph.workspace = true
 gpui-kit = { version = "=1.0.0", features = ["syntect"] }
 async-channel = "2"
 jiff = "1"
+# The versions GPUI Kit uses: the language is shared with its components.
+rust-i18n = "4.2"
+sys-locale = "0.3"
 
 [dev-dependencies]
 gpui-kit = { version = "=1.0.0", features = ["test-support"] }

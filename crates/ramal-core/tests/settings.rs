@@ -3,7 +3,8 @@
 //! the user wrote by hand.
 
 use ramal_core::settings::{
-    DateFormat, DateType, GraphStyle, Settings, SettingsFile, ThemeChoice, VisibleColumns,
+    DateFormat, DateType, GraphStyle, LanguageChoice, Settings, SettingsFile, ThemeChoice,
+    VisibleColumns,
 };
 
 struct Fixture {
@@ -46,6 +47,7 @@ fn changed() -> Settings {
             commit: false,
         },
         theme: ThemeChoice::Dark,
+        language: LanguageChoice::Spanish,
     }
 }
 
@@ -63,6 +65,7 @@ fn without_a_file_every_setting_has_neos_default() {
     assert!(s.centre_detail && s.show_uncommitted && !s.only_current_branch);
     assert_eq!(s.search_depth, 2);
     assert_eq!(s.theme, ThemeChoice::System);
+    assert_eq!(s.language, LanguageChoice::System);
     assert!(s.columns.date && s.columns.author && s.columns.commit);
     assert!(!f.file.path().exists(), "reading writes nothing");
 }
@@ -93,6 +96,7 @@ show_uncommitted = false
 only_current_branch = true
 search_depth = 5
 theme = "dark"
+language = "es"
 
 [columns]
 date = false

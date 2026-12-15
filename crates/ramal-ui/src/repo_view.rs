@@ -41,6 +41,7 @@ use crate::diff_options::DiffPrefs;
 use crate::diff_view::{DiffSource, DiffView, DiffViewEvent};
 use crate::graph_paint::{LANE_WIDTH, Look, ROW_HEIGHT, paint_row, paint_uncommitted};
 use crate::graph_shapes::GraphStyle;
+use crate::i18n::{error_text, format_number, t_count, tr};
 use crate::labels::{LabelKind, format_date, row_labels};
 use crate::pager::Pager;
 
@@ -424,7 +425,9 @@ impl RepoView {
             }
         });
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let loaded = read.await.unwrap_or_else(|e| Loaded::Failed(e.to_string()));
+            let loaded = read
+                .await
+                .unwrap_or_else(|e| Loaded::Failed(error_text(&e)));
             let _ = this.update(cx, |v, cx| {
                 if let Some(open) = v.open.as_mut().filter(|o| o.target == target) {
                     open.set_loaded(loaded);
@@ -536,7 +539,7 @@ impl RepoView {
                 self.history = Some(h);
                 self.sync_list();
             }
-            LoadEvent::Failed(e) => self.error = Some(e.to_string()),
+            LoadEvent::Failed(e) => self.error = Some(error_text(&e)),
         }
         cx.notify();
     }
@@ -592,7 +595,7 @@ impl RepoView {
             let _ = this.update(cx, |v, cx| {
                 v.advice = match result {
                     Ok(()) => Advice::Hidden,
-                    Err(e) => Advice::Failed(e.to_string()),
+                    Err(e) => Advice::Failed(error_text(&e)),
                 };
                 cx.notify();
             });
@@ -604,9 +607,9 @@ impl RepoView {
         let theme = cx.theme();
         let text = match &self.advice {
             Advice::Unknown | Advice::Hidden => return None,
-            Advice::Offered => "This repository has no commit-graph, so it opens slowly. Ramal can write one with `git commit-graph write --reachable`.".to_string(),
-            Advice::Writing => "Writing the commit-graph…".to_string(),
-            Advice::Failed(e) => format!("Could not write the commit-graph: {e}"),
+            Advice::Offered => tr!("repo.speed_up.offer"),
+            Advice::Writing => tr!("repo.speed_up.writing"),
+            Advice::Failed(e) => tr!("repo.speed_up.failed", error = e),
         };
         let offered = self.advice == Advice::Offered;
         Some(
@@ -626,7 +629,7 @@ impl RepoView {
                         Button::new("speed-up-accept")
                             .small()
                             .primary()
-                            .label("Speed up this repo")
+                            .label(tr!("repo.speed_up.accept"))
                             .on_click(cx.listener(|this, _, _, cx| this.accept_advice(cx))),
                     )
                 })
@@ -635,7 +638,7 @@ impl RepoView {
                         Button::new("speed-up-dismiss")
                             .small()
                             .ghost()
-                            .label("Dismiss")
+                            .label(tr!("repo.speed_up.dismiss"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.advice = Advice::Hidden;
                                 cx.emit(RepoViewEvent::AdviceDismissed);
@@ -649,7 +652,7 @@ impl RepoView {
 
     fn render_header(&self, focused: [bool; 4], cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let cell = |id: &'static str, title: &'static str| {
+        let cell = |id: &'static str, title: SharedString| {
             div()
                 .id(id)
                 .test_support()
@@ -670,12 +673,16 @@ impl RepoView {
             .text_color(theme.muted_foreground)
             .border_b_1()
             .border_color(theme.border);
-        let cells: [(Column, &'static str, &'static str); 5] = [
-            (Column::Graph, "col-graph", "Graph"),
-            (Column::Description, "col-description", "Description"),
-            (Column::Date, "col-date", "Date"),
-            (Column::Author, "col-author", "Author"),
-            (Column::Commit, "col-commit", "Commit"),
+        let cells: [(Column, &'static str, SharedString); 5] = [
+            (Column::Graph, "col-graph", tr!("column.graph")),
+            (
+                Column::Description,
+                "col-description",
+                tr!("column.description"),
+            ),
+            (Column::Date, "col-date", tr!("column.date")),
+            (Column::Author, "col-author", tr!("column.author")),
+            (Column::Commit, "col-commit", tr!("column.commit")),
         ];
         let separators = self.columns.separators();
         for (i, (col, id, title)) in cells.into_iter().enumerate() {
@@ -764,7 +771,7 @@ impl RepoView {
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child(format!("Reading the history… {secs} s")),
+                        .child(tr!("repo.reading", seconds = secs)),
                 )
                 .children((0..12).map(|i| {
                     Skeleton::new()
@@ -781,11 +788,11 @@ impl RepoView {
                 .items_center()
                 .justify_center()
                 .gap_1()
-                .child(div().text_lg().child("This repository has no commits yet"))
+                .child(div().text_lg().child(tr!("repo.empty")))
                 .child(div().text_sm().text_color(theme.muted_foreground).child(
                     match self.uncommitted {
-                        Some(n) if n > 0 => format!("{n} uncommitted files"),
-                        _ => "Make the first commit to see the graph here.".to_string(),
+                        Some(n) if n > 0 => t_count!("repo.empty_uncommitted", n),
+                        _ => tr!("repo.empty_hint").to_string(),
                     },
                 ))
                 .into_any_element();
@@ -989,7 +996,7 @@ impl RepoView {
                         .px_1()
                         .truncate()
                         .italic()
-                        .child(format!("Uncommitted Changes ({n})")),
+                        .child(tr!("repo.uncommitted", count = format_number(n))),
                 )
                 .into_any_element();
         }
@@ -1018,7 +1025,7 @@ impl RepoView {
                             let p = *p as usize;
                             format!("{}: {}", &h.hash(p).to_string()[..8], h.subject(p))
                         }
-                        ParentRef::NotLoaded => format!("Parent {}", i + 1),
+                        ParentRef::NotLoaded => tr!("dialog.parent", number = i + 1).to_string(),
                     })
                     .collect()
             } else {
@@ -1186,10 +1193,5 @@ impl Render for RepoView {
 
 /// Why a repo could not be opened (PRD story 10), with what to do next.
 fn open_error_message(e: &GitError) -> String {
-    match e {
-        GitError::NotFound { .. } => {
-            "Git is not installed. Install it from https://git-scm.com/downloads and open Ramal again.".to_string()
-        }
-        e => format!("{e}."),
-    }
+    format!("{}.", error_text(e))
 }

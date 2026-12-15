@@ -17,6 +17,7 @@ use ramal_core::state::{AppState, StateFile, WindowState, repo_key};
 use ramal_core::{BranchFilter, Discovery, discover};
 use ramal_git::{Git, GitError, Repo};
 
+use crate::i18n::{error_text, format_number, tr, warning_text};
 use crate::menus;
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
@@ -177,7 +178,7 @@ impl Workspace {
         }
         self.settings = s;
         if let Err(e) = self.settings_file.save(&self.settings) {
-            self.error = Some(format!("The preferences could not be saved: {e}"));
+            self.error = Some(tr!("prefs.save_failed", error = e).to_string());
         }
         for t in &self.tabs {
             t.view
@@ -202,7 +203,7 @@ impl Workspace {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(720.), px(700.)), cx)),
             titlebar: Some(TitlebarOptions {
-                title: Some("Preferences — Ramal".into()),
+                title: Some(tr!("prefs.title")),
                 ..Default::default()
             }),
             ..Default::default()
@@ -218,7 +219,7 @@ impl Workspace {
                 ws.preferences = match opened {
                     Ok((window, _)) => PreferencesWindow::Open(window),
                     Err(e) => {
-                        ws.error = Some(format!("The preferences could not be opened: {e}"));
+                        ws.error = Some(tr!("prefs.open_failed", error = e).to_string());
                         cx.notify();
                         PreferencesWindow::Closed
                     }
@@ -243,8 +244,8 @@ impl Workspace {
         drop(window.prompt(
             PromptLevel::Info,
             &version,
-            Some("A desktop viewer of the history of git repositories."),
-            &["OK"],
+            Some(&tr!("window.about")),
+            &[tr!("common.ok").as_ref()],
             cx,
         ));
     }
@@ -257,7 +258,7 @@ impl Workspace {
         let git = match &self.git {
             Ok(git) => git.clone(),
             Err(e) => {
-                self.error = Some(e.to_string());
+                self.error = Some(error_text(e));
                 cx.notify();
                 return;
             }
@@ -267,10 +268,8 @@ impl Workspace {
                 Ok(Discovery::Repo(repo)) => self.open_repo(repo, window, cx),
                 Ok(Discovery::Repos(repos)) => match repos.as_slice() {
                     [] => {
-                        self.error = Some(format!(
-                            "No git repository in {} or the folders below it.",
-                            path.display()
-                        ));
+                        self.error =
+                            Some(tr!("window.no_repo", folder = path.display()).to_string());
                     }
                     [one] => self.open_root(&one.clone(), window, cx),
                     _ => {
@@ -280,7 +279,7 @@ impl Workspace {
                         });
                     }
                 },
-                Err(e) => self.error = Some(format!("{}: {e}", path.display())),
+                Err(e) => self.error = Some(format!("{}: {}", path.display(), error_text(&e))),
             }
         }
         cx.notify();
@@ -292,7 +291,7 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: true,
-            prompt: Some("Open".into()),
+            prompt: Some(tr!("window.open")),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = answer.await {
@@ -305,8 +304,8 @@ impl Workspace {
     fn open_root(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
         match self.git.as_ref().map(|git| Repo::open(git, root)) {
             Ok(Ok(repo)) => self.open_repo(repo, window, cx),
-            Ok(Err(e)) => self.error = Some(format!("{}: {e}", root.display())),
-            Err(e) => self.error = Some(e.to_string()),
+            Ok(Err(e)) => self.error = Some(format!("{}: {}", root.display(), error_text(&e))),
+            Err(e) => self.error = Some(error_text(e)),
         }
         cx.notify();
     }
@@ -548,7 +547,7 @@ impl Workspace {
                                     .xsmall()
                                     .ghost()
                                     .label("×")
-                                    .tooltip("Close tab")
+                                    .tooltip(tr!("window.close_tab"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.close_tab(i, window, cx);
                                     })),
@@ -560,7 +559,7 @@ impl Workspace {
                     .xsmall()
                     .ghost()
                     .label("+")
-                    .tooltip("Open folder…")
+                    .tooltip(tr!("window.open_folder"))
                     .on_click(cx.listener(|this, _, window, cx| this.prompt_open(window, cx))),
             )
             .child(div().flex_1())
@@ -568,12 +567,15 @@ impl Workspace {
                 Button::new("refresh")
                     .xsmall()
                     .ghost()
-                    .label("Refresh")
-                    .tooltip(if cfg!(target_os = "macos") {
-                        "Refresh (Cmd+R)"
-                    } else {
-                        "Refresh (Ctrl+R)"
-                    })
+                    .label(tr!("window.refresh"))
+                    .tooltip(tr!(
+                        "window.refresh_hint",
+                        keys = if cfg!(target_os = "macos") {
+                            "Cmd+R"
+                        } else {
+                            "Ctrl+R"
+                        }
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| this.refresh_active(cx))),
             )
             .into_any_element()
@@ -619,14 +621,14 @@ impl Workspace {
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(format!(
-                            "Some preferences in {} were not used:",
-                            self.settings_file.path().display()
+                        .child(tr!(
+                            "prefs.not_used",
+                            file = self.settings_file.path().display()
                         ))
                         .children(self.settings_warnings.iter().map(|w| {
                             div()
                                 .text_color(theme.muted_foreground)
-                                .child(w.to_string())
+                                .child(warning_text(w))
                         })),
                 )
                 .child(
@@ -667,12 +669,12 @@ impl Workspace {
                     .child(
                         div()
                             .text_color(theme.muted_foreground)
-                            .child("Drop a folder here, or"),
+                            .child(tr!("window.drop")),
                     )
                     .child(
                         Button::new("welcome-open")
                             .primary()
-                            .label("Open folder…")
+                            .label(tr!("window.open_folder"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.prompt_open(window, cx)),
                             ),
@@ -687,7 +689,7 @@ impl Workspace {
                             div()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
-                                .child("Recent"),
+                                .child(tr!("window.recent")),
                         )
                         .children(recents.into_iter().map(|r| {
                             let shown = r.path.display().to_string();
@@ -718,7 +720,11 @@ impl Workspace {
                                     Button::new(SharedString::from(format!("recent-pin:{shown}")))
                                         .xsmall()
                                         .ghost()
-                                        .label(if pinned { "Unpin" } else { "Pin" })
+                                        .label(if pinned {
+                                            tr!("window.unpin")
+                                        } else {
+                                            tr!("window.pin")
+                                        })
                                         .selected(pinned)
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.state.recents.pin(&pin, !pinned);
@@ -733,7 +739,7 @@ impl Workspace {
                                     .xsmall()
                                     .ghost()
                                     .label("×")
-                                    .tooltip("Remove from the list")
+                                    .tooltip(tr!("window.remove_recent"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.state.recents.remove(&remove);
                                         this.save();
@@ -767,10 +773,10 @@ impl Workspace {
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.background)
-                    .child(div().child(format!(
-                        "{} repositories in {}",
-                        picker.repos.len(),
-                        picker.folder.display()
+                    .child(div().child(tr!(
+                        "window.repos_found",
+                        count = format_number(picker.repos.len()),
+                        folder = picker.folder.display()
                     )))
                     .child(v_flex().id("picker-list").overflow_y_scroll().children(
                         picker.repos.iter().map(|r| {
@@ -798,7 +804,7 @@ impl Workspace {
                             .child(
                                 Button::new("picker-cancel")
                                     .ghost()
-                                    .label("Cancel")
+                                    .label(tr!("common.cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.picker = None;
                                         cx.notify();
@@ -807,7 +813,7 @@ impl Workspace {
                             .child(
                                 Button::new("picker-all")
                                     .primary()
-                                    .label("Open all")
+                                    .label(tr!("window.open_all"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         if let Some(p) = this.picker.take() {
                                             for r in p.repos {

@@ -8,17 +8,18 @@ use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 use ramal_core::settings::{
-    Choice, DateFormat, DateType, GraphStyle, MAX_SEARCH_DEPTH, Settings, ThemeChoice,
-    format_colour, parse_colour,
+    Choice, DateFormat, DateType, GraphStyle, LanguageChoice, MAX_SEARCH_DEPTH, Settings,
+    ThemeChoice, format_colour, parse_colour,
 };
 
+use crate::i18n::{after_restart, tr};
 use crate::{CloseTab, Workspace};
 
 /// A setting that is typed.
 struct Field {
     id: &'static str,
+    /// The keys of its name and of what is shown while the text is not valid.
     title: &'static str,
-    /// Shown while the text is not valid.
     hint: &'static str,
     show: fn(&Settings) -> String,
     /// `None` if the text is not valid.
@@ -38,8 +39,8 @@ const DEPTH: usize = 3;
 const FIELDS: [Field; 4] = [
     Field {
         id: "pref-graph-colours",
-        title: "Graph colours",
-        hint: "Colours as #rrggbb, separated by commas.",
+        title: "prefs.graph_colours",
+        hint: "prefs.graph_colours_hint",
         show: |s| {
             let all: Vec<_> = s.graph_colours.iter().map(|c| format_colour(*c)).collect();
             all.join(", ")
@@ -51,8 +52,8 @@ const FIELDS: [Field; 4] = [
     },
     Field {
         id: "pref-initial-commits",
-        title: "Commits loaded at first",
-        hint: "A number from 1.",
+        title: "prefs.initial_commits",
+        hint: "prefs.commits_hint",
         show: |s| s.initial_commits.to_string(),
         read: |s, text| {
             s.initial_commits = number(text, 1, i64::MAX as usize)?;
@@ -61,8 +62,8 @@ const FIELDS: [Field; 4] = [
     },
     Field {
         id: "pref-more-commits",
-        title: "Commits loaded while scrolling",
-        hint: "A number from 1.",
+        title: "prefs.more_commits",
+        hint: "prefs.commits_hint",
         show: |s| s.more_commits.to_string(),
         read: |s, text| {
             s.more_commits = number(text, 1, i64::MAX as usize)?;
@@ -71,8 +72,8 @@ const FIELDS: [Field; 4] = [
     },
     Field {
         id: "pref-search-depth",
-        title: "Folders deep to look for repositories",
-        hint: "A number from 0 to 10.",
+        title: "prefs.search_depth",
+        hint: "prefs.search_depth_hint",
         show: |s| s.search_depth.to_string(),
         read: |s, text| {
             s.search_depth = number(text, 0, MAX_SEARCH_DEPTH)?;
@@ -166,7 +167,7 @@ impl Preferences {
         cx.notify();
     }
 
-    fn row(title: &'static str, control: impl IntoElement, cx: &App) -> Div {
+    fn row(title: SharedString, control: impl IntoElement, cx: &App) -> Div {
         h_flex()
             .w_full()
             .items_start()
@@ -185,8 +186,8 @@ impl Preferences {
     fn choice<C: Choice>(
         &self,
         id: &'static str,
-        title: &'static str,
-        labels: &[&'static str],
+        title: SharedString,
+        labels: &[SharedString],
         get: fn(&Settings) -> C,
         set: fn(&mut Settings, C),
         cx: &mut Context<Self>,
@@ -194,7 +195,7 @@ impl Preferences {
         let now = get(&self.settings);
         let options = C::ALL.iter().zip(labels).map(|(&(value, name), label)| {
             Radio::new(SharedString::from(format!("{id}:{name}")))
-                .label(*label)
+                .label(label.clone())
                 .checked(value == now)
                 .on_click(cx.listener(move |this, _: &bool, window, cx| {
                     this.change(|s| set(s, value), window, cx);
@@ -207,7 +208,7 @@ impl Preferences {
     fn check(
         &self,
         id: &'static str,
-        label: &'static str,
+        label: SharedString,
         get: fn(&Settings) -> bool,
         set: fn(&mut Settings, bool),
         cx: &mut Context<Self>,
@@ -228,13 +229,13 @@ impl Preferences {
                 .id(SharedString::from(format!("{}-invalid", f.id)))
                 .test_support()
                 .text_color(cx.theme().danger)
-                .child(f.hint)
+                .child(tr!(f.hint))
         });
         let control = v_flex()
             .gap_1()
             .child(Input::new(&t.input).id(f.id))
             .children(hint);
-        Self::row(f.title, control, cx)
+        Self::row(tr!(f.title), control, cx)
     }
 }
 
@@ -242,35 +243,55 @@ impl Render for Preferences {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let dates = [
-            "Date and time",
-            "Date only",
-            "ISO date and time",
-            "ISO date only",
-            "Relative",
+            tr!("prefs.date_time"),
+            tr!("prefs.date_only"),
+            tr!("prefs.iso_date_time"),
+            tr!("prefs.iso_date"),
+            tr!("prefs.relative"),
         ];
         let columns = h_flex()
             .gap_4()
             .child(self.check(
                 "pref-column-date",
-                "Date",
+                tr!("column.date"),
                 |s| s.columns.date,
                 |s, on| s.columns.date = on,
                 cx,
             ))
             .child(self.check(
                 "pref-column-author",
-                "Author",
+                tr!("column.author"),
                 |s| s.columns.author,
                 |s, on| s.columns.author = on,
                 cx,
             ))
             .child(self.check(
                 "pref-column-commit",
-                "Commit",
+                tr!("column.commit"),
                 |s| s.columns.commit,
                 |s, on| s.columns.commit = on,
                 cx,
             ));
+        let language = self.choice::<LanguageChoice>(
+            "pref-language",
+            tr!("prefs.language"),
+            &[
+                tr!("prefs.language_system"),
+                tr!("prefs.language_en"),
+                tr!("prefs.language_es"),
+            ],
+            |s| s.language,
+            |s, v| s.language = v,
+            cx,
+        );
+        // In the language chosen, for whoever does not read the current one.
+        let restart = after_restart(self.settings.language).map(|next| {
+            div()
+                .id("pref-language-restart")
+                .test_support()
+                .text_color(theme.muted_foreground)
+                .child(tr!("prefs.language_restart", locale = next))
+        });
         v_flex()
             .id("preferences")
             .track_focus(&self.focus)
@@ -289,15 +310,20 @@ impl Render for Preferences {
             })
             .child(self.choice::<ThemeChoice>(
                 "pref-theme",
-                "Theme",
-                &["As the system", "Light", "Dark"],
+                tr!("prefs.theme"),
+                &[
+                    tr!("prefs.theme_system"),
+                    tr!("prefs.theme_light"),
+                    tr!("prefs.theme_dark"),
+                ],
                 |s| s.theme,
                 |s, v| s.theme = v,
                 cx,
             ))
+            .child(v_flex().gap_1().child(language).children(restart))
             .child(self.choice::<DateFormat>(
                 "pref-date-format",
-                "Date format",
+                tr!("prefs.date_format"),
                 &dates,
                 |s| s.date_format,
                 |s, v| s.date_format = v,
@@ -305,46 +331,42 @@ impl Render for Preferences {
             ))
             .child(self.choice::<DateType>(
                 "pref-date-type",
-                "Date shown",
-                &["Author date", "Commit date"],
+                tr!("prefs.date_type"),
+                &[tr!("prefs.author_date"), tr!("prefs.commit_date")],
                 |s| s.date_type,
                 |s, v| s.date_type = v,
                 cx,
             ))
             .child(self.choice::<GraphStyle>(
                 "pref-graph-style",
-                "Graph style",
-                &["Rounded", "Angular"],
+                tr!("prefs.graph_style"),
+                &[tr!("prefs.rounded"), tr!("prefs.angular")],
                 |s| s.graph_style,
                 |s, v| s.graph_style = v,
                 cx,
             ))
             .child(self.field(COLOURS, cx))
-            .child(Self::row(
-                "Columns, unless the repository has its own",
-                columns,
-                cx,
-            ))
+            .child(Self::row(tr!("prefs.columns"), columns, cx))
             .child(self.field(INITIAL, cx))
             .child(self.field(MORE, cx))
             .child(self.field(DEPTH, cx))
             .child(self.check(
                 "pref-centre-detail",
-                "Centre the detail of a commit when it opens",
+                tr!("prefs.centre_detail"),
                 |s| s.centre_detail,
                 |s, on| s.centre_detail = on,
                 cx,
             ))
             .child(self.check(
                 "pref-show-uncommitted",
-                "Show uncommitted changes",
+                tr!("prefs.show_uncommitted"),
                 |s| s.show_uncommitted,
                 |s, on| s.show_uncommitted = on,
                 cx,
             ))
             .child(self.check(
                 "pref-only-current-branch",
-                "Show only the current branch when a repository opens",
+                tr!("prefs.only_current_branch"),
                 |s| s.only_current_branch,
                 |s, on| s.only_current_branch = on,
                 cx,

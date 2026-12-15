@@ -6,6 +6,7 @@ use ramal_git::{ObjectId, Repo};
 
 use super::detail::{Loaded, Target};
 use super::*;
+use crate::i18n::error_text;
 
 /// What a hidden tab owes once it is shown again.
 #[derive(Clone, Copy, Debug, Default)]
@@ -227,7 +228,7 @@ impl RepoView {
             self._tasks.push(cx.spawn(async move |this, cx| {
                 let loaded = match read.await {
                     Ok(f) => Loaded::Uncommitted(Arc::new(f)),
-                    Err(e) => Loaded::Failed(e.to_string()),
+                    Err(e) => Loaded::Failed(error_text(&e)),
                 };
                 let _ = this.update(cx, |v, cx| {
                     if let Some(o) = v.open.as_mut().filter(|o| o.target == Target::Uncommitted) {
