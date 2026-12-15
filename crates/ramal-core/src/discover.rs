@@ -16,7 +16,8 @@ pub enum Discovery {
     Repos(Vec<PathBuf>),
 }
 
-/// What opening `path` means. Folders whose name starts with a dot are not
+/// What opening `path` means. The repos found are canonical paths, as the
+/// tabs and the state use. Folders whose name starts with a dot are not
 /// searched, nor are the insides of the repos found.
 pub fn discover(git: &Git, path: &Path, depth: usize) -> Result<Discovery, GitError> {
     if !path.is_dir() {
@@ -52,7 +53,7 @@ fn search(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
         }
         // `.git` is a folder, or a file in a worktree or submodule.
         if path.join(".git").exists() {
-            found.push(path);
+            found.push(dunce::canonicalize(&path).unwrap_or(path));
         } else {
             search(&path, depth - 1, found);
         }

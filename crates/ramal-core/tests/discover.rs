@@ -90,3 +90,17 @@ fn a_missing_folder_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     assert!(discover(&git(), &dir.path().join("missing"), SEARCH_DEPTH).is_err());
 }
+
+#[test]
+fn the_repos_found_are_canonical_paths() {
+    // As the tabs: the same repo must not show up as two different paths
+    // (`..`, Windows short names like `RUNNER~1`).
+    let dir = tempfile::tempdir().unwrap();
+    let one = repo_at(dir.path(), "one");
+    repo_at(dir.path(), "two");
+    let roundabout = dir.path().join("one").join("..");
+    match discover(&git(), &roundabout, SEARCH_DEPTH).unwrap() {
+        Discovery::Repos(r) => assert_eq!(r[0], one),
+        Discovery::Repo(r) => panic!("expected a search, opened {}", r.root().display()),
+    }
+}
