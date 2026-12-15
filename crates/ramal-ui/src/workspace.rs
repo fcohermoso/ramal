@@ -215,6 +215,7 @@ impl Workspace {
             advice_dismissed: repo_state.commit_graph_advice_dismissed,
             diff: self.state.diff.into(),
             detail_height: self.state.detail_height,
+            dialogs: self.state.dialogs,
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
@@ -251,6 +252,10 @@ impl Workspace {
             RepoViewEvent::DetailHeight(h) => {
                 self.state.detail_height = Some(h);
                 self.for_other_tabs(from, cx, |v, cx| v.set_detail_height(h, cx));
+            }
+            RepoViewEvent::DialogChoices(c) => {
+                self.state.dialogs = c;
+                self.for_other_tabs(from, cx, |v, _| v.set_dialog_choices(c));
             }
             // Shown in the tab bar; nothing to remember.
             RepoViewEvent::Pending(_) => {

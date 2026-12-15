@@ -1,0 +1,576 @@
+//! Menus and dialogs of branches and tags (PRD stories 26, 37-40, 42-44),
+//! and the indicator and errors of the action that runs.
+
+use gpui_kit::base::Disableable as _;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use ramal_core::ActionQueue;
+use ramal_core::state::DialogChoices;
+use ramal_git::{Action, ActionError};
+
+use std::rc::Rc;
+
+use super::*;
+use crate::labels::RefLabel;
+
+/// The remote that tags are pushed to (story 44).
+const PUSH_REMOTE: &str = "origin";
+
+/// What a dialog asks for.
+#[derive(Clone, Debug)]
+pub(super) enum Ask {
+    Rename { from: String },
+    Delete { name: String },
+    Merge { rev: String },
+    CheckoutRemote { remote_branch: String },
+    DeleteTag { name: String },
+    PushTag { name: String },
+}
+
+pub(super) struct Dialog {
+    ask: Ask,
+    input: Option<Entity<InputState>>,
+    /// The tick box of the dialog, if it has one.
+    check: Option<bool>,
+    /// Whether the name typed is valid; `None` while git checks it.
+    valid: Option<bool>,
+    focus: FocusHandle,
+    _sub: Option<Subscription>,
+}
+
+impl RepoView {
+    pub(super) fn init_actions(&mut self, repo: &Repo) {
+        let mut q = ActionQueue::new(repo.clone());
+        if let Some(w) = &self.watcher {
+            q.mute(w.muter());
+        }
+        self.actions = Some(q);
+    }
+
+    /// The choices of the dialogs made in another tab.
+    pub fn set_dialog_choices(&mut self, choices: DialogChoices) {
+        self.dialog_choices = choices;
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.running.is_some()
+    }
+
+    /// What git said when the last action failed (story 40).
+    pub fn action_error(&self) -> Option<&ActionError> {
+        self.action_error.as_ref()
+    }
+
+    /// The branch HEAD is on, as last loaded.
+    pub fn current_branch(&self) -> Option<String> {
+        self.history.as_ref()?.current_branch().map(str::to_string)
+    }
+
+    /// Runs `action` on the queue; refused while another one runs (story
+    /// 39). When it ends the view refreshes once.
+    fn run(&mut self, action: Action, cx: &mut Context<Self>) {
+        let Some(q) = &self.actions else { return };
+        let (tx, rx) = async_channel::bounded(1);
+        if q.start(action.clone(), move |r| {
+            let _ = tx.send_blocking(r);
+        })
+        .is_err()
+        {
+            return;
+        }
+        self.running = Some(action.command_line());
+        self.action_error = None;
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let result = rx.recv().await;
+            let _ = this.update(cx, |v, cx| {
+                v.running = None;
+                if let Ok(Err(e)) = result {
+                    v.action_error = Some(e);
+                }
+                v.refresh(cx);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn open_dialog(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        // Writes wait for the action that runs (story 39).
+        if self.is_busy() {
+            return;
+        }
+        let (value, check) = match &ask {
+            Ask::Rename { from } => (Some(from.clone()), None),
+            Ask::CheckoutRemote { remote_branch } => (
+                Some(
+                    remote_branch
+                        .split_once('/')
+                        .map_or(remote_branch.as_str(), |(_, b)| b)
+                        .to_string(),
+                ),
+                None,
+            ),
+            Ask::Delete { .. } => (None, Some(self.dialog_choices.force_delete)),
+            Ask::Merge { .. } => (None, Some(self.dialog_choices.merge_no_ff)),
+            Ask::DeleteTag { .. } | Ask::PushTag { .. } => (None, None),
+        };
+        let focus = cx.focus_handle();
+        let (input, sub) = match value {
+            Some(v) => {
+                let input = cx.new(|cx| InputState::new(window, cx).default_value(v.clone()));
+                let sub = cx.subscribe(&input, |this, input, e: &InputEvent, cx| {
+                    if matches!(e, InputEvent::Change) {
+                        let name = input.read(cx).value().to_string();
+                        this.validate(name, cx);
+                    }
+                });
+                window.focus(&input.read(cx).focus_handle(cx), cx);
+                self.validate(v, cx);
+                (Some(input), Some(sub))
+            }
+            None => {
+                window.focus(&focus, cx);
+                (None, None)
+            }
+        };
+        self.dialog = Some(Dialog {
+            ask,
+            input,
+            check,
+            valid: None,
+            focus,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    /// Checks a branch name with git in the background (story 38).
+    fn validate(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(s) = &self.session else { return };
+        if let Some(d) = &mut self.dialog {
+            d.valid = None;
+        }
+        let repo = s.repo().clone();
+        let checked = name.clone();
+        let check = cx.background_spawn(async move { repo.is_valid_branch_name(&checked) });
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let ok = check.await.unwrap_or(false);
+            let _ = this.update(cx, |v, cx| {
+                let current = v
+                    .dialog
+                    .as_ref()
+                    .and_then(|d| d.input.as_ref())
+                    .map(|i| i.read(cx).value().to_string());
+                if current.as_deref() == Some(name.as_str())
+                    && let Some(d) = &mut v.dialog
+                {
+                    d.valid = Some(ok);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    fn can_confirm(&self, cx: &App) -> bool {
+        let Some(d) = &self.dialog else { return false };
+        !self.is_busy() && (d.input.is_none() || d.valid == Some(true) && name(d, cx).is_some())
+    }
+
+    fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dialog = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// The main button, or Enter (story 37).
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_confirm(cx) {
+            return;
+        }
+        let Some(d) = self.dialog.take() else { return };
+        let typed = name(&d, cx).unwrap_or_default();
+        let check = d.check.unwrap_or(false);
+        let action = match d.ask {
+            Ask::Rename { from } => Action::RenameBranch { from, to: typed },
+            Ask::CheckoutRemote { remote_branch } => Action::CheckoutRemote {
+                remote_branch,
+                name: typed,
+            },
+            Ask::Delete { name } => {
+                self.remember_choice(|c| c.force_delete = check, cx);
+                Action::DeleteBranch { name, force: check }
+            }
+            Ask::Merge { rev } => {
+                self.remember_choice(|c| c.merge_no_ff = check, cx);
+                Action::Merge { rev, no_ff: check }
+            }
+            Ask::DeleteTag { name } => Action::DeleteTag { name },
+            Ask::PushTag { name } => Action::PushTag {
+                name,
+                remote: PUSH_REMOTE.to_string(),
+            },
+        };
+        window.focus(&self.focus, cx);
+        self.run(action, cx);
+    }
+
+    fn remember_choice(&mut self, f: impl FnOnce(&mut DialogChoices), cx: &mut Context<Self>) {
+        let before = self.dialog_choices;
+        f(&mut self.dialog_choices);
+        if self.dialog_choices != before {
+            cx.emit(RepoViewEvent::DialogChoices(self.dialog_choices));
+        }
+    }
+
+    /// A double click on a label checks the branch out (story 26).
+    fn label_double_clicked(&mut self, l: &RefLabel, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_busy() {
+            return;
+        }
+        match l.kind {
+            LabelKind::Branch if !l.current => self.run(
+                Action::CheckoutBranch {
+                    name: l.text.clone(),
+                },
+                cx,
+            ),
+            LabelKind::Remote => self.open_dialog(
+                Ask::CheckoutRemote {
+                    remote_branch: l.text.clone(),
+                },
+                window,
+                cx,
+            ),
+            _ => {}
+        }
+    }
+
+    /// A ref label of a row, with its menu (stories 42-44).
+    pub(super) fn render_label(&self, l: RefLabel, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let (fg, bd) = match l.kind {
+            LabelKind::Branch => (theme.foreground, theme.primary),
+            LabelKind::Remote => (theme.muted_foreground, theme.border),
+            LabelKind::Tag => (theme.foreground, theme.warning),
+        };
+        let kind = match l.kind {
+            LabelKind::Branch => "branch",
+            LabelKind::Remote => "remote",
+            LabelKind::Tag => "tag",
+        };
+        let view = cx.entity().downgrade();
+        let menu_label = l.clone();
+        let clicked = l.clone();
+        div()
+            .id(SharedString::from(format!("ref:{kind}:{}", l.text)))
+            .test_support()
+            .flex_none()
+            .px_1()
+            .rounded_sm()
+            .border_1()
+            .border_color(bd)
+            .text_xs()
+            .text_color(fg)
+            .when(l.current, |d| d.font_weight(FontWeight::BOLD))
+            .child(l.text.clone())
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                if e.click_count() == 2 {
+                    cx.stop_propagation();
+                    this.label_double_clicked(&clicked, window, cx);
+                }
+            }))
+            .context_menu(move |menu, _, cx| {
+                let busy = view.upgrade().is_some_and(|v| v.read(cx).is_busy());
+                label_menu(menu, &menu_label, busy, view.clone())
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn render_action_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = cx.theme().clone();
+        if let Some(cmd) = &self.running {
+            return Some(
+                h_flex()
+                    .id("action-running")
+                    .test_support()
+                    .w_full()
+                    .px_4()
+                    .py_1()
+                    .gap_2()
+                    .bg(theme.secondary)
+                    .text_sm()
+                    .child(gpui_kit::component::spinner::Spinner::new().small())
+                    .child(div().font_family("monospace").child(cmd.clone()))
+                    .into_any_element(),
+            );
+        }
+        let e = self.action_error.as_ref()?;
+        Some(
+            v_flex()
+                .id("action-error")
+                .test_support()
+                .w_full()
+                .max_h(px(240.))
+                .px_4()
+                .py_2()
+                .gap_1()
+                .bg(theme.danger.opacity(0.12))
+                .border_b_1()
+                .border_color(theme.danger)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .font_family("monospace")
+                                .text_color(theme.danger)
+                                .child(e.command.clone()),
+                        )
+                        .child(
+                            Button::new("action-error-close")
+                                .xsmall()
+                                .ghost()
+                                .label("×")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.action_error = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("action-error-output")
+                        .overflow_y_scroll()
+                        .font_family("monospace")
+                        .text_xs()
+                        .whitespace_normal()
+                        .child(e.output.clone()),
+                )
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn render_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        let theme = cx.theme().clone();
+        let (message, check_label, ok) = match &d.ask {
+            Ask::Rename { from } => (
+                format!("Enter the new name for branch {from}:"),
+                None,
+                "Rename Branch",
+            ),
+            Ask::CheckoutRemote { remote_branch } => (
+                format!(
+                    "Enter the name of the new branch you would like to create when checking out {remote_branch}:"
+                ),
+                None,
+                "Checkout Branch",
+            ),
+            Ask::Delete { name } => (
+                format!("Are you sure you want to delete the branch {name}?"),
+                Some("Force Delete"),
+                "Yes, delete",
+            ),
+            Ask::Merge { rev } => (
+                format!("Are you sure you want to merge branch {rev} into the current branch?"),
+                Some("Create a new commit even if fast-forward is possible"),
+                "Yes, merge",
+            ),
+            Ask::DeleteTag { name } => (
+                format!("Are you sure you want to delete the tag {name}?"),
+                None,
+                "Yes, delete",
+            ),
+            Ask::PushTag { name } => (
+                format!("Are you sure you want to push the tag {name} to {PUSH_REMOTE}?"),
+                None,
+                "Yes, push",
+            ),
+        };
+        let invalid = d.input.is_some() && d.valid == Some(false);
+        let can_confirm = self.can_confirm(cx);
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.overlay)
+                .child(
+                    v_flex()
+                        .id("dialog")
+                        .test_support()
+                        .track_focus(&d.focus)
+                        .w(px(460.))
+                        .p_4()
+                        .gap_3()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.background)
+                        .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                            match e.keystroke.key.as_str() {
+                                "enter" => {
+                                    cx.stop_propagation();
+                                    this.confirm(window, cx);
+                                }
+                                "escape" => {
+                                    cx.stop_propagation();
+                                    this.close_dialog(window, cx);
+                                }
+                                _ => {}
+                            }
+                        }))
+                        .child(div().child(message))
+                        .children(
+                            d.input
+                                .as_ref()
+                                .map(|i| Input::new(i).id("dialog-input").into_any_element()),
+                        )
+                        .when(invalid, |c| {
+                            c.child(
+                                div()
+                                    .id("dialog-invalid")
+                                    .test_support()
+                                    .text_sm()
+                                    .text_color(theme.danger)
+                                    .child("Not a valid branch name."),
+                            )
+                        })
+                        .children(check_label.zip(d.check).map(|(label, checked)| {
+                            Checkbox::new("dialog-check")
+                                .label(label)
+                                .checked(checked)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    if let Some(d) = &mut this.dialog {
+                                        d.check = Some(*checked);
+                                        cx.notify();
+                                    }
+                                }))
+                                .into_any_element()
+                        }))
+                        .child(
+                            h_flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    Button::new("dialog-cancel")
+                                        .ghost()
+                                        .label("Cancel")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.close_dialog(window, cx)
+                                        })),
+                                )
+                                .child(
+                                    Button::new("dialog-ok")
+                                        .primary()
+                                        .label(ok)
+                                        .disabled(!can_confirm)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.confirm(window, cx)
+                                        })),
+                                ),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+/// The name typed in a dialog, trimmed; `None` when empty.
+fn name(d: &Dialog, cx: &App) -> Option<String> {
+    let v = d.input.as_ref()?.read(cx).value().trim().to_string();
+    (!v.is_empty()).then_some(v)
+}
+
+/// What a menu item does to the view.
+type MenuAction = Rc<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
+
+fn label_menu(menu: PopupMenu, l: &RefLabel, busy: bool, view: WeakEntity<RepoView>) -> PopupMenu {
+    let item = |label: &str, disabled: bool, f: MenuAction| {
+        let view = view.clone();
+        PopupMenuItem::new(label.to_string())
+            .disabled(disabled)
+            .on_click(move |_, window, cx| {
+                let f = f.clone();
+                let _ = view.update(cx, |v, cx| f(v, window, cx));
+            })
+    };
+    let name = l.text.clone();
+    let copy = {
+        let name = name.clone();
+        move |label: &str| {
+            let name = name.clone();
+            item(
+                label,
+                false,
+                Rc::new(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(name.clone()))
+                }),
+            )
+        }
+    };
+    match l.kind {
+        LabelKind::Branch => {
+            let (n1, n2, n3, n4) = (name.clone(), name.clone(), name.clone(), name.clone());
+            menu.item(item(
+                "Checkout Branch",
+                busy || l.current,
+                Rc::new(move |v, _, cx| v.run(Action::CheckoutBranch { name: n1.clone() }, cx)),
+            ))
+            .item(item(
+                "Rename Branch…",
+                busy,
+                Rc::new(move |v, w, cx| v.open_dialog(Ask::Rename { from: n2.clone() }, w, cx)),
+            ))
+            .item(item(
+                "Delete Branch…",
+                busy,
+                Rc::new(move |v, w, cx| v.open_dialog(Ask::Delete { name: n3.clone() }, w, cx)),
+            ))
+            .item(item(
+                "Merge into current branch…",
+                busy || l.current,
+                Rc::new(move |v, w, cx| v.open_dialog(Ask::Merge { rev: n4.clone() }, w, cx)),
+            ))
+            .separator()
+            .item(copy("Copy Branch Name"))
+        }
+        LabelKind::Remote => {
+            let n1 = name.clone();
+            menu.item(item(
+                "Checkout Branch…",
+                busy,
+                Rc::new(move |v, w, cx| {
+                    v.open_dialog(
+                        Ask::CheckoutRemote {
+                            remote_branch: n1.clone(),
+                        },
+                        w,
+                        cx,
+                    )
+                }),
+            ))
+            .separator()
+            .item(copy("Copy Branch Name"))
+        }
+        LabelKind::Tag => {
+            let (n1, n2) = (name.clone(), name.clone());
+            menu.item(item(
+                "Delete Tag…",
+                busy,
+                Rc::new(move |v, w, cx| v.open_dialog(Ask::DeleteTag { name: n1.clone() }, w, cx)),
+            ))
+            .item(item(
+                "Push Tag…",
+                busy,
+                Rc::new(move |v, w, cx| v.open_dialog(Ask::PushTag { name: n2.clone() }, w, cx)),
+            ))
+            .separator()
+            .item(copy("Copy Tag Name"))
+        }
+    }
+}

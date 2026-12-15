@@ -4,6 +4,7 @@
 //! advice. A click on a row opens its detail under it (corte 3), so rows
 //! are not all equally tall and the list is a gpui `list`.
 
+mod actions;
 mod detail;
 mod refresh;
 
@@ -17,11 +18,12 @@ use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::tz::TimeZone;
-use ramal_core::state::ColumnWidths;
+use ramal_core::state::{ColumnWidths, DialogChoices};
 use ramal_core::watch::RepoWatcher;
-use ramal_core::{DetailReader, History, HistoryConfig, LoadEvent, RepoSession};
-use ramal_git::{Fingerprint, GitError, Repo};
+use ramal_core::{ActionQueue, DetailReader, History, HistoryConfig, LoadEvent, RepoSession};
+use ramal_git::{ActionError, Fingerprint, GitError, Repo};
 
+use self::actions::Dialog;
 use self::detail::{Loaded, OpenDetail, Target};
 use self::refresh::{Pending, Reload};
 use crate::columns::{Column, Columns, Separator};
@@ -111,6 +113,8 @@ pub enum RepoViewEvent {
     DetailHeight(f32),
     /// The view started or stopped waiting for a refresh (story 48).
     Pending(bool),
+    /// A dialog was left with other options (story 37).
+    DialogChoices(DialogChoices),
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -120,6 +124,7 @@ pub struct Remembered {
     pub advice_dismissed: bool,
     pub diff: DiffPrefs,
     pub detail_height: Option<f32>,
+    pub dialogs: DialogChoices,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -166,6 +171,12 @@ pub struct RepoView {
     /// Of the refs when the history was last loaded.
     fingerprint: Option<Fingerprint>,
     loads: usize,
+    actions: Option<ActionQueue>,
+    /// The command line of the action that runs (story 39).
+    running: Option<String>,
+    action_error: Option<ActionError>,
+    dialog: Option<Dialog>,
+    dialog_choices: DialogChoices,
     _tasks: Vec<Task<()>>,
 }
 
@@ -210,6 +221,11 @@ impl RepoView {
             reload: None,
             fingerprint: None,
             loads: 0,
+            actions: None,
+            running: None,
+            action_error: None,
+            dialog: None,
+            dialog_choices: DialogChoices::default(),
             _tasks: Vec::new(),
         };
         match repo {
@@ -232,6 +248,7 @@ impl RepoView {
         if let Some(h) = r.detail_height {
             self.detail_height = DetailHeight::new(h);
         }
+        self.dialog_choices = r.dialogs;
     }
 
     /// The diff layout chosen in another tab.
@@ -252,6 +269,7 @@ impl RepoView {
         if self.config.watch {
             self.watch(&repo, cx);
         }
+        self.init_actions(&repo);
 
         // The skeleton shows the time spent while git walks the history.
         self._tasks.push(cx.spawn(async move |this, cx| {
@@ -940,23 +958,7 @@ impl RepoView {
                     .gap_1()
                     .px_1()
                     .overflow_hidden()
-                    .children(labels.into_iter().map(|l| {
-                        let (fg, bd) = match l.kind {
-                            LabelKind::Branch => (theme.foreground, theme.primary),
-                            LabelKind::Remote => (theme.muted_foreground, theme.border),
-                            LabelKind::Tag => (theme.foreground, theme.warning),
-                        };
-                        div()
-                            .flex_none()
-                            .px_1()
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(bd)
-                            .text_xs()
-                            .text_color(fg)
-                            .when(l.current, |d| d.font_weight(FontWeight::BOLD))
-                            .child(l.text)
-                    }))
+                    .children(labels.into_iter().map(|l| self.render_label(l, cx)))
                     .child(div().min_w_0().truncate().child(h.subject(r).to_string())),
             )
             .child(
@@ -985,6 +987,8 @@ impl Render for RepoView {
         self.resize_focused = self.resize_focus.is_focused(window);
         let theme = cx.theme().clone();
         let advice = self.render_advice(cx);
+        let status = self.render_action_status(cx);
+        let dialog = self.render_dialog(cx);
         let focused = std::array::from_fn(|i| self.separators[i].is_focused(window));
         let header = self.render_header(focused, cx);
         let body = self.render_body(cx);
@@ -1043,6 +1047,7 @@ impl Render for RepoView {
                 }),
             )
             .children(advice)
+            .children(status)
             .when(!opened, |d| {
                 d.child(
                     div()
@@ -1057,6 +1062,8 @@ impl Render for RepoView {
             .when(opened && self.diff.is_none(), |d| {
                 d.child(header).child(body)
             })
+            .relative()
+            .children(dialog)
     }
 }
 
