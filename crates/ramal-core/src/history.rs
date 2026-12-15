@@ -141,6 +141,7 @@ pub struct History {
     pub(crate) generation: u64,
     pub(crate) blocks: Arc<[Arc<Block>]>,
     pub(crate) refs: Arc<RefIndex>,
+    pub(crate) branch: Option<Arc<str>>,
     pub(crate) len: usize,
     pub(crate) complete: bool,
 }
@@ -254,6 +255,11 @@ impl History {
 
     pub fn refs(&self) -> &Refs {
         &self.refs.refs
+    }
+
+    /// The only branch shown, by its full name; `None` when all are.
+    pub fn branch(&self) -> Option<&str> {
+        self.branch.as_deref()
     }
 
     /// The branch HEAD is on; `None` when HEAD is detached.

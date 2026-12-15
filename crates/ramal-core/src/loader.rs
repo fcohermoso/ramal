@@ -12,18 +12,32 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
-use ramal_git::{GitError, LogReader, LogScope, ObjectId, Repo, log_command};
+use ramal_git::{GitError, LogReader, LogScope, ObjectId, RefKind, Refs, Repo, log_command};
 use ramal_graph::{DEFAULT_CUT_AFTER, GraphLayout, LayoutConfig, Row as GraphRow};
 
 use crate::history::{Block, History, NOT_LOADED, RefIndex};
 
-#[derive(Clone, Copy, Debug)]
+/// The branches a history starts from (PRD stories 22 and 23).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum BranchFilter {
+    #[default]
+    All,
+    /// The branch HEAD is on when the load starts.
+    Current,
+    /// The full name of a local or remote branch (`refs/heads/main`).
+    One(String),
+}
+
+#[derive(Clone, Debug)]
 pub struct HistoryConfig {
     /// Rows of the first page (PRD story 16: 300).
     pub initial: usize,
     /// Rows added by each [`crate::RepoSession::load_more`] (100).
     pub more: usize,
-    pub scope: LogScope,
+    /// A branch that does not exist, or is hidden, means all of them.
+    pub branch: BranchFilter,
+    /// Remote branches and their labels.
+    pub remotes: bool,
     /// Look-ahead window of the graph layout.
     pub cut_after: u32,
     /// Rows per block when loading without pauses.
@@ -35,7 +49,8 @@ impl Default for HistoryConfig {
         Self {
             initial: 300,
             more: 100,
-            scope: LogScope::default(),
+            branch: BranchFilter::All,
+            remotes: true,
             cut_after: DEFAULT_CUT_AFTER,
             block_rows: 8192,
         }
@@ -71,6 +86,7 @@ impl LoadHandle {
         generation: u64,
         sink: impl FnMut(LoadEvent) + Send + 'static,
     ) -> Self {
+        let more = config.more;
         let control = Arc::new(Control {
             target: Mutex::new(config.initial),
             ..Control::default()
@@ -89,7 +105,7 @@ impl LoadHandle {
             .expect("spawn history thread");
         Self {
             control,
-            more: config.more,
+            more,
             _thread: thread,
         }
     }
@@ -157,12 +173,16 @@ struct Loader<'a> {
     window: VecDeque<Pending>,
     layout: GraphLayout<ObjectId>,
     refs: Arc<RefIndex>,
+    branch: Option<Arc<str>>,
 }
 
 impl<'a> Loader<'a> {
     fn new(repo: &'a Repo, config: HistoryConfig, generation: u64, control: &'a Control) -> Self {
         Self {
             repo,
+            layout: GraphLayout::new(LayoutConfig {
+                cut_after: config.cut_after,
+            }),
             config,
             generation,
             control,
@@ -174,10 +194,8 @@ impl<'a> Loader<'a> {
             authors: HashMap::new(),
             next_author: 0,
             window: VecDeque::new(),
-            layout: GraphLayout::new(LayoutConfig {
-                cut_after: config.cut_after,
-            }),
             refs: Arc::default(),
+            branch: None,
         }
     }
 
@@ -187,7 +205,19 @@ impl<'a> Loader<'a> {
 
     fn run(mut self, sink: &mut dyn FnMut(LoadEvent)) -> Result<(), GitError> {
         let git = self.repo.git();
-        let mut cmd = log_command(git, self.repo.root(), self.config.scope);
+        // To know whether the branch exists the refs come first; for all
+        // of them show-ref runs while git log starts producing.
+        let known = match self.config.branch {
+            BranchFilter::All => None,
+            _ => Some(self.read_refs()?),
+        };
+        let branch = known.as_ref().and_then(|r| self.pick_branch(r));
+        self.branch = branch.as_deref().map(Arc::from);
+        let scope = LogScope {
+            remotes: self.config.remotes,
+            branch,
+        };
+        let mut cmd = log_command(git, self.repo.root(), scope);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         let command = format!("git log --date-order ({})", self.repo.root().display());
         let mut child = cmd.spawn().map_err(|source| GitError::Spawn {
@@ -206,8 +236,10 @@ impl<'a> Loader<'a> {
             self.kill();
         }
 
-        // show-ref runs while git log starts producing.
-        let refs = self.repo.refs().inspect_err(|_| self.kill())?;
+        let refs = match known {
+            Some(refs) => refs,
+            None => self.read_refs().inspect_err(|_| self.kill())?,
+        };
         self.refs = Arc::new(RefIndex::new(refs));
 
         let mut reader = LogReader::new(stdout);
@@ -270,6 +302,27 @@ impl<'a> Loader<'a> {
                 }
             }
         }
+    }
+
+    fn read_refs(&self) -> Result<Refs, GitError> {
+        let mut refs = self.repo.refs()?;
+        if !self.config.remotes {
+            refs.refs.retain(|r| r.kind != RefKind::Remote);
+        }
+        Ok(refs)
+    }
+
+    /// The branch to show, if it exists; `None` for all of them.
+    fn pick_branch(&self, refs: &Refs) -> Option<String> {
+        let name = match &self.config.branch {
+            BranchFilter::All => return None,
+            BranchFilter::Current => format!("refs/heads/{}", refs.head_branch.as_ref()?),
+            BranchFilter::One(name) => name.clone(),
+        };
+        refs.refs
+            .iter()
+            .any(|r| r.branch_name().as_deref() == Some(&name))
+            .then_some(name)
     }
 
     fn kill(&self) {
@@ -386,6 +439,7 @@ impl<'a> Loader<'a> {
             generation: self.generation,
             blocks: self.sealed.iter().cloned().collect(),
             refs: self.refs.clone(),
+            branch: self.branch.clone(),
             len: self.rows,
             complete,
         }));

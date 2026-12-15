@@ -13,19 +13,30 @@ const FIELDS: usize = 7;
 const SEP: u8 = 0x1f;
 
 /// Which refs the history starts from (PRD story 12 and 22).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LogScope {
     pub remotes: bool,
+    /// Only what this ref reaches. Its full name (`refs/heads/main`), so
+    /// that a tag with the same name is not taken for it.
+    pub branch: Option<String>,
 }
 
-/// `git log -z --date-order --format=… --branches --tags [--remotes]`.
+/// `git log -z --date-order --format=… --branches --tags [--remotes]`, or
+/// one branch instead of all of them.
 pub fn log_command(git: &Git, repo: &Path, scope: LogScope) -> Command {
     let mut cmd = git.command(Some(repo));
     cmd.args(["log", "-z", "--date-order", "--no-show-signature"]);
     cmd.arg(format!("--format={LOG_FORMAT}"));
-    cmd.args(["--branches", "--tags"]);
-    if scope.remotes {
-        cmd.arg("--remotes");
+    match scope.branch {
+        Some(branch) => {
+            cmd.arg(branch);
+        }
+        None => {
+            cmd.args(["--branches", "--tags"]);
+            if scope.remotes {
+                cmd.arg("--remotes");
+            }
+        }
     }
     cmd.arg("--");
     cmd
