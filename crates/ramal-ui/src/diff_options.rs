@@ -2,6 +2,7 @@
 
 use gpui_kit::component::diff::{DiffInlineUnit, DiffMode};
 use ramal_core::state::{DiffLayout, InlineMarks};
+use rust_i18n::t;
 
 /// Files with more changed lines than this start collapsed (story 35).
 pub const LARGE_FILE_LINES: usize = 2000;
@@ -40,17 +41,10 @@ pub struct DifftoolButton {
 
 impl DifftoolButton {
     pub fn new(tool: Option<&str>, untracked: bool) -> Self {
-        let label = format!("Open in {}", tool.unwrap_or("difftool"));
+        let label = t!("diff.open_in", tool = tool.unwrap_or("difftool")).into_owned();
         let (enabled, hint) = match (tool, untracked) {
-            (None, _) => (
-                false,
-                "Set diff.tool (or merge.tool) in your git config to open files in an external tool"
-                    .to_string(),
-            ),
-            (Some(_), true) => (
-                false,
-                "An untracked file has no version in git to compare with".to_string(),
-            ),
+            (None, _) => (false, t!("diff.no_tool").into_owned()),
+            (Some(_), true) => (false, t!("diff.untracked").into_owned()),
             (Some(_), false) => (true, "git difftool --no-prompt".to_string()),
         };
         Self {
@@ -63,11 +57,12 @@ impl DifftoolButton {
 
 /// A file size for people: bytes, KB or MB with one decimal.
 pub fn format_size(bytes: u64) -> String {
+    let decimal = |n: f64| format!("{n:.1}").replace('.', &t!("format.decimal"));
     const KB: f64 = 1024.0;
     match bytes as f64 {
         b if b < KB => format!("{bytes} B"),
-        b if b < KB * KB => format!("{:.1} KB", b / KB),
-        b => format!("{:.1} MB", b / (KB * KB)),
+        b if b < KB * KB => format!("{} KB", decimal(b / KB)),
+        b => format!("{} MB", decimal(b / (KB * KB))),
     }
 }
 

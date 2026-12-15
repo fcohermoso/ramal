@@ -41,6 +41,8 @@ pub struct Settings {
     /// Columns of the repos that have not chosen theirs (story 15).
     pub columns: VisibleColumns,
     pub theme: ThemeChoice,
+    /// Applied when Ramal starts (story 51).
+    pub language: LanguageChoice,
 }
 
 impl Default for Settings {
@@ -58,6 +60,7 @@ impl Default for Settings {
             search_depth: crate::SEARCH_DEPTH,
             columns: VisibleColumns::default(),
             theme: ThemeChoice::default(),
+            language: LanguageChoice::default(),
         }
     }
 }
@@ -136,6 +139,22 @@ impl Choice for ThemeChoice {
     ];
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LanguageChoice {
+    #[default]
+    System,
+    English,
+    Spanish,
+}
+
+impl Choice for LanguageChoice {
+    const ALL: &'static [(Self, &'static str)] = &[
+        (Self::System, "system"),
+        (Self::English, "en"),
+        (Self::Spanish, "es"),
+    ];
+}
+
 /// The columns that can be hidden (story 15).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -171,13 +190,41 @@ pub fn parse_colour(s: &str) -> Option<u32> {
 pub struct Warning {
     /// `date_format`, `columns.date`; empty when the whole file is wrong.
     pub key: String,
-    pub problem: String,
+    pub problem: Problem,
+}
+
+/// Why. The UI says it in its language; `Display`, in English.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// The value, as written; the default is used.
+    NotValid(String),
+    /// Ramal has no such setting.
+    Unknown,
+    /// It must be a table.
+    NotATable,
+    /// The whole file; all the defaults are used.
+    Unreadable { path: PathBuf, why: String },
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotValid(value) => write!(f, "{value} is not valid; the default is used"),
+            Self::Unknown => f.write_str("unknown setting"),
+            Self::NotATable => f.write_str("must be a table; the defaults are used"),
+            Self::Unreadable { path, why } => write!(
+                f,
+                "{} cannot be read, so the defaults are used. {why}",
+                path.display()
+            ),
+        }
+    }
 }
 
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.key.is_empty() {
-            f.write_str(&self.problem)
+            self.problem.fmt(f)
         } else {
             write!(f, "{}: {}", self.key, self.problem)
         }
@@ -260,6 +307,7 @@ const KEYS: &[Key] = &[
     key!(None, "search_depth", s => s.search_depth as i64,
         v => search_depth = count(v, 0, MAX_SEARCH_DEPTH)),
     key!(None, "theme", s => s.theme.name(), v => theme = choice(v)),
+    key!(None, "language", s => s.language.name(), v => language = choice(v)),
     key!(Some("columns"), "date", s => s.columns.date, v => columns.date = v.as_bool()),
     key!(Some("columns"), "author", s => s.columns.author, v => columns.author = v.as_bool()),
     key!(Some("columns"), "commit", s => s.columns.commit, v => columns.commit = v.as_bool()),
@@ -274,16 +322,13 @@ fn read(doc: &DocumentMut) -> (Settings, Vec<Warning>) {
         if set.is_none() {
             warnings.push(Warning {
                 key: key.path(),
-                problem: format!(
-                    "{} is not valid; the default is used",
-                    item.to_string().trim()
-                ),
+                problem: Problem::NotValid(item.to_string().trim().to_string()),
             });
         }
     }
     let unknown = |key: String| Warning {
         key,
-        problem: "unknown setting".to_string(),
+        problem: Problem::Unknown,
     };
     for (name, item) in doc.iter() {
         if KEYS.iter().any(|k| k.table.is_none() && k.name == name) {
@@ -301,7 +346,7 @@ fn read(doc: &DocumentMut) -> (Settings, Vec<Warning>) {
             ),
             None => warnings.push(Warning {
                 key: name.to_string(),
-                problem: "must be a table; the defaults are used".to_string(),
+                problem: Problem::NotATable,
             }),
         }
     }
@@ -346,11 +391,10 @@ impl SettingsFile {
     fn unreadable(&self, why: &str) -> Warning {
         Warning {
             key: String::new(),
-            problem: format!(
-                "{} cannot be read, so the defaults are used. {}",
-                self.path.display(),
-                why.trim()
-            ),
+            problem: Problem::Unreadable {
+                path: self.path.clone(),
+                why: why.trim().to_string(),
+            },
         }
     }
 

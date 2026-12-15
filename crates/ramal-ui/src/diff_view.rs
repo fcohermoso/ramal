@@ -18,6 +18,7 @@ use ramal_core::DiffReader;
 use ramal_git::{DifftoolTarget, ObjectId};
 
 use crate::diff_options::{DiffPrefs, DifftoolButton, format_size, starts_collapsed};
+use crate::i18n::{error_text, tr};
 
 /// What the diff view compares.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,10 +35,10 @@ pub enum DiffSource {
 }
 
 impl DiffSource {
-    fn title(&self) -> &str {
+    fn title(&self) -> SharedString {
         match self {
-            DiffSource::Commit { title, .. } => title,
-            DiffSource::Uncommitted => "Uncommitted Changes",
+            DiffSource::Commit { title, .. } => title.clone().into(),
+            DiffSource::Uncommitted => tr!("common.uncommitted"),
         }
     }
 
@@ -160,7 +161,7 @@ impl DiffView {
                     .map_err(|e| e.to_string())?
                     .into_iter()
                     .next()
-                    .ok_or_else(|| "empty patch".to_string())?;
+                    .ok_or_else(|| tr!("diff.patch_empty").to_string())?;
                 Ok::<_, String>(file)
             })
         };
@@ -241,7 +242,7 @@ impl DiffView {
     fn render_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let prefs = self.prefs;
-        let mode = |id: &'static str, label: &'static str, m: DiffMode| {
+        let mode = |id: &'static str, label: SharedString, m: DiffMode| {
             Button::new(id)
                 .xsmall()
                 .ghost()
@@ -251,7 +252,7 @@ impl DiffView {
                     this.set_prefs(DiffPrefs { mode: m, ..prefs }, cx)
                 }))
         };
-        let inline = |id: &'static str, label: &'static str, u: Option<DiffInlineUnit>| {
+        let inline = |id: &'static str, label: SharedString, u: Option<DiffInlineUnit>| {
             Button::new(id)
                 .xsmall()
                 .ghost()
@@ -272,8 +273,8 @@ impl DiffView {
                 Button::new("diff-back")
                     .xsmall()
                     .ghost()
-                    .label("← Graph")
-                    .tooltip("Back to the graph (Esc)")
+                    .label(tr!("diff.back"))
+                    .tooltip(tr!("diff.back_hint"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(DiffViewEvent::Close))),
             )
             .child(
@@ -282,22 +283,26 @@ impl DiffView {
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.source.title().to_string()),
+                    .child(self.source.title()),
             )
-            .child(mode("diff-mode-split", "Side by side", DiffMode::Split))
-            .child(mode("diff-mode-unified", "Unified", DiffMode::Unified))
+            .child(mode("diff-mode-split", tr!("diff.split"), DiffMode::Split))
+            .child(mode(
+                "diff-mode-unified",
+                tr!("diff.unified"),
+                DiffMode::Unified,
+            ))
             .child(div().w(px(12.)))
             .child(inline(
                 "diff-inline-words",
-                "Words",
+                tr!("diff.words"),
                 Some(DiffInlineUnit::Word),
             ))
             .child(inline(
                 "diff-inline-chars",
-                "Characters",
+                tr!("diff.characters"),
                 Some(DiffInlineUnit::Character),
             ))
-            .child(inline("diff-inline-lines", "Lines only", None))
+            .child(inline("diff-inline-lines", tr!("diff.lines"), None))
             .into_any_element()
     }
 
@@ -352,12 +357,9 @@ impl DiffView {
                 let size = *large.get(&path)?;
                 let this = this.clone();
                 let (status, reading) = match reads.get(&path) {
-                    None => (
-                        format!("Large untracked file ({}), not loaded.", format_size(size)),
-                        false,
-                    ),
-                    Some(None) => ("Loading…".to_string(), true),
-                    Some(Some(e)) => (format!("Could not read it: {e}"), false),
+                    None => (tr!("diff.large", size = format_size(size)), false),
+                    Some(None) => (tr!("common.loading"), true),
+                    Some(Some(e)) => (tr!("diff.file_failed", error = e), false),
                 };
                 Some(
                     h_flex()
@@ -369,7 +371,7 @@ impl DiffView {
                         .child(
                             Button::new(SharedString::from(format!("diff-large:{path}")))
                                 .xsmall()
-                                .label("Open large diff")
+                                .label(tr!("diff.open_large"))
                                 .disabled(reading)
                                 .on_click(move |_, _, cx| {
                                     let path = path.clone();
@@ -402,16 +404,17 @@ impl DiffView {
 fn read_patch(reader: &DiffReader, source: &DiffSource) -> Result<Patch, String> {
     let (text, untracked, large) = match source {
         DiffSource::Commit { id, .. } => (
-            reader.commit(*id).map_err(|e| e.to_string())?,
+            reader.commit(*id).map_err(|e| error_text(&e))?,
             vec![],
             vec![],
         ),
         DiffSource::Uncommitted => {
-            let p = reader.uncommitted().map_err(|e| e.to_string())?;
+            let p = reader.uncommitted().map_err(|e| error_text(&e))?;
             (p.text, p.untracked, p.large)
         }
     };
-    let files = DiffFile::parse(&text).map_err(|e| format!("Could not read the patch: {e}"))?;
+    let files =
+        DiffFile::parse(&text).map_err(|e| tr!("diff.patch_failed", error = e).to_string())?;
     Ok(Patch {
         files,
         untracked: Arc::new(untracked.into_iter().collect()),
@@ -428,7 +431,7 @@ impl Render for DiffView {
             None => div()
                 .p_4()
                 .text_color(theme.muted_foreground)
-                .child("Loading…")
+                .child(tr!("common.loading"))
                 .into_any_element(),
             Some(Err(e)) => div()
                 .id("diff-error")

@@ -15,6 +15,7 @@ use ramal_git::{ChangeKind, ChangedFile, Lines, ObjectId};
 
 use super::RepoView;
 use crate::file_tree::{FileTree, TreeRow};
+use crate::i18n::{format_number, t_count, tr};
 use crate::labels::format_date;
 use ramal_core::settings::DateFormat;
 
@@ -76,7 +77,7 @@ impl RepoView {
         let summary: AnyElement = match &open.loaded {
             Loaded::Loading => div()
                 .text_color(theme.muted_foreground)
-                .child("Loading…")
+                .child(tr!("common.loading"))
                 .into_any_element(),
             Loaded::Failed(e) => div()
                 .id("detail-error")
@@ -89,12 +90,13 @@ impl RepoView {
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Uncommitted Changes"),
+                        .child(tr!("common.uncommitted")),
                 )
-                .child(div().text_color(theme.muted_foreground).child(format!(
-                    "{} changed files, untracked ones as added",
-                    f.len()
-                )))
+                .child(
+                    div()
+                        .text_color(theme.muted_foreground)
+                        .child(t_count!("detail.changed_files", f.len())),
+                )
                 .into_any_element(),
             Loaded::Commit(d) => self.render_summary(d, cx),
         };
@@ -143,7 +145,7 @@ impl RepoView {
     fn render_summary(&self, d: &CommitDetail, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let s = &d.summary;
-        let field = |label: &'static str, value: AnyElement| {
+        let field = |label: SharedString, value: AnyElement| {
             h_flex()
                 .gap_2()
                 .items_start()
@@ -163,7 +165,7 @@ impl RepoView {
                 .into_any_element()
         };
         let parents = if s.parents.is_empty() {
-            "none (root commit)".to_string()
+            tr!("detail.no_parents").to_string()
         } else {
             s.parents
                 .iter()
@@ -174,16 +176,19 @@ impl RepoView {
         v_flex()
             .gap_1()
             .child(field(
-                "Commit",
+                tr!("detail.commit"),
                 SelectableText::new("detail-hash", s.hash.to_string()).into_any_element(),
             ))
-            .child(field("Parents", div().child(parents).into_any_element()))
             .child(field(
-                "Author",
+                tr!("detail.parents"),
+                div().child(parents).into_any_element(),
+            ))
+            .child(field(
+                tr!("detail.author"),
                 person("detail-author", &s.author_name, &s.author_email),
             ))
             .child(field(
-                "Date",
+                tr!("detail.date"),
                 div()
                     .child(format_date(
                         s.author_time,
@@ -194,7 +199,7 @@ impl RepoView {
                     .into_any_element(),
             ))
             .child(field(
-                "Committer",
+                tr!("detail.committer"),
                 person("detail-committer", &s.committer_name, &s.committer_email),
             ))
             .child(
@@ -222,7 +227,7 @@ impl RepoView {
         if files.is_empty() {
             return div()
                 .text_color(theme.muted_foreground)
-                .child("No changed files")
+                .child(tr!("detail.no_files"))
                 .into_any_element();
         }
         let rows = tree.rows(&open.collapsed);
@@ -297,14 +302,22 @@ fn counts(theme: &gpui_kit::component::Theme, lines: Lines) -> AnyElement {
             .flex_none()
             .gap_1()
             .text_xs()
-            .child(div().text_color(theme.success).child(format!("+{added}")))
-            .child(div().text_color(theme.danger).child(format!("−{deleted}")))
+            .child(
+                div()
+                    .text_color(theme.success)
+                    .child(format!("+{}", format_number(added as usize))),
+            )
+            .child(
+                div()
+                    .text_color(theme.danger)
+                    .child(format!("−{}", format_number(deleted as usize))),
+            )
             .into_any_element(),
         Lines::Binary => div()
             .flex_none()
             .text_xs()
             .text_color(theme.muted_foreground)
-            .child("binary")
+            .child(tr!("detail.binary"))
             .into_any_element(),
         Lines::Unknown => div().into_any_element(),
     }

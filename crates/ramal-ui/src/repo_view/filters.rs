@@ -12,6 +12,7 @@ use ramal_core::watch::Change;
 use ramal_git::{RefKind, Refs};
 
 use super::*;
+use crate::i18n::tr;
 
 /// A branch of the filter; without a name, all of them.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,7 +26,7 @@ impl BranchItem {
     fn all() -> Self {
         Self {
             name: SharedString::default(),
-            title: "Show All".into(),
+            title: tr!("filter.all"),
         }
     }
 }
@@ -185,20 +186,24 @@ impl RepoView {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(div().text_color(theme.muted_foreground).child("Branch"))
+                    .child(
+                        div()
+                            .text_color(theme.muted_foreground)
+                            .child(tr!("filter.branch")),
+                    )
                     .child(
                         div().id("branch-filter").test_support().w(px(260.)).child(
                             Select::new(&self.filter.state)
                                 .small()
-                                .accessibility_label("Branch")
-                                .search_placeholder("Filter branches"),
+                                .accessibility_label(tr!("filter.branch"))
+                                .search_placeholder(tr!("filter.search")),
                         ),
                     ),
             )
             .child(
                 Checkbox::new("show-remotes")
                     .small()
-                    .label("Show Remote Branches")
+                    .label(tr!("filter.remotes"))
                     .checked(self.config.history.remotes)
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_remotes(cx))),
             )
@@ -252,10 +257,10 @@ pub(super) fn columns_menu(
     now: VisibleColumns,
     view: WeakEntity<RepoView>,
 ) -> PopupMenu {
-    let columns: [(&'static str, bool, SetColumn); 3] = [
-        ("Date", now.date, |v, on| v.date = on),
-        ("Author", now.author, |v, on| v.author = on),
-        ("Commit", now.commit, |v, on| v.commit = on),
+    let columns: [(SharedString, bool, SetColumn); 3] = [
+        (tr!("column.date"), now.date, |v, on| v.date = on),
+        (tr!("column.author"), now.author, |v, on| v.author = on),
+        (tr!("column.commit"), now.commit, |v, on| v.commit = on),
     ];
     columns.into_iter().fold(menu, |menu, (label, on, set)| {
         let view = view.clone();

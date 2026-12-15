@@ -261,3 +261,18 @@ fn the_hash_and_the_subject_are_copied(cx: &mut TestAppContext) {
     let copied = cx.read_from_clipboard().and_then(|c| c.text());
     assert_eq!(copied.as_deref(), Some("main work"));
 }
+
+#[gpui_kit::test]
+fn a_click_on_a_dialog_does_not_reach_the_rows_under_it(cx: &mut TestAppContext) {
+    let t = repo();
+    let o = open(cx, t.path());
+    wait_for_label(cx, &o, "branch", "topic");
+    pick(cx, &o, ("row", 0usize), "Checkout…");
+    let v = view(&o, cx);
+    act(cx, &o, |w, cx| {
+        assert!(w.try_find("dialog").is_some());
+        let at = w.find(("row", 1usize)).bounds().center();
+        click_point(w, at, cx);
+    });
+    v.read_with(cx, |v, _| assert_eq!(v.open_detail(), None));
+}

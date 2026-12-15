@@ -8,6 +8,7 @@ mod diff_view;
 pub mod file_tree;
 mod graph_paint;
 pub mod graph_shapes;
+pub mod i18n;
 pub mod labels;
 mod menus;
 pub mod pager;
@@ -15,9 +16,12 @@ mod preferences;
 mod repo_view;
 mod workspace;
 
+rust_i18n::i18n!("locales", fallback = "en");
+
 use std::path::PathBuf;
 
 use gpui_kit::*;
+use ramal_core::settings::SettingsFile;
 use ramal_core::state::StateFile;
 
 pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
@@ -67,11 +71,14 @@ pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>)
 
         cx.activate(true);
         cx.on_action(|_: &Quit, cx| cx.quit());
-        init(cx);
         // Without a configuration folder nothing is remembered: the state
         // goes to a file that is thrown away.
         let store =
             store.unwrap_or_else(|| StateFile::at(std::env::temp_dir().join("ramal-state.json")));
+        // Before the first text, the menus included.
+        let settings = SettingsFile::at(store.path().with_file_name("settings.toml"));
+        i18n::set_language(settings.load().0.language);
+        init(cx);
         let saved = store.load().window;
         let options = WindowOptions {
             window_bounds: Some(window_bounds(saved, cx)),

@@ -13,6 +13,7 @@ use ramal_git::{Action, ActionError, ResetMode};
 use std::rc::Rc;
 
 use super::*;
+use crate::i18n::tr;
 use crate::labels::RefLabel;
 
 /// The remote ticked first when a tag is pushed (story 44).
@@ -65,14 +66,12 @@ pub(super) enum Ask {
     },
 }
 
-/// The kinds of `git reset`, in the order the dialog lists them.
+/// The kinds of `git reset`, in the order the dialog lists them, and the keys
+/// of their texts.
 const RESET_MODES: [(ResetMode, &str); 3] = [
-    (ResetMode::Soft, "Soft - Keep all changes, but reset head"),
-    (
-        ResetMode::Mixed,
-        "Mixed - Keep working tree, but reset index",
-    ),
-    (ResetMode::Hard, "Hard - Discard all changes"),
+    (ResetMode::Soft, "dialog.reset.soft"),
+    (ResetMode::Mixed, "dialog.reset.mixed"),
+    (ResetMode::Hard, "dialog.reset.hard"),
 ];
 
 /// The short hash the dialogs show.
@@ -520,100 +519,87 @@ impl RepoView {
         let theme = cx.theme().clone();
         let (message, check_label, ok) = match &d.ask {
             Ask::Rename { from } => (
-                format!("Enter the new name for branch {from}:"),
+                tr!("dialog.rename.ask", name = from),
                 None,
-                "Rename Branch",
+                tr!("dialog.rename.ok"),
             ),
             Ask::CheckoutRemote { remote_branch } => (
-                format!(
-                    "Enter the name of the new branch you would like to create when checking out {remote_branch}:"
-                ),
+                tr!("dialog.checkout_remote.ask", name = remote_branch),
                 None,
-                "Checkout Branch",
+                tr!("dialog.checkout_remote.ok"),
             ),
             Ask::Delete { name } => (
-                format!("Are you sure you want to delete the branch {name}?"),
-                Some("Force Delete"),
-                "Yes, delete",
+                tr!("dialog.delete_branch.ask", name = name),
+                Some(tr!("dialog.delete_branch.force")),
+                tr!("dialog.delete_branch.ok"),
             ),
             Ask::Merge { rev } => (
-                format!("Are you sure you want to merge branch {rev} into the current branch?"),
-                Some("Create a new commit even if fast-forward is possible"),
-                "Yes, merge",
+                tr!("dialog.merge.ask", name = rev),
+                Some(tr!("dialog.no_ff")),
+                tr!("dialog.merge.ok"),
             ),
             Ask::DeleteTag { name } => (
-                format!("Are you sure you want to delete the tag {name}?"),
+                tr!("dialog.delete_tag.ask", name = name),
                 None,
-                "Yes, delete",
+                tr!("dialog.delete_tag.ok"),
             ),
             Ask::PushTag { name } => (
                 match d.remotes.as_slice() {
-                    [(remote, _)] => {
-                        format!("Are you sure you want to push the tag {name} to {remote}?")
-                    }
-                    _ => format!("Push the tag {name} to the remotes ticked:"),
+                    [(remote, _)] => tr!("dialog.push_tag.ask", name = name, remote = remote),
+                    _ => tr!("dialog.push_tag.ask_remotes", name = name),
                 },
                 None,
-                "Yes, push",
+                tr!("dialog.push_tag.ok"),
             ),
             Ask::AddTag { commit } => (
-                format!("Add tag to commit {}", short(commit)),
+                tr!("dialog.add_tag.ask", commit = short(commit)),
                 None,
-                "Add Tag",
+                tr!("dialog.add_tag.ok"),
             ),
             Ask::CreateBranch { commit } => (
-                format!(
-                    "Enter the name of the branch to create at commit {}:",
-                    short(commit)
-                ),
+                tr!("dialog.create_branch.ask", commit = short(commit)),
                 None,
-                "Create Branch",
+                tr!("dialog.create_branch.ok"),
             ),
             Ask::CheckoutCommit { commit } => (
-                format!(
-                    "Are you sure you want to checkout commit {}? This will result in a 'detached HEAD' state.",
-                    short(commit)
-                ),
+                tr!("dialog.checkout.ask", commit = short(commit)),
                 None,
-                "Yes",
+                tr!("dialog.checkout.ok"),
             ),
             Ask::CherryPick { commit, .. } => (
-                format!(
-                    "Are you sure you want to cherry pick commit {}?",
-                    short(commit)
-                ),
+                tr!("dialog.cherry_pick.ask", commit = short(commit)),
                 None,
-                "Yes, cherry pick commit",
+                tr!("dialog.cherry_pick.ok"),
             ),
             Ask::Revert { commit, .. } => (
-                format!("Are you sure you want to revert commit {}?", short(commit)),
+                tr!("dialog.revert.ask", commit = short(commit)),
                 None,
-                "Yes, revert commit",
+                tr!("dialog.revert.ok"),
             ),
             Ask::MergeCommit { commit } => (
-                format!(
-                    "Are you sure you want to merge commit {} into the current branch?",
-                    short(commit)
-                ),
-                Some("Create a new commit even if fast-forward is possible"),
-                "Yes, merge",
+                tr!("dialog.merge.ask_commit", commit = short(commit)),
+                Some(tr!("dialog.no_ff")),
+                tr!("dialog.merge.ok"),
             ),
             Ask::Reset { commit } => (
-                format!(
-                    "Are you sure you want to reset the current branch to commit {}?",
-                    short(commit)
-                ),
+                tr!("dialog.reset.ask", commit = short(commit)),
                 None,
-                "Yes, reset",
+                tr!("dialog.reset.ok"),
             ),
         };
         let tag = matches!(d.ask, Ask::AddTag { .. });
         let choices: Vec<String> = match &d.ask {
-            Ask::AddTag { .. } => vec!["Annotated".into(), "Lightweight".into()],
+            Ask::AddTag { .. } => vec![
+                tr!("dialog.add_tag.annotated").into(),
+                tr!("dialog.add_tag.lightweight").into(),
+            ],
             Ask::CherryPick { sides, .. } | Ask::Revert { sides, .. } if sides.len() > 1 => {
                 sides.clone()
             }
-            Ask::Reset { .. } => RESET_MODES.iter().map(|(_, l)| (*l).to_string()).collect(),
+            Ask::Reset { .. } => RESET_MODES
+                .iter()
+                .map(|(_, l)| tr!(*l).to_string())
+                .collect(),
             _ => Vec::new(),
         };
         // No warning before anything is typed.
@@ -623,6 +609,8 @@ impl RepoView {
             div()
                 .absolute()
                 .inset_0()
+                // The rows under it must not get its clicks.
+                .occlude()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -666,9 +654,9 @@ impl RepoView {
                                     .text_sm()
                                     .text_color(theme.danger)
                                     .child(if tag {
-                                        "Not a valid tag name."
+                                        tr!("dialog.invalid_tag")
                                     } else {
-                                        "Not a valid branch name."
+                                        tr!("dialog.invalid_branch")
                                     }),
                             )
                         })
@@ -687,7 +675,7 @@ impl RepoView {
                         .children(d.message.as_ref().map(|m| {
                             v_flex()
                                 .gap_1()
-                                .child(div().text_sm().child("Message (optional)"))
+                                .child(div().text_sm().child(tr!("dialog.add_tag.message")))
                                 .child(Input::new(m).id("dialog-message"))
                                 .into_any_element()
                         }))
@@ -726,7 +714,7 @@ impl RepoView {
                                 .child(
                                     Button::new("dialog-cancel")
                                         .ghost()
-                                        .label("Cancel")
+                                        .label(tr!("common.cancel"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.close_dialog(window, cx)
                                         })),
@@ -768,9 +756,9 @@ fn label_menu(
     no_remotes: bool,
     view: WeakEntity<RepoView>,
 ) -> PopupMenu {
-    let item = |label: &str, disabled: bool, f: MenuAction| {
+    let item = |label: SharedString, disabled: bool, f: MenuAction| {
         let view = view.clone();
-        PopupMenuItem::new(label.to_string())
+        PopupMenuItem::new(label)
             .disabled(disabled)
             .on_click(move |_, window, cx| {
                 let f = f.clone();
@@ -780,7 +768,7 @@ fn label_menu(
     let name = l.text.clone();
     let copy = {
         let name = name.clone();
-        move |label: &str| {
+        move |label: SharedString| {
             let name = name.clone();
             item(
                 label,
@@ -795,32 +783,32 @@ fn label_menu(
         LabelKind::Branch => {
             let (n1, n2, n3, n4) = (name.clone(), name.clone(), name.clone(), name.clone());
             menu.item(item(
-                "Checkout Branch",
+                tr!("menu.branch.checkout"),
                 busy || l.current,
                 Rc::new(move |v, _, cx| v.run(Action::CheckoutBranch { name: n1.clone() }, cx)),
             ))
             .item(item(
-                "Rename Branch…",
+                tr!("menu.branch.rename"),
                 busy,
                 Rc::new(move |v, w, cx| v.open_dialog(Ask::Rename { from: n2.clone() }, w, cx)),
             ))
             .item(item(
-                "Delete Branch…",
+                tr!("menu.branch.delete"),
                 busy,
                 Rc::new(move |v, w, cx| v.open_dialog(Ask::Delete { name: n3.clone() }, w, cx)),
             ))
             .item(item(
-                "Merge into current branch…",
+                tr!("menu.branch.merge"),
                 busy || l.current,
                 Rc::new(move |v, w, cx| v.open_dialog(Ask::Merge { rev: n4.clone() }, w, cx)),
             ))
             .separator()
-            .item(copy("Copy Branch Name"))
+            .item(copy(tr!("menu.branch.copy")))
         }
         LabelKind::Remote => {
             let n1 = name.clone();
             menu.item(item(
-                "Checkout Branch…",
+                tr!("menu.branch.checkout_remote"),
                 busy,
                 Rc::new(move |v, w, cx| {
                     v.open_dialog(
@@ -833,22 +821,22 @@ fn label_menu(
                 }),
             ))
             .separator()
-            .item(copy("Copy Branch Name"))
+            .item(copy(tr!("menu.branch.copy")))
         }
         LabelKind::Tag => {
             let (n1, n2) = (name.clone(), name.clone());
             menu.item(item(
-                "Delete Tag…",
+                tr!("menu.tag.delete"),
                 busy,
                 Rc::new(move |v, w, cx| v.open_dialog(Ask::DeleteTag { name: n1.clone() }, w, cx)),
             ))
             .item(item(
-                "Push Tag…",
+                tr!("menu.tag.push"),
                 busy || no_remotes,
                 Rc::new(move |v, w, cx| v.open_dialog(Ask::PushTag { name: n2.clone() }, w, cx)),
             ))
             .separator()
-            .item(copy("Copy Tag Name"))
+            .item(copy(tr!("menu.tag.copy")))
         }
     }
 }
@@ -870,16 +858,16 @@ impl RepoView {
         busy: bool,
         view: WeakEntity<RepoView>,
     ) -> PopupMenu {
-        let item = |label: &str, disabled: bool, f: MenuAction| {
+        let item = |label: SharedString, disabled: bool, f: MenuAction| {
             let view = view.clone();
-            PopupMenuItem::new(label.to_string())
+            PopupMenuItem::new(label)
                 .disabled(disabled)
                 .on_click(move |_, window, cx| {
                     let f = f.clone();
                     let _ = view.update(cx, |v, cx| f(v, window, cx));
                 })
         };
-        let ask = |label: &str, make: fn(&MenuCommit) -> Ask| {
+        let ask = |label: SharedString, make: fn(&MenuCommit) -> Ask| {
             let c = c.clone();
             item(
                 label,
@@ -887,7 +875,7 @@ impl RepoView {
                 Rc::new(move |v, w, cx| v.open_dialog(make(&c), w, cx)),
             )
         };
-        let copy = |label: &str, text: String| {
+        let copy = |label: SharedString, text: String| {
             item(
                 label,
                 false,
@@ -896,35 +884,35 @@ impl RepoView {
                 }),
             )
         };
-        menu.item(ask("Add Tag…", |c| Ask::AddTag {
+        menu.item(ask(tr!("menu.commit.add_tag"), |c| Ask::AddTag {
             commit: c.hash.clone(),
         }))
-        .item(ask("Create Branch…", |c| Ask::CreateBranch {
-            commit: c.hash.clone(),
-        }))
-        .separator()
-        .item(ask("Checkout…", |c| Ask::CheckoutCommit {
-            commit: c.hash.clone(),
-        }))
-        .item(ask("Cherry Pick…", |c| Ask::CherryPick {
-            commit: c.hash.clone(),
-            sides: c.sides.clone(),
-        }))
-        .item(ask("Revert…", |c| Ask::Revert {
-            commit: c.hash.clone(),
-            sides: c.sides.clone(),
-        }))
-        .separator()
-        .item(ask("Merge into current branch…", |c| Ask::MergeCommit {
-            commit: c.hash.clone(),
-        }))
-        .item(ask("Reset current branch to this Commit…", |c| {
-            Ask::Reset {
+        .item(ask(tr!("menu.commit.create_branch"), |c| {
+            Ask::CreateBranch {
                 commit: c.hash.clone(),
             }
         }))
         .separator()
-        .item(copy("Copy Commit Hash", c.hash.clone()))
-        .item(copy("Copy Commit Subject", c.subject.clone()))
+        .item(ask(tr!("menu.commit.checkout"), |c| Ask::CheckoutCommit {
+            commit: c.hash.clone(),
+        }))
+        .item(ask(tr!("menu.commit.cherry_pick"), |c| Ask::CherryPick {
+            commit: c.hash.clone(),
+            sides: c.sides.clone(),
+        }))
+        .item(ask(tr!("menu.commit.revert"), |c| Ask::Revert {
+            commit: c.hash.clone(),
+            sides: c.sides.clone(),
+        }))
+        .separator()
+        .item(ask(tr!("menu.commit.merge"), |c| Ask::MergeCommit {
+            commit: c.hash.clone(),
+        }))
+        .item(ask(tr!("menu.commit.reset"), |c| Ask::Reset {
+            commit: c.hash.clone(),
+        }))
+        .separator()
+        .item(copy(tr!("menu.commit.copy_hash"), c.hash.clone()))
+        .item(copy(tr!("menu.commit.copy_subject"), c.subject.clone()))
     }
 }

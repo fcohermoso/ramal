@@ -5,6 +5,9 @@ use jiff::tz::TimeZone;
 use ramal_core::History;
 use ramal_core::settings::DateFormat;
 use ramal_git::RefKind;
+use rust_i18n::t;
+
+use crate::i18n::t_count;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LabelKind {
@@ -43,46 +46,44 @@ pub fn row_labels(h: &History, row: usize) -> Vec<RefLabel> {
     labels
 }
 
-/// A date in the format chosen (story 49). `now` is for the relative one.
+/// A date in the format chosen (story 49), in the current language. `now` is
+/// for the relative one.
 pub fn format_date(secs: i64, tz: &TimeZone, format: DateFormat, now: i64) -> String {
     let pattern = match format {
-        DateFormat::DateTime => "%-d %b %Y %H:%M",
-        DateFormat::Date => "%-d %b %Y",
-        DateFormat::IsoDateTime => "%Y-%m-%d %H:%M",
-        DateFormat::IsoDate => "%Y-%m-%d",
+        DateFormat::DateTime => t!("format.date_time"),
+        DateFormat::Date => t!("format.date"),
+        DateFormat::IsoDateTime => "%Y-%m-%d %H:%M".into(),
+        DateFormat::IsoDate => "%Y-%m-%d".into(),
         DateFormat::Relative => return relative_date(secs, now),
     };
-    match Timestamp::from_second(secs) {
-        Ok(t) => t
-            .to_zoned_datetime(tz.clone())
-            .strftime(pattern)
-            .to_string(),
-        Err(_) => String::new(),
-    }
+    let Ok(t) = Timestamp::from_second(secs) else {
+        return String::new();
+    };
+    let date = t.to_zoned_datetime(tz.clone());
+    // jiff only has the English months.
+    let months = t!("format.months");
+    let month = months.split(' ').nth(date.month() as usize - 1);
+    date.strftime(&pattern.replace("%b", month.unwrap_or("%m")))
+        .to_string()
 }
 
 /// "5 minutes ago", with the largest unit that fits and neo's lengths of a
 /// month and a year.
 fn relative_date(secs: i64, now: i64) -> String {
-    const UNITS: [(i64, &str); 7] = [
-        (31_557_600, "year"),
-        (2_629_800, "month"),
-        (604_800, "week"),
-        (86_400, "day"),
-        (3_600, "hour"),
-        (60, "minute"),
-        (1, "second"),
+    const UNITS: [(i64, &str, &str); 7] = [
+        (31_557_600, "ago.year", "within.year"),
+        (2_629_800, "ago.month", "within.month"),
+        (604_800, "ago.week", "within.week"),
+        (86_400, "ago.day", "within.day"),
+        (3_600, "ago.hour", "within.hour"),
+        (60, "ago.minute", "within.minute"),
+        (1, "ago.second", "within.second"),
     ];
     let diff = now - secs;
-    let (length, unit) = UNITS
+    let (length, ago, within) = UNITS
         .into_iter()
-        .find(|(length, _)| diff.abs() >= *length)
-        .unwrap_or((1, "second"));
-    let n = (diff.abs() as f64 / length as f64).round() as i64;
-    let s = if n == 1 { "" } else { "s" };
-    if diff < 0 {
-        format!("in {n} {unit}{s}")
-    } else {
-        format!("{n} {unit}{s} ago")
-    }
+        .find(|(length, ..)| diff.abs() >= *length)
+        .unwrap_or(UNITS[UNITS.len() - 1]);
+    let n = (diff.abs() as f64 / length as f64).round() as usize;
+    t_count!(if diff < 0 { within } else { ago }, n)
 }

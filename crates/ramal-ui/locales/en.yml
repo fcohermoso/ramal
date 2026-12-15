@@ -1,0 +1,255 @@
+# English: the source of the texts, and the fallback (#19).
+# Keys go by area. `one` and `other` are the forms of `t_count!`.
+
+format:
+  thousands: ","
+  # Smaller numbers are not grouped.
+  thousands_from: "1000"
+  decimal: "."
+  # As in strftime; %b is one of `months`.
+  date: "%-d %b %Y"
+  date_time: "%-d %b %Y %H:%M"
+  months: "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"
+
+ago:
+  year: { one: "%{count} year ago", other: "%{count} years ago" }
+  month: { one: "%{count} month ago", other: "%{count} months ago" }
+  week: { one: "%{count} week ago", other: "%{count} weeks ago" }
+  day: { one: "%{count} day ago", other: "%{count} days ago" }
+  hour: { one: "%{count} hour ago", other: "%{count} hours ago" }
+  minute: { one: "%{count} minute ago", other: "%{count} minutes ago" }
+  second: { one: "%{count} second ago", other: "%{count} seconds ago" }
+
+# Dates ahead of our clock.
+within:
+  year: { one: "in %{count} year", other: "in %{count} years" }
+  month: { one: "in %{count} month", other: "in %{count} months" }
+  week: { one: "in %{count} week", other: "in %{count} weeks" }
+  day: { one: "in %{count} day", other: "in %{count} days" }
+  hour: { one: "in %{count} hour", other: "in %{count} hours" }
+  minute: { one: "in %{count} minute", other: "in %{count} minutes" }
+  second: { one: "in %{count} second", other: "in %{count} seconds" }
+
+common:
+  cancel: "Cancel"
+  loading: "Loading…"
+  ok: "OK"
+  uncommitted: "Uncommitted Changes"
+
+menu:
+  file: "File"
+  open_folder: "Open Folder…"
+  close_tab: "Close Tab"
+  preferences: "Preferences…"
+  exit: "Exit"
+  quit: "Quit Ramal"
+  view: "View"
+  toggle_remotes: "Show or Hide Remote Branches"
+  toggle_graph_style: "Graph Style: Rounded or Angular"
+  repository: "Repository"
+  refresh: "Refresh"
+  help: "Help"
+  website: "Ramal on GitHub"
+  about: "About Ramal"
+  branch:
+    checkout: "Checkout Branch"
+    checkout_remote: "Checkout Branch…"
+    rename: "Rename Branch…"
+    delete: "Delete Branch…"
+    merge: "Merge into current branch…"
+    copy: "Copy Branch Name"
+  tag:
+    delete: "Delete Tag…"
+    push: "Push Tag…"
+    copy: "Copy Tag Name"
+  commit:
+    add_tag: "Add Tag…"
+    create_branch: "Create Branch…"
+    checkout: "Checkout…"
+    cherry_pick: "Cherry Pick…"
+    revert: "Revert…"
+    merge: "Merge into current branch…"
+    reset: "Reset current branch to this Commit…"
+    copy_hash: "Copy Commit Hash"
+    copy_subject: "Copy Commit Subject"
+
+dialog:
+  invalid_branch: "Not a valid branch name."
+  invalid_tag: "Not a valid tag name."
+  no_ff: "Create a new commit even if fast-forward is possible"
+  rename:
+    ask: "Enter the new name for branch %{name}:"
+    ok: "Rename Branch"
+  checkout_remote:
+    ask: "Enter the name of the new branch you would like to create when checking out %{name}:"
+    ok: "Checkout Branch"
+  delete_branch:
+    ask: "Are you sure you want to delete the branch %{name}?"
+    force: "Force Delete"
+    ok: "Yes, delete"
+  merge:
+    ask: "Are you sure you want to merge branch %{name} into the current branch?"
+    ask_commit: "Are you sure you want to merge commit %{commit} into the current branch?"
+    ok: "Yes, merge"
+  delete_tag:
+    ask: "Are you sure you want to delete the tag %{name}?"
+    ok: "Yes, delete"
+  push_tag:
+    ask: "Are you sure you want to push the tag %{name} to %{remote}?"
+    ask_remotes: "Push the tag %{name} to the remotes ticked:"
+    ok: "Yes, push"
+  add_tag:
+    ask: "Add tag to commit %{commit}"
+    annotated: "Annotated"
+    lightweight: "Lightweight"
+    message: "Message (optional)"
+    ok: "Add Tag"
+  create_branch:
+    ask: "Enter the name of the branch to create at commit %{commit}:"
+    ok: "Create Branch"
+  checkout:
+    ask: "Are you sure you want to checkout commit %{commit}? This will result in a 'detached HEAD' state."
+    ok: "Yes"
+  cherry_pick:
+    ask: "Are you sure you want to cherry pick commit %{commit}?"
+    ok: "Yes, cherry pick commit"
+  revert:
+    ask: "Are you sure you want to revert commit %{commit}?"
+    ok: "Yes, revert commit"
+  # The side of a merge whose commit is not loaded.
+  parent: "Parent %{number}"
+  reset:
+    ask: "Are you sure you want to reset the current branch to commit %{commit}?"
+    soft: "Soft - Keep all changes, but reset head"
+    mixed: "Mixed - Keep working tree, but reset index"
+    hard: "Hard - Discard all changes"
+    ok: "Yes, reset"
+
+column:
+  graph: "Graph"
+  description: "Description"
+  date: "Date"
+  author: "Author"
+  commit: "Commit"
+
+filter:
+  branch: "Branch"
+  all: "Show All"
+  search: "Filter branches"
+  remotes: "Show Remote Branches"
+
+repo:
+  reading: "Reading the history… %{seconds} s"
+  empty: "This repository has no commits yet"
+  empty_hint: "Make the first commit to see the graph here."
+  empty_uncommitted: { one: "%{count} uncommitted file", other: "%{count} uncommitted files" }
+  uncommitted: "Uncommitted Changes (%{count})"
+  speed_up:
+    offer: "This repository has no commit-graph, so it opens slowly. Ramal can write one with `git commit-graph write --reachable`."
+    writing: "Writing the commit-graph…"
+    failed: "Could not write the commit-graph: %{error}"
+    accept: "Speed up this repo"
+    dismiss: "Dismiss"
+
+detail:
+  changed_files:
+    one: "%{count} changed file, untracked ones as added"
+    other: "%{count} changed files, untracked ones as added"
+  no_files: "No changed files"
+  no_parents: "none (root commit)"
+  commit: "Commit"
+  parents: "Parents"
+  author: "Author"
+  date: "Date"
+  committer: "Committer"
+  binary: "binary"
+
+diff:
+  back: "← Graph"
+  back_hint: "Back to the graph (Esc)"
+  split: "Side by side"
+  unified: "Unified"
+  words: "Words"
+  characters: "Characters"
+  lines: "Lines only"
+  open_in: "Open in %{tool}"
+  no_tool: "Set diff.tool (or merge.tool) in your git config to open files in an external tool"
+  untracked: "An untracked file has no version in git to compare with"
+  large: "Large untracked file (%{size}), not loaded."
+  open_large: "Open large diff"
+  file_failed: "Could not read it: %{error}"
+  patch_failed: "Could not read the patch: %{error}"
+  patch_empty: "empty patch"
+
+window:
+  about: "A desktop viewer of the history of git repositories."
+  close_tab: "Close tab"
+  open_folder: "Open folder…"
+  # The button of the system's dialog.
+  open: "Open"
+  refresh: "Refresh"
+  refresh_hint: "Refresh (%{keys})"
+  no_repo: "No git repository in %{folder} or the folders below it."
+  drop: "Drop a folder here, or"
+  recent: "Recent"
+  pin: "Pin"
+  unpin: "Unpin"
+  remove_recent: "Remove from the list"
+  repos_found: "%{count} repositories in %{folder}"
+  open_all: "Open all"
+
+prefs:
+  title: "Preferences — Ramal"
+  save_failed: "The preferences could not be saved: %{error}"
+  open_failed: "The preferences could not be opened: %{error}"
+  not_used: "Some preferences in %{file} were not used:"
+  theme: "Theme"
+  theme_system: "As the system"
+  theme_light: "Light"
+  theme_dark: "Dark"
+  language: "Language"
+  language_system: "As the system"
+  # Each language by its own name, also in the other files.
+  language_en: "English"
+  language_es: "Español"
+  # Shown in the language chosen, not in the current one.
+  language_restart: "Restart Ramal to see it in English."
+  date_format: "Date format"
+  date_time: "Date and time"
+  date_only: "Date only"
+  iso_date_time: "ISO date and time"
+  iso_date: "ISO date only"
+  relative: "Relative"
+  date_type: "Date shown"
+  author_date: "Author date"
+  commit_date: "Commit date"
+  graph_style: "Graph style"
+  rounded: "Rounded"
+  angular: "Angular"
+  graph_colours: "Graph colours"
+  graph_colours_hint: "Colours as #rrggbb, separated by commas."
+  columns: "Columns, unless the repository has its own"
+  initial_commits: "Commits loaded at first"
+  more_commits: "Commits loaded while scrolling"
+  commits_hint: "A number from 1."
+  search_depth: "Folders deep to look for repositories"
+  search_depth_hint: "A number from 0 to 10."
+  centre_detail: "Centre the detail of a commit when it opens"
+  show_uncommitted: "Show uncommitted changes"
+  only_current_branch: "Show only the current branch when a repository opens"
+  warning:
+    not_valid: "%{value} is not valid; the default is used"
+    unknown: "unknown setting"
+    not_a_table: "must be a table; the defaults are used"
+    unreadable: "%{file} cannot be read, so the defaults are used. %{error}"
+
+# What git says is shown as it is, always in English.
+error:
+  no_git: "Git is not installed. Install it from https://git-scm.com/downloads and open Ramal again"
+  git_version: "%{path} printed an unexpected version: %{output}"
+  git_too_old: "git %{found} is too old; Ramal needs %{needed} or later"
+  not_a_repo: "%{path} is not a git repository"
+  object_format: "%{format} repositories are not supported"
+  spawn: "could not run `%{command}`: %{error}"
+  failed: "`%{command}` failed (%{code}): %{output}"
+  parse: "git gave an unexpected answer: %{error}"

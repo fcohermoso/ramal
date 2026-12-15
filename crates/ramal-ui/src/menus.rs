@@ -4,6 +4,7 @@
 use gpui_kit::base::GlobalState;
 use gpui_kit::*;
 
+use crate::i18n::tr;
 use crate::{
     About, CloseTab, OpenFolder, OpenPreferences, OpenWebsite, Quit, Refresh, ToggleGraphStyle,
     ToggleRemotes,
@@ -17,15 +18,15 @@ pub(crate) const SYSTEM_BAR: bool = cfg!(target_os = "macos");
 /// The menus of this platform: on macOS the preferences, "About" and "Quit"
 /// go in the menu of the app.
 pub fn menus() -> Vec<Menu> {
-    let preferences = || MenuItem::action("Preferences…", OpenPreferences);
-    let about = || MenuItem::action("About Ramal", About);
-    let quit = |label: &'static str| MenuItem::action(label, Quit);
+    let preferences = || MenuItem::action(tr!("menu.preferences"), OpenPreferences);
+    let about = || MenuItem::action(tr!("menu.about"), About);
+    let quit = |label: SharedString| MenuItem::action(label, Quit);
 
     let mut file = vec![
-        MenuItem::action("Open Folder…", OpenFolder),
-        MenuItem::action("Close Tab", CloseTab),
+        MenuItem::action(tr!("menu.open_folder"), OpenFolder),
+        MenuItem::action(tr!("menu.close_tab"), CloseTab),
     ];
-    let mut help = vec![MenuItem::action("Ramal on GitHub", OpenWebsite)];
+    let mut help = vec![MenuItem::action(tr!("menu.website"), OpenWebsite)];
     let mut all = Vec::new();
     if SYSTEM_BAR {
         all.push(Menu::new("Ramal").items([
@@ -33,25 +34,25 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::separator(),
             preferences(),
             MenuItem::separator(),
-            quit("Quit Ramal"),
+            quit(tr!("menu.quit")),
         ]));
     } else {
         file.extend([
             MenuItem::separator(),
             preferences(),
             MenuItem::separator(),
-            quit("Exit"),
+            quit(tr!("menu.exit")),
         ]);
         help.push(about());
     }
     all.extend([
-        Menu::new("File").items(file),
-        Menu::new("View").items([
-            MenuItem::action("Show or Hide Remote Branches", ToggleRemotes),
-            MenuItem::action("Graph Style: Rounded or Angular", ToggleGraphStyle),
+        Menu::new(tr!("menu.file")).items(file),
+        Menu::new(tr!("menu.view")).items([
+            MenuItem::action(tr!("menu.toggle_remotes"), ToggleRemotes),
+            MenuItem::action(tr!("menu.toggle_graph_style"), ToggleGraphStyle),
         ]),
-        Menu::new("Repository").items([MenuItem::action("Refresh", Refresh)]),
-        Menu::new("Help").items(help),
+        Menu::new(tr!("menu.repository")).items([MenuItem::action(tr!("menu.refresh"), Refresh)]),
+        Menu::new(tr!("menu.help")).items(help),
     ]);
     all
 }
