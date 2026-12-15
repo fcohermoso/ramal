@@ -63,6 +63,9 @@ pub fn view(o: &Open, cx: &mut TestAppContext) -> Entity<RepoView> {
     o.ws.read_with(cx, |w, _| w.tab_view(0).unwrap())
 }
 
+/// Waits for `done` with no action running: git shows its effects (a file, a
+/// tag on the remote) before it ends, other writes wait until then, and on
+/// Windows reading the config while git replaces it fails.
 pub fn wait_until(
     cx: &mut TestAppContext,
     o: &Open,
@@ -75,7 +78,11 @@ pub fn wait_until(
         let ok = cx
             .update_window(o.window.into(), |_, window, cx| {
                 window.render_frame(cx);
-                done(window, cx)
+                let busy =
+                    o.ws.read(cx)
+                        .tab_view(0)
+                        .is_some_and(|v| v.read(cx).is_busy());
+                !busy && done(window, cx)
             })
             .unwrap();
         if ok {

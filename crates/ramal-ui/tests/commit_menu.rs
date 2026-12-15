@@ -187,6 +187,8 @@ fn cherry_pick_and_revert_ask_for_the_side_only_of_a_merge(cx: &mut TestAppConte
         t.path().join("s.txt").exists()
     });
     assert!(!t.path().join("m.txt").exists());
+    // The new commit moves the rows below it.
+    row_of(cx, &o, &t.rev_parse("HEAD"));
 
     t.checkout("main");
     let r = row_of(cx, &o, &merge);
