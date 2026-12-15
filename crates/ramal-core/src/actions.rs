@@ -52,6 +52,16 @@ impl ActionQueue {
         action: Action,
         done: impl FnOnce(Result<String, ActionError>) + Send + 'static,
     ) -> Result<(), Busy> {
+        self.start_all(vec![action], done)
+    }
+
+    /// Runs `actions` one after another as a single write, stopping at the
+    /// first that fails; `done` gets that failure, or the last output.
+    pub fn start_all(
+        &self,
+        actions: Vec<Action>,
+        done: impl FnOnce(Result<String, ActionError>) + Send + 'static,
+    ) -> Result<(), Busy> {
         if self
             .busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -68,7 +78,13 @@ impl ActionQueue {
         std::thread::Builder::new()
             .name("ramal-action".into())
             .spawn(move || {
-                let result = repo.run_action(&action);
+                let mut result = Ok(String::new());
+                for action in &actions {
+                    result = repo.run_action(action);
+                    if result.is_err() {
+                        break;
+                    }
+                }
                 if let Some(m) = &muter {
                     m.unmute();
                 }

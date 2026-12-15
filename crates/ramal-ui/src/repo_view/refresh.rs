@@ -41,10 +41,16 @@ impl RepoView {
             }
         }));
         let repo = session.repo().clone();
-        let fingerprint = cx.background_spawn(async move { repo.fingerprint() });
+        let fingerprint = cx.background_spawn(async move {
+            let f = repo.fingerprint().ok();
+            (f, repo.remotes().unwrap_or_default())
+        });
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let f = fingerprint.await.ok();
-            let _ = this.update(cx, |v, _| v.fingerprint = f);
+            let (f, remotes) = fingerprint.await;
+            let _ = this.update(cx, |v, _| {
+                v.fingerprint = f;
+                v.remotes = remotes;
+            });
         }));
     }
 

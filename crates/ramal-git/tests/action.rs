@@ -110,6 +110,17 @@ fn branch_names_follow_check_ref_format() {
 }
 
 #[test]
+fn remotes_are_listed_by_name() {
+    let mut t = TestRepo::new();
+    t.commit("first");
+    let r = Repo::open(t.git_exe(), t.path()).unwrap();
+    assert!(r.remotes().unwrap().is_empty());
+    t.git(&["remote", "add", "upstream", "https://example.invalid/u.git"]);
+    t.git(&["remote", "add", "origin", "https://example.invalid/o.git"]);
+    assert_eq!(r.remotes().unwrap(), ["origin", "upstream"]);
+}
+
+#[test]
 fn a_failure_keeps_the_command_and_all_of_gits_output() {
     let mut t = TestRepo::new();
     t.commit("first");

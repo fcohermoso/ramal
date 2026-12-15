@@ -211,6 +211,53 @@ fn tags_are_deleted_and_pushed() {
     assert_eq!(t.git(&["tag"]).trim(), "v1");
 }
 
+fn tags_of(dir: &tempfile::TempDir, name: &str, t: &TestRepo) -> String {
+    t.git(&[
+        "ls-remote",
+        "--tags",
+        dir.path().join(name).to_str().unwrap(),
+    ])
+}
+
+fn push(tag: &str, remote: &str) -> Action {
+    Action::PushTag {
+        name: tag.into(),
+        remote: remote.into(),
+    }
+}
+
+/// Runs `actions` in order and waits for the result.
+fn run_all(q: &ActionQueue, actions: Vec<Action>) -> Result<String, ActionError> {
+    let (tx, rx) = mpsc::channel();
+    q.start_all(actions, move |r| {
+        let _ = tx.send(r);
+    })
+    .expect("the queue was busy");
+    rx.recv_timeout(WAIT).expect("no result")
+}
+
+#[test]
+fn a_tag_is_pushed_to_several_remotes_in_order() {
+    let t = repo();
+    let origin = with_origin(&t);
+    let backup = tempfile::tempdir().unwrap();
+    let bare = backup.path().join("backup.git");
+    t.git(&["init", "-q", "--bare", bare.to_str().unwrap()]);
+    t.git(&["remote", "add", "backup", bare.to_str().unwrap()]);
+    t.tag("v1");
+    let q = queue(&t);
+    run_all(&q, vec![push("v1", "origin"), push("v1", "backup")]).unwrap();
+    assert!(tags_of(&origin, "origin.git", &t).contains("refs/tags/v1"));
+    assert!(tags_of(&backup, "backup.git", &t).contains("refs/tags/v1"));
+
+    // It stops at the first one that fails, and says which.
+    t.tag("v2");
+    let e = run_all(&q, vec![push("v2", "missing"), push("v2", "origin")]).unwrap_err();
+    assert_eq!(e.command, "git push missing refs/tags/v2");
+    assert!(!tags_of(&origin, "origin.git", &t).contains("refs/tags/v2"));
+    assert!(!q.is_busy());
+}
+
 /// Makes every ref update of `t` take `secs` seconds.
 fn slow_refs(t: &TestRepo, secs: u32) {
     let hook = t.path().join(".git/hooks/reference-transaction");

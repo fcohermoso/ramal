@@ -177,6 +177,8 @@ pub struct RepoView {
     action_error: Option<ActionError>,
     dialog: Option<Dialog>,
     dialog_choices: DialogChoices,
+    /// The remotes of the repo, as last loaded (story 44).
+    remotes: Vec<String>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -226,6 +228,7 @@ impl RepoView {
             action_error: None,
             dialog: None,
             dialog_choices: DialogChoices::default(),
+            remotes: Vec::new(),
             _tasks: Vec::new(),
         };
         match repo {
