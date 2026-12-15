@@ -37,6 +37,57 @@ pub enum Action {
         name: String,
         remote: String,
     },
+    /// A tag on `commit`: annotated when it has a message (it may be empty).
+    AddTag {
+        name: String,
+        commit: String,
+        message: Option<String>,
+    },
+    CreateBranch {
+        name: String,
+        commit: String,
+    },
+    /// Leaves HEAD detached at `commit`.
+    CheckoutCommit {
+        commit: String,
+    },
+    /// `parent` (1-based) picks the side of a merge.
+    CherryPick {
+        commit: String,
+        parent: Option<u32>,
+    },
+    /// `--no-edit` keeps git from opening an editor for the message.
+    Revert {
+        commit: String,
+        parent: Option<u32>,
+    },
+    /// Moves the current branch to `commit`.
+    Reset {
+        commit: String,
+        mode: ResetMode,
+    },
+}
+
+/// What `git reset` keeps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ResetMode {
+    /// Keeps the index and the working tree.
+    Soft,
+    /// Keeps the working tree.
+    #[default]
+    Mixed,
+    /// Discards every change.
+    Hard,
+}
+
+impl ResetMode {
+    pub fn flag(self) -> &'static str {
+        match self {
+            Self::Soft => "--soft",
+            Self::Mixed => "--mixed",
+            Self::Hard => "--hard",
+        }
+    }
 }
 
 impl Action {
@@ -66,6 +117,33 @@ impl Action {
             Self::PushTag { name, remote } => {
                 vec!["push".into(), remote.clone(), format!("refs/tags/{name}")]
             }
+            Self::AddTag {
+                name,
+                commit,
+                message,
+            } => match message {
+                None => v(&["tag", name, commit]),
+                Some(m) => v(&["tag", "-a", name, "-m", m, commit]),
+            },
+            Self::CreateBranch { name, commit } => v(&["branch", name, commit]),
+            Self::CheckoutCommit { commit } => v(&["checkout", "--detach", commit]),
+            Self::CherryPick { commit, parent } => {
+                let mut a = v(&["cherry-pick"]);
+                if let Some(p) = parent {
+                    a.extend(["-m".into(), p.to_string()]);
+                }
+                a.push(commit.clone());
+                a
+            }
+            Self::Revert { commit, parent } => {
+                let mut a = v(&["revert", "--no-edit"]);
+                if let Some(p) = parent {
+                    a.extend(["-m".into(), p.to_string()]);
+                }
+                a.push(commit.clone());
+                a
+            }
+            Self::Reset { commit, mode } => v(&["reset", mode.flag(), commit]),
         }
     }
 
@@ -135,11 +213,21 @@ impl Repo {
     /// Whether git accepts `name` for a new branch (story 38): the rules
     /// of `git check-ref-format`, plus the names `git branch` refuses.
     pub fn is_valid_branch_name(&self, name: &str) -> Result<bool, GitError> {
+        self.is_valid_ref_name("refs/heads/", name)
+    }
+
+    /// Whether git accepts `name` for a new tag, by the same rules.
+    pub fn is_valid_tag_name(&self, name: &str) -> Result<bool, GitError> {
+        self.is_valid_ref_name("refs/tags/", name)
+    }
+
+    fn is_valid_ref_name(&self, prefix: &str, name: &str) -> Result<bool, GitError> {
+        // Names that would read as an option or as HEAD itself.
         if name.is_empty() || name == "HEAD" || name == "@" || name.starts_with('-') {
             return Ok(false);
         }
         let mut cmd = self.git().command(None);
-        cmd.args(["check-ref-format", &format!("refs/heads/{name}")]);
+        cmd.args(["check-ref-format", &format!("{prefix}{name}")]);
         match self.git().run(cmd) {
             Ok(_) => Ok(true),
             Err(GitError::Failed { code: Some(1), .. }) => Ok(false),

@@ -15,7 +15,7 @@ mod repo;
 mod status;
 mod version;
 
-pub use action::{Action, ActionError};
+pub use action::{Action, ActionError, ResetMode};
 pub use detail::{
     ChangeKind, ChangedFile, CommitSummary, FileChange, Lines, NumStat, commit_summary_command,
     merge_changes, name_status_command, numstat_command, parse_commit_summary, parse_name_status,

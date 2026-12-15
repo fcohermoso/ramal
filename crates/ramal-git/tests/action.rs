@@ -1,7 +1,7 @@
 //! Write actions on refs (PRD stories 38, 42-44): what each one runs, and
 //! the rules for new branch names.
 
-use ramal_git::{Action, Repo};
+use ramal_git::{Action, Repo, ResetMode};
 use ramal_test_support::TestRepo;
 
 fn args(a: &Action) -> Vec<String> {
@@ -73,6 +73,104 @@ fn each_action_runs_its_git_command() {
     ];
     for (action, expected) in cases {
         assert_eq!(args(&action), expected, "{action:?}");
+    }
+}
+
+#[test]
+fn each_commit_action_runs_its_git_command() {
+    let c = "abc1234";
+    let cases: [(Action, &[&str]); 11] = [
+        (
+            Action::AddTag {
+                name: "v1".into(),
+                commit: c.into(),
+                message: None,
+            },
+            &["tag", "v1", c],
+        ),
+        (
+            Action::AddTag {
+                name: "v1".into(),
+                commit: c.into(),
+                message: Some("first release".into()),
+            },
+            &["tag", "-a", "v1", "-m", "first release", c],
+        ),
+        (
+            Action::CreateBranch {
+                name: "topic".into(),
+                commit: c.into(),
+            },
+            &["branch", "topic", c],
+        ),
+        (
+            Action::CheckoutCommit { commit: c.into() },
+            &["checkout", "--detach", c],
+        ),
+        (
+            Action::CherryPick {
+                commit: c.into(),
+                parent: None,
+            },
+            &["cherry-pick", c],
+        ),
+        (
+            Action::CherryPick {
+                commit: c.into(),
+                parent: Some(2),
+            },
+            &["cherry-pick", "-m", "2", c],
+        ),
+        (
+            Action::Revert {
+                commit: c.into(),
+                parent: None,
+            },
+            &["revert", "--no-edit", c],
+        ),
+        (
+            Action::Revert {
+                commit: c.into(),
+                parent: Some(1),
+            },
+            &["revert", "--no-edit", "-m", "1", c],
+        ),
+        (
+            Action::Reset {
+                commit: c.into(),
+                mode: ResetMode::Soft,
+            },
+            &["reset", "--soft", c],
+        ),
+        (
+            Action::Reset {
+                commit: c.into(),
+                mode: ResetMode::Mixed,
+            },
+            &["reset", "--mixed", c],
+        ),
+        (
+            Action::Reset {
+                commit: c.into(),
+                mode: ResetMode::Hard,
+            },
+            &["reset", "--hard", c],
+        ),
+    ];
+    for (action, expected) in cases {
+        assert_eq!(args(&action), expected, "{action:?}");
+    }
+}
+
+#[test]
+fn tag_names_follow_check_ref_format() {
+    let t = TestRepo::new();
+    let r = Repo::open(t.git_exe(), t.path()).unwrap();
+    for ok in ["v1", "v1.2.3", "release/2026"] {
+        assert!(r.is_valid_tag_name(ok).unwrap(), "{ok}");
+    }
+    for bad in ["", "with space", "-v1", "a..b", "x.lock", "HEAD", "@"] {
+        assert!(!r.is_valid_tag_name(bad).unwrap(), "{bad:?}");
     }
 }
 
