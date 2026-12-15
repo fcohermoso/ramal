@@ -1,0 +1,208 @@
+//! What Ramal remembers between sessions (#14): `state.json` in the user's
+//! configuration folder (`%APPDATA%\Ramal`, `~/Library/Application
+//! Support/Ramal`). It holds the tabs and window of the last session, the
+//! recent repos and the state of each repo, keyed by the canonical path of
+//! its root. Ramal never writes inside `.git` for this.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Unpinned recent repos kept on the welcome screen.
+pub const RECENT_LIMIT: usize = 10;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppState {
+    /// Repo roots of the open tabs, in order.
+    pub tabs: Vec<PathBuf>,
+    pub active_tab: usize,
+    pub window: Option<WindowState>,
+    pub recents: Recents,
+    /// By [`repo_key`].
+    pub repos: BTreeMap<String, RepoState>,
+    /// How the last diff was shown; the next one opens the same way.
+    pub diff: DiffLayout,
+    /// Height of the commit detail, if it was resized.
+    pub detail_height: Option<f32>,
+}
+
+impl AppState {
+    /// The state of a repo, created empty the first time.
+    pub fn repo_mut(&mut self, root: &Path) -> &mut RepoState {
+        self.repos.entry(repo_key(root)).or_default()
+    }
+
+    pub fn repo(&self, root: &Path) -> Option<&RepoState> {
+        self.repos.get(&repo_key(root))
+    }
+}
+
+/// Position and size of the window, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowState {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub maximized: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RepoState {
+    /// Widths of the fixed columns, once resized (story 14).
+    pub columns: Option<ColumnWidths>,
+    /// "Acelera este repo" was dismissed for good (story 25).
+    pub commit_graph_advice_dismissed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColumnWidths {
+    pub graph: f32,
+    pub date: f32,
+    pub author: f32,
+    pub commit: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiffLayout {
+    pub side_by_side: bool,
+    pub inline: InlineMarks,
+}
+
+impl Default for DiffLayout {
+    /// The first diff is side by side with words marked (story 33).
+    fn default() -> Self {
+        Self {
+            side_by_side: true,
+            inline: InlineMarks::Words,
+        }
+    }
+}
+
+/// What a diff marks inside changed lines (story 34).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InlineMarks {
+    #[default]
+    Words,
+    Characters,
+    /// Whole lines only.
+    Lines,
+}
+
+/// Recently opened repos (story 9): pinned ones first and never dropped,
+/// then the last [`RECENT_LIMIT`] unpinned ones, newest first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Recents {
+    entries: Vec<Recent>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Recent {
+    pub path: PathBuf,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+impl Recents {
+    /// A repo was opened: it moves to the front.
+    pub fn opened(&mut self, path: &Path) {
+        let pinned = self.take(path).is_some_and(|r| r.pinned);
+        self.entries.insert(
+            0,
+            Recent {
+                path: path.to_path_buf(),
+                pinned,
+            },
+        );
+        let mut unpinned = 0;
+        self.entries.retain(|r| {
+            unpinned += usize::from(!r.pinned);
+            r.pinned || unpinned <= RECENT_LIMIT
+        });
+    }
+
+    pub fn pin(&mut self, path: &Path, pinned: bool) {
+        if let Some(r) = self.entries.iter_mut().find(|r| r.path == path) {
+            r.pinned = pinned;
+        }
+    }
+
+    pub fn remove(&mut self, path: &Path) {
+        self.take(path);
+    }
+
+    /// Pinned first, each group newest first.
+    pub fn list(&self) -> impl Iterator<Item = &Recent> {
+        let pinned = self.entries.iter().filter(|r| r.pinned);
+        pinned.chain(self.entries.iter().filter(|r| !r.pinned))
+    }
+
+    fn take(&mut self, path: &Path) -> Option<Recent> {
+        let i = self.entries.iter().position(|r| r.path == path)?;
+        Some(self.entries.remove(i))
+    }
+}
+
+/// The key of a repo in [`AppState::repos`]: the canonical path of its root,
+/// without Windows' verbatim prefix. A path that cannot be resolved is used
+/// as given.
+pub fn repo_key(root: &Path) -> String {
+    dunce::canonicalize(root)
+        .unwrap_or_else(|_| root.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Where the state lives and how it is read and written.
+#[derive(Clone, Debug)]
+pub struct StateFile {
+    path: PathBuf,
+}
+
+impl StateFile {
+    pub fn at(path: PathBuf) -> Self {
+        Self { path }
+    }
+
+    /// `state.json` in the user's configuration folder.
+    pub fn default_location() -> Option<Self> {
+        Some(Self::at(
+            dirs::config_dir()?.join("Ramal").join("state.json"),
+        ))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The saved state, or an empty one without a file. A file that cannot
+    /// be read as state is moved to `state.json.bad` rather than lost.
+    pub fn load(&self) -> AppState {
+        let Ok(text) = std::fs::read_to_string(&self.path) else {
+            return AppState::default();
+        };
+        serde_json::from_str(&text).unwrap_or_else(|_| {
+            let _ = std::fs::rename(&self.path, self.path.with_extension("json.bad"));
+            AppState::default()
+        })
+    }
+
+    /// Writes to a temporary file next to it and renames it over the old
+    /// one, so a crash never leaves half a file.
+    pub fn save(&self, state: &AppState) -> io::Result<()> {
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = self.path.with_extension("json.tmp");
+        let text = serde_json::to_string_pretty(state).map_err(io::Error::other)?;
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, &self.path)
+    }
+}

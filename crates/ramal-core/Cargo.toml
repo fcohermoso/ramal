@@ -12,8 +12,15 @@ workspace = true
 [dependencies]
 ramal-git.workspace = true
 ramal-graph.workspace = true
+dirs = "6"
+dunce = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+interprocess = "2"
 
 [dev-dependencies]
 insta.workspace = true
 ramal-test-support.workspace = true
+tempfile.workspace = true
+dunce = "1"
 

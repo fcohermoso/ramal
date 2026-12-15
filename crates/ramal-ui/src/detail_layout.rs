@@ -32,6 +32,16 @@ impl DetailHeight {
     /// How far ↑ ↓ move a focused resize handle: one row.
     pub const KEY_STEP: f32 = 24.0;
 
+    /// A height chosen in an earlier session.
+    pub fn new(chosen: f32) -> Self {
+        Self { chosen }
+    }
+
+    /// The height chosen, whatever the viewport allows.
+    pub fn chosen(&self) -> f32 {
+        self.chosen
+    }
+
     /// The height to draw in a viewport `viewport` tall.
     pub fn get(&self, viewport: f32) -> f32 {
         self.chosen.clamp(Self::MIN, Self::max(viewport))

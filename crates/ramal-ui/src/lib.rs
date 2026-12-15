@@ -11,60 +11,117 @@ pub mod graph_shapes;
 pub mod labels;
 pub mod pager;
 mod repo_view;
+mod workspace;
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use gpui_kit::component::Theme;
 use gpui_kit::*;
-use ramal_git::{Git, Repo};
+use ramal_core::state::StateFile;
 
 pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
-pub use repo_view::{DetailTarget, RepoView, ViewConfig};
+pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
+pub use workspace::{CloseTab, OpenFolder, Workspace, WorkspaceConfig, window_bounds};
 
 actions!(ramal, [Quit, ToggleGraphStyle]);
 
-/// Opens a window with the graph of the repo that contains `path`.
-pub fn run(path: &Path) {
-    let repo = Git::locate(None).and_then(|git| Repo::open(&git, path));
-    let title = match &repo {
-        Ok(r) => format!(
-            "{} — Ramal",
-            r.root().file_name().map_or_else(
-                || r.root().display().to_string(),
-                |n| n.to_string_lossy().into_owned()
-            )
-        ),
-        Err(_) => "Ramal".to_string(),
-    };
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(move |cx| {
-            gpui_kit::init(cx);
-            Theme::sync_system_appearance(None, cx);
-            cx.activate(true);
-            cx.on_action(|_: &Quit, cx| cx.quit());
-            let quit = if cfg!(target_os = "macos") {
-                "cmd-q"
-            } else {
-                "ctrl-q"
-            };
-            cx.bind_keys([KeyBinding::new(quit, Quit, None)]);
-            cx.set_menus([
-                Menu::new("Ramal").items([MenuItem::action("Quit", Quit)]),
-                Menu::new("View").items([MenuItem::action(
-                    "Graph style: rounded / angular",
-                    ToggleGraphStyle,
-                )]),
-            ]);
-            let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
-            };
-            gpui_kit::open_window(options, cx, move |window, cx| {
-                window.set_window_title(&title);
-                cx.new(|cx| RepoView::new(repo, ViewConfig::default(), window, cx))
-            })
-            .detach();
+/// Opens the Ramal window: the tabs of the last session, plus `paths`.
+/// `incoming` brings the paths that other `ramal` launches hand over
+/// (single instance, story 4).
+pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>) {
+    let store = ramal_core::state::StateFile::default_location();
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    // macOS: folders dropped on the Dock icon arrive as file URLs.
+    let (url_tx, url_rx) = async_channel::unbounded::<Vec<PathBuf>>();
+    app.on_open_urls(move |urls| {
+        let paths: Vec<PathBuf> = urls
+            .iter()
+            .filter_map(|u| u.strip_prefix("file://"))
+            .map(|p| PathBuf::from(percent_decode(p)))
+            .collect();
+        if !paths.is_empty() {
+            let _ = url_tx.send_blocking(paths);
+        }
+    });
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        Theme::sync_system_appearance(None, cx);
+        cx.activate(true);
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        let mac = cfg!(target_os = "macos");
+        cx.bind_keys([
+            KeyBinding::new(if mac { "cmd-q" } else { "ctrl-q" }, Quit, None),
+            KeyBinding::new(if mac { "cmd-o" } else { "ctrl-o" }, OpenFolder, None),
+            KeyBinding::new(if mac { "cmd-w" } else { "ctrl-w" }, CloseTab, None),
+        ]);
+        cx.set_menus([
+            Menu::new("Ramal").items([MenuItem::action("Quit", Quit)]),
+            Menu::new("File").items([
+                MenuItem::action("Open folder…", OpenFolder),
+                MenuItem::action("Close tab", CloseTab),
+            ]),
+            Menu::new("View").items([MenuItem::action(
+                "Graph style: rounded / angular",
+                ToggleGraphStyle,
+            )]),
+        ]);
+        // Without a configuration folder nothing is remembered: the state
+        // goes to a file that is thrown away.
+        let store =
+            store.unwrap_or_else(|| StateFile::at(std::env::temp_dir().join("ramal-state.json")));
+        let saved = store.load().window;
+        let options = WindowOptions {
+            window_bounds: Some(window_bounds(saved, cx)),
+            ..Default::default()
+        };
+        let window = gpui_kit::open_window(options, cx, move |window, cx| {
+            let ws = cx.new(|cx| {
+                let mut ws = Workspace::new(store, WorkspaceConfig::default(), window, cx);
+                if !paths.is_empty() {
+                    ws.open_paths(paths, window, cx);
+                }
+                ws
+            });
+            for rx in [incoming, url_rx] {
+                let ws = ws.downgrade();
+                window
+                    .spawn(cx, async move |cx| {
+                        while let Ok(paths) = rx.recv().await {
+                            let alive = cx.update(|window, cx| {
+                                window.activate_window();
+                                ws.update(cx, |ws, cx| ws.open_paths(paths, window, cx))
+                                    .is_ok()
+                            });
+                            if !matches!(alive, Ok(true)) {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+            }
+            ws
         });
+        window.detach();
+    });
+}
+
+/// `%20` and friends in a file URL.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let Some(b) = s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(b);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

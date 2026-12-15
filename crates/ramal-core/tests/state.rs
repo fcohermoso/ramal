@@ -1,0 +1,148 @@
+//! What Ramal remembers between sessions (PRD stories 8, 9, 14, 25, 33; #14):
+//! `state.json` with the tabs, the window, the recent repos and the state
+//! of each repo keyed by the canonical path of its root.
+
+use std::path::{Path, PathBuf};
+
+use ramal_core::state::{
+    AppState, ColumnWidths, DiffLayout, InlineMarks, RECENT_LIMIT, Recents, RepoState, StateFile,
+    WindowState, repo_key,
+};
+
+fn file(dir: &Path) -> StateFile {
+    StateFile::at(dir.join("Ramal").join("state.json"))
+}
+
+fn sample() -> AppState {
+    let mut s = AppState {
+        tabs: vec![PathBuf::from("/repos/a"), PathBuf::from("/repos/b")],
+        active_tab: 1,
+        window: Some(WindowState {
+            x: 10.0,
+            y: 20.0,
+            width: 1200.0,
+            height: 800.0,
+            maximized: false,
+        }),
+        diff: DiffLayout {
+            side_by_side: false,
+            inline: InlineMarks::Characters,
+        },
+        detail_height: Some(420.0),
+        ..AppState::default()
+    };
+    s.recents.opened(Path::new("/repos/a"));
+    s.recents.opened(Path::new("/repos/b"));
+    s.recents.pin(Path::new("/repos/a"), true);
+    s.repos.insert(
+        "/repos/a".to_string(),
+        RepoState {
+            columns: Some(ColumnWidths {
+                graph: 64.0,
+                date: 120.0,
+                author: 140.0,
+                commit: 70.0,
+            }),
+            commit_graph_advice_dismissed: true,
+        },
+    );
+    s
+}
+
+#[test]
+fn without_a_file_the_state_is_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = file(dir.path()).load();
+    assert_eq!(s, AppState::default());
+    assert!(s.tabs.is_empty());
+    assert!(s.diff.side_by_side, "the first diff is side by side");
+    assert_eq!(s.diff.inline, InlineMarks::Words);
+}
+
+#[test]
+fn what_is_saved_is_loaded_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    f.save(&sample()).unwrap();
+    assert_eq!(f.load(), sample());
+    let names: Vec<_> = std::fs::read_dir(dir.path().join("Ramal"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, ["state.json"], "no temporary file is left behind");
+}
+
+#[test]
+fn a_corrupt_file_is_kept_aside_and_the_state_starts_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    std::fs::create_dir_all(dir.path().join("Ramal")).unwrap();
+    std::fs::write(f.path(), "{ not json").unwrap();
+    assert_eq!(f.load(), AppState::default());
+    let kept = std::fs::read_to_string(dir.path().join("Ramal").join("state.json.bad")).unwrap();
+    assert_eq!(kept, "{ not json");
+}
+
+#[test]
+fn fields_missing_from_an_older_file_take_their_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    std::fs::create_dir_all(dir.path().join("Ramal")).unwrap();
+    std::fs::write(f.path(), r#"{"tabs": ["/repos/a"], "unknown": 1}"#).unwrap();
+    let s = f.load();
+    assert_eq!(s.tabs, [PathBuf::from("/repos/a")]);
+    assert_eq!(s.recents, Recents::default());
+    assert!(s.diff.side_by_side);
+}
+
+fn listed(r: &Recents) -> Vec<(String, bool)> {
+    r.list()
+        .map(|e| (e.path.to_string_lossy().into_owned(), e.pinned))
+        .collect()
+}
+
+#[test]
+fn the_last_opened_repo_comes_first_once() {
+    let mut r = Recents::default();
+    r.opened(Path::new("a"));
+    r.opened(Path::new("b"));
+    r.opened(Path::new("a"));
+    assert_eq!(listed(&r), [("a".into(), false), ("b".into(), false)]);
+}
+
+#[test]
+fn pinned_repos_come_first_and_are_never_dropped() {
+    let mut r = Recents::default();
+    r.opened(Path::new("pinned"));
+    r.pin(Path::new("pinned"), true);
+    for i in 0..RECENT_LIMIT + 5 {
+        r.opened(Path::new(&format!("r{i}")));
+    }
+    let l = listed(&r);
+    assert_eq!(l[0], ("pinned".into(), true));
+    assert_eq!(l.len(), RECENT_LIMIT + 1, "{RECENT_LIMIT} unpinned at most");
+    assert_eq!(l[1].0, format!("r{}", RECENT_LIMIT + 4));
+
+    r.pin(Path::new("pinned"), false);
+    r.opened(Path::new("new"));
+    assert!(!listed(&r).iter().any(|(p, _)| p == "pinned"));
+}
+
+#[test]
+fn a_recent_repo_can_be_removed() {
+    let mut r = Recents::default();
+    r.opened(Path::new("a"));
+    r.opened(Path::new("b"));
+    r.remove(Path::new("a"));
+    assert_eq!(listed(&r), [("b".into(), false)]);
+}
+
+#[test]
+fn the_key_of_a_repo_is_its_canonical_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(repo.join("sub")).unwrap();
+    let roundabout = repo.join("sub").join("..");
+    assert_eq!(repo_key(&roundabout), repo_key(&repo));
+    assert!(!repo_key(&repo).starts_with(r"\\?\"), "no verbatim prefix");
+}
