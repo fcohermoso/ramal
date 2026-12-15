@@ -27,6 +27,8 @@ pub struct AppState {
     pub diff: DiffLayout,
     /// Height of the commit detail, if it was resized.
     pub detail_height: Option<f32>,
+    /// The last choice of each dialog, for all repos (story 37).
+    pub dialogs: DialogChoices,
 }
 
 impl AppState {
@@ -80,6 +82,25 @@ impl Default for DiffLayout {
         Self {
             side_by_side: true,
             inline: InlineMarks::Words,
+        }
+    }
+}
+
+/// The options of the dialogs as they were last left (story 37).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DialogChoices {
+    /// "Force Delete" in Delete Branch.
+    pub force_delete: bool,
+    /// "Create a new commit even if fast-forward is possible" in Merge.
+    pub merge_no_ff: bool,
+}
+
+impl Default for DialogChoices {
+    fn default() -> Self {
+        Self {
+            force_delete: false,
+            merge_no_ff: true,
         }
     }
 }

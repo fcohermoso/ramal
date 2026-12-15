@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use ramal_core::state::{
-    AppState, ColumnWidths, DiffLayout, InlineMarks, RECENT_LIMIT, Recents, RepoState, StateFile,
-    WindowState, repo_key,
+    AppState, ColumnWidths, DialogChoices, DiffLayout, InlineMarks, RECENT_LIMIT, Recents,
+    RepoState, StateFile, WindowState, repo_key,
 };
 
 fn file(dir: &Path) -> StateFile {
@@ -29,6 +29,10 @@ fn sample() -> AppState {
             inline: InlineMarks::Characters,
         },
         detail_height: Some(420.0),
+        dialogs: DialogChoices {
+            force_delete: true,
+            merge_no_ff: false,
+        },
         ..AppState::default()
     };
     s.recents.opened(Path::new("/repos/a"));
@@ -57,6 +61,9 @@ fn without_a_file_the_state_is_empty() {
     assert!(s.tabs.is_empty());
     assert!(s.diff.side_by_side, "the first diff is side by side");
     assert_eq!(s.diff.inline, InlineMarks::Words);
+    // Dialogs start as neo's: no forced delete, a merge commit always.
+    assert!(!s.dialogs.force_delete);
+    assert!(s.dialogs.merge_no_ff);
 }
 
 #[test]
@@ -93,6 +100,7 @@ fn fields_missing_from_an_older_file_take_their_defaults() {
     assert_eq!(s.tabs, [PathBuf::from("/repos/a")]);
     assert_eq!(s.recents, Recents::default());
     assert!(s.diff.side_by_side);
+    assert!(s.dialogs.merge_no_ff);
 }
 
 fn listed(r: &Recents) -> Vec<(String, bool)> {

@@ -1,6 +1,7 @@
 //! Session of each repository, without gpui (ADR 0004): the history in
 //! columns, loaded in streaming on system threads.
 
+mod actions;
 mod detail;
 mod diff;
 mod discover;
@@ -12,6 +13,7 @@ mod session;
 pub mod state;
 pub mod watch;
 
+pub use actions::{ActionQueue, Busy};
 pub use detail::{CommitDetail, DETAIL_CACHE, DetailReader};
 pub use diff::{DiffReader, UNTRACKED_LIMIT, UncommittedPatch};
 pub use discover::{Discovery, SEARCH_DEPTH, discover};
