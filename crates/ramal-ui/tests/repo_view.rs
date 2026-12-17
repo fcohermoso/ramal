@@ -267,3 +267,77 @@ fn a_folder_that_is_not_a_repo_shows_the_error(cx: &mut TestAppContext) {
 fn tempfile_dir() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
+
+#[gpui_kit::test]
+fn dragging_the_scrollbar_to_the_bottom_shows_the_last_rows(cx: &mut TestAppContext) {
+    use gpui_kit::{InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+
+    let repo = repo_with(150);
+    let o = open(cx, &repo, config(150, 20, usize::MAX));
+    wait_until(cx, &o, "every row", |_, v| v.history_len() == 150);
+    let list = with_window(cx, &o, |w, cx| {
+        w.render_frame(cx);
+        w.find("commits").bounds()
+    });
+    // The thumb starts at the top of the track, 4 px in from the right
+    // edge and 6 px wide.
+    let x = list.right() - px(7.);
+    let from = point(x, list.top() + px(6.));
+    let to = point(x, list.bottom() + px(50.));
+    with_window(cx, &o, |w, cx| {
+        let modifiers = Default::default();
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: from,
+                pressed_button: None,
+                modifiers,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.render_frame(cx);
+        w.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        // The bar takes at most one move per frame time, so the hand moves
+        // as slowly as a user's.
+        for step in 1..=10 {
+            std::thread::sleep(Duration::from_millis(20));
+            let y = from.y + (to.y - from.y) * (step as f32 / 10.);
+            w.dispatch_event(
+                MouseMoveEvent {
+                    position: point(x, y),
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            w.render_frame(cx);
+        }
+        w.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: to,
+                modifiers,
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
+    wait_until(cx, &o, "the last row", |w, _| {
+        w.try_find(("row", 149usize)).is_some_and(|r| r.visible())
+    });
+    with_window(cx, &o, |w, _| {
+        assert!(w.try_find(("row", 0usize)).is_none_or(|r| !r.visible()));
+    });
+}
