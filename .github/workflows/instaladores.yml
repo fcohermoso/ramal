@@ -1,8 +1,8 @@
 # Instaladores sin firmar (PRD, historias 54 y 55): NSIS por usuario para
-# Windows x64 y .dmg para macOS arm64. Los genera, los instala en una máquina
-# limpia, comprueba que Ramal arranca y los deja como artefactos.
-# A mano (en cualquier rama, también la de una PR que toque el empaquetado)
-# y con cada etiqueta v*. No corre en las PR: tarda y usa un runner de macOS.
+# Windows x64 y .dmg para macOS arm64, este en pausa. Los genera, los instala
+# en una máquina limpia, comprueba que Ramal arranca y los deja como
+# artefactos. A mano (en cualquier rama, también la de una PR que toque el
+# empaquetado) y con cada etiqueta v*. No corre en las PR porque tarda.
 name: Instaladores
 
 on:
@@ -65,7 +65,9 @@ jobs:
           Assert (-not (& $link)) 'quita el acceso directo'
           Assert (Test-Path "$env:APPDATA\Ramal\settings.toml") 'conserva las preferencias'
 
+  # En pausa: por ahora solo se publica la versión de Windows.
   macos:
+    if: false
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

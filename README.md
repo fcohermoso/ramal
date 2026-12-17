@@ -11,10 +11,9 @@ Visor de historial git (grafo de commits) de escritorio en Rust para Windows y m
 
 ## Instalar
 
-Los instaladores no están firmados. Se descargan de los artefactos del workflow [Instaladores](https://github.com/fcohermoso/ramal/actions/workflows/instaladores.yml). Ramal necesita git ≥ 2.31 instalado.
+Por ahora solo hay versión para Windows; la de macOS está en pausa. El instalador no está firmado y se descarga de las [Releases](https://github.com/fcohermoso/ramal/releases). Ramal necesita git ≥ 2.31 instalado.
 
 - **Windows 10 22H2 u 11 (x64):** `ramal_…_x64-setup.exe`, sin permisos de administrador. Si SmartScreen avisa: "Más información" y "Ejecutar de todas formas".
-- **macOS 13 o posterior (Apple Silicon):** abre el `.dmg` y arrastra Ramal a Aplicaciones. Como no está notarizada, macOS bloquea la primera apertura: `xattr -dr com.apple.quarantine /Applications/Ramal.app`, o Ajustes del Sistema > Privacidad y seguridad > "Abrir igualmente".
 
 ## Desarrollo
 
