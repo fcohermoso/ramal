@@ -34,6 +34,8 @@ icons = ["icons/icon.ico", "icons/icon.icns"]
 [package.metadata.packager.nsis]
 installer-mode = "currentUser"
 installer-icon = "icons/icon.ico"
+# The left of the first and last pages; made by icons/sidebar.ps1.
+sidebar-image = "icons/sidebar.bmp"
 # Not "SpanishInternational": cargo-packager 0.11.8 files its texts under
 # LANG_SPANISH, so that language shows empty pages and labels.
 languages = ["English", "Spanish"]
