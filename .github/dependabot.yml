@@ -1,0 +1,13 @@
+# Las alertas y las PR de seguridad de los crates las abre Dependabot sin
+# configuración. Aquí solo se piden actualizaciones normales de las acciones
+# de los workflows, una vez al mes y en una sola PR. Los crates no: GPUI y
+# GPUI Kit van fijados a propósito (ADR 0002).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      acciones:
+        patterns: ["*"]
