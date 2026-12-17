@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- A branch that leaves the main line, in the first two colours of the graph. -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#16181d"/>
+  <g fill="none" stroke-width="80" stroke-linecap="round">
+    <path stroke="#d9008f" d="M360 730C360 560 664 600 664 430V300"/>
+    <path stroke="#0085d9" d="M360 220V804"/>
+  </g>
+  <g fill="#16181d" stroke-width="56">
+    <circle cx="360" cy="730" r="84" stroke="#0085d9"/>
+    <circle cx="664" cy="300" r="84" stroke="#d9008f"/>
+  </g>
+</svg>
