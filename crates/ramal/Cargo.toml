@@ -34,7 +34,9 @@ icons = ["icons/icon.ico", "icons/icon.icns"]
 [package.metadata.packager.nsis]
 installer-mode = "currentUser"
 installer-icon = "icons/icon.ico"
-languages = ["English", "SpanishInternational"]
+# Not "SpanishInternational": cargo-packager 0.11.8 files its texts under
+# LANG_SPANISH, so that language shows empty pages and labels.
+languages = ["English", "Spanish"]
 # The uninstaller offers to delete the settings; by default they stay.
 appdata-paths = ["$APPDATA\\$PRODUCTNAME"]
 
