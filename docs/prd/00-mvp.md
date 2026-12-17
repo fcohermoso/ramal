@@ -122,9 +122,9 @@ Según [Estrategia de tests](https://github.com/fcohermoso/ramal/issues/20):
 - Layout con `proptest` (aristas válidas, sin cruces por vértices ajenos, filas estables por bloques = de una vez, carriles acotados), snapshots ASCII de unas 20 historias y el port de neo como oráculo.
 - `ramal-core` con tests de integración sobre git real, sin mocks.
 - UI con `TestAppContext` solo para lógica; lo visual en la [lista de prueba manual](../prueba-manual.md).
-- CI: Windows en cada push; macOS en PR a `main`; Linux con git 2.31 para `ramal-git` y `ramal-core`. `ramal-bench` falla en CI solo por memoria; los tiempos (CPython < 1 s con commit-graph, scroll sin frames perdidos) se comprueban en local antes de cerrar el MVP.
+- CI: Windows y Linux con git 2.31 (solo `ramal-git` y `ramal-core`) en cada PR a `main`; macOS y `ramal-bench` al fusionar en `main`, porque los runners de macOS pueden tardar horas; los instaladores a mano y con cada etiqueta `v*`. `ramal-bench` falla en CI solo por memoria; los tiempos (CPython < 1 s con commit-graph, scroll sin frames perdidos) se comprueban en local antes de cerrar el MVP.
 
-**Hecho de un corte:** tests exigidos en verde, CI en verde (Windows; macOS en la PR a `main`), criterios de aceptación cumplidos y, si toca UI o rendimiento, su parte de la lista de prueba manual y el presupuesto de `ramal-bench`.
+**Hecho de un corte:** tests exigidos en verde, CI de la PR en verde (Windows y Linux), y macOS en verde tras fusionarla, criterios de aceptación cumplidos y, si toca UI o rendimiento, su parte de la lista de prueba manual y el presupuesto de `ramal-bench`.
 
 ## Fuera de alcance
 

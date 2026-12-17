@@ -1,13 +1,20 @@
-# CI (PRD, "Decisiones de tests"):
-# - Windows en cada push: fmt, clippy, tests y ramal-bench (falla solo por memoria).
-# - macOS (Apple Silicon) solo en las PR a main.
-# - Linux con git 2.31 solo para ramal-git y ramal-core (no es soporte de Linux).
+# CI (PRD, "Decisiones de tests"), ligero en las PR:
+# - En cada PR a main: Windows (fmt, clippy, tests) y Linux con git 2.31 solo
+#   para ramal-git y ramal-core (no es soporte de Linux).
+# - Al fusionar en main, además: ramal-bench (falla solo por memoria) y macOS
+#   (Apple Silicon), cuyos runners pueden tardar horas en llegar.
+# - A mano, en cualquier rama, todo.
+# Los cambios que solo tocan documentación no lanzan nada.
 name: CI
 
 on:
   push:
+    branches: [main]
+    paths-ignore: [docs/**, "**/*.md", LICENSE]
   pull_request:
     branches: [main]
+    paths-ignore: [docs/**, "**/*.md", LICENSE]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -19,7 +26,6 @@ env:
 
 jobs:
   windows:
-    if: github.event_name == 'push'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,10 +37,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: ramal-bench (100k commits; falla si el modelo supera el presupuesto)
+        if: github.event_name != 'pull_request'
         run: cargo run --release --locked -p ramal-bench -- --commits 100000
 
   macos:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +53,6 @@ jobs:
       - run: cargo test --workspace --locked
 
   linux-git-2-31:
-    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     env:
       GIT_VERSION: 2.31.8

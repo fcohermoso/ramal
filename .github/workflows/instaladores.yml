@@ -1,19 +1,14 @@
 # Instaladores sin firmar (PRD, historias 54 y 55): NSIS por usuario para
 # Windows x64 y .dmg para macOS arm64. Los genera, los instala en una máquina
 # limpia, comprueba que Ramal arranca y los deja como artefactos.
-# A mano, con cada etiqueta v* y en las PR que tocan el empaquetado.
+# A mano (en cualquier rama, también la de una PR que toque el empaquetado)
+# y con cada etiqueta v*. No corre en las PR: tarda y usa un runner de macOS.
 name: Instaladores
 
 on:
   workflow_dispatch:
   push:
     tags: ["v*"]
-  pull_request:
-    branches: [main]
-    paths:
-      - .cargo/**
-      - .github/workflows/instaladores.yml
-      - crates/ramal/**
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
