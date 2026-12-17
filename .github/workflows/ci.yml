@@ -28,7 +28,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -44,7 +44,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -57,10 +57,10 @@ jobs:
     env:
       GIT_VERSION: 2.31.8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Caché de git ${{ env.GIT_VERSION }}
         id: git-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/git-${{ env.GIT_VERSION }}
           key: git-${{ env.GIT_VERSION }}-ubuntu-24.04
