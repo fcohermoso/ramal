@@ -8,6 +8,7 @@ mod actions;
 mod detail;
 mod filters;
 mod refresh;
+mod scrollbar;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,6 +16,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
@@ -34,6 +36,7 @@ use self::actions::Dialog;
 use self::detail::{Loaded, OpenDetail, Target};
 use self::filters::{BranchPicker, columns_menu};
 use self::refresh::{Pending, Reload};
+use self::scrollbar::CommitsScroll;
 use crate::Refresh;
 use crate::columns::{Column, Columns, Separator};
 use crate::detail_layout::{DetailHeight, centre_top};
@@ -803,12 +806,28 @@ impl RepoView {
             cx.processor(|this, ix: usize, _window, cx| this.render_item(ix, cx)),
         )
         .size_full();
+        // Always shown: a long history needs to say where in it you are. It
+        // only measures the rows loaded so far, and grows as pages arrive.
+        let handle = CommitsScroll {
+            list: self.list.clone(),
+            items: self.list_items.0 + self.list_items.1,
+            open: self
+                .open
+                .as_ref()
+                .and_then(|o| self.item_of(o.target))
+                .map(|ix| (ix, self.detail_px())),
+        };
+        let scrollbar = Scrollbar::vertical(&handle)
+            .id("commits-scrollbar")
+            .mode(ScrollbarMode::Always);
         div()
             .id("commits")
             .test_support()
+            .relative()
             .flex_1()
             .min_h_0()
             .child(list)
+            .child(scrollbar)
             .into_any_element()
     }
 
