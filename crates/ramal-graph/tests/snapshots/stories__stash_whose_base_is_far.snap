@@ -1,0 +1,15 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (stash_whose_base_is_far))
+---
+  *    S (stash) c1  ↓ c1
+  ↓
+*      H4 c0
+|
+*      H3 c0
+|
+*      H2 c0
+|
+*      H1 c0
+|
+*↑     A c0  ↑ c1

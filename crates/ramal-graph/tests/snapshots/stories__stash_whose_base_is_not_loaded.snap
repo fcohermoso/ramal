@@ -1,0 +1,10 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (stash_whose_base_is_not_loaded))
+---
+  *    S (stash) c1
+  |
+* |    H c0
+| |
+* |    A c0
+  |

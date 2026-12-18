@@ -1,0 +1,11 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (stash_on_a_base_its_branch_already_awaits))
+---
+*      H c0
+|
+| *    S (stash) c1
+|/|
+*      B c0  in 1>0 c1
+|
+*      A c0
