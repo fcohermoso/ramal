@@ -1,0 +1,11 @@
+---
+source: crates/ramal-git/tests/progress.rs
+expression: render(&whole)
+---
+line: Cloning into 'c1'...
+remote [Enumerating objects] 774 done
+remote [Counting objects] 0% 1/774 .. remote [Counting objects] 100% 774/774 done (102 updates)
+remote [Compressing objects] 0% 1/423 .. remote [Compressing objects] 100% 423/423 done (102 updates)
+[Receiving objects] 0% 1/774 .. [Receiving objects] 100% 774/774 done (102 updates)
+[Resolving deltas] 0% 0/348 .. [Resolving deltas] 100% 348/348 done (100 updates)
+line: remote: Total 774 (delta 348), reused 656 (delta 315), pack-reused 0
