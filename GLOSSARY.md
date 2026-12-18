@@ -96,6 +96,10 @@ _Avoid_: estado de conflicto, rebase pendiente
 Los commits de un rebase interactivo con su orden y su acción (pick, reword, squash, fixup, drop, edit), preparada en Ramal antes de lanzar git.
 _Avoid_: todo, todo list, rebase plan
 
+**Drop**:
+Quitar un commit de la historia de una rama, reescribiendo los commits posteriores.
+_Avoid_: borrar commit, eliminar commit
+
 **Squash**:
 Juntar los cambios de varios commits en un único commit nuevo.
 _Avoid_: aplastar, combinar
