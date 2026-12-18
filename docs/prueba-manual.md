@@ -28,7 +28,7 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 - [ ] **Errores:** sin conexión, repo inexistente, push rechazado, lease caducado, upstream borrado y cambios locales que chocan: mensaje, botón y "Detalles".
 - [ ] **Operación en curso:** merge, cherry-pick (y secuencia de varios desde la terminal) y revert con conflictos; Abrir, mergetool, Marcar resuelto con marcas pendientes; Continuar, Saltar y Abortar; acciones bloqueadas con su tooltip.
 - [ ] **Stashes:** vértice y carril, base lejano sin cargar, rama filtrada, detalle con no seguidos, Apply/Pop con y sin Reinstate Index, Pop con conflicto, Drop, Create Branch, Ctrl+S y Ctrl+Shift+S.
-- [ ] **Cambios sin confirmar:** Stash… con y sin no seguidos, Reset Mixed y Hard, Clean con su recuento (los ignorados se quedan).
+- [ ] **Cambios sin confirmar:** clic derecho en la fila: Stash… con mensaje y sin él, con y sin "Include Untracked" (marcada la primera vez y recordada al reabrir Ramal; sin marcar y solo con no seguidos, el botón se desactiva con su aviso); Reset… empieza en Mixed cada vez (quita lo preparado y deja los ficheros) y Hard pide otra confirmación antes de descartar; Clean Untracked… dice cuántos ficheros o carpetas borrará (una carpeta cuenta una vez) y deja los ignorados; sin cambios con seguimiento Reset está desactivado y sin no seguidos Clean también; con un merge parado, Stash y Reset desactivados con su tooltip y Clean disponible; textos en español completos.
 
 ## macOS, pendiente
 

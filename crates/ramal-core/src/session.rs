@@ -15,6 +15,8 @@ use crate::loader::{HistoryConfig, LoadEvent, LoadHandle};
 pub struct WorktreeState {
     /// Files that differ from HEAD, conflicts included.
     pub uncommitted: usize,
+    /// Of those, the untracked ones (PRD 01, stories 45 and 46).
+    pub untracked: usize,
     /// Files with unresolved conflicts, also outside an operation (a stash
     /// that did not apply cleanly).
     pub conflicts: Vec<String>,
@@ -105,6 +107,7 @@ impl RepoSession {
         let out = git.run(ramal_git::status_command(git, self.repo.root()))?;
         Ok(WorktreeState {
             uncommitted: ramal_git::count_status_entries(&out.stdout),
+            untracked: ramal_git::count_untracked(&out.stdout),
             conflicts: ramal_git::parse_conflicts(&out.stdout),
             operation: self.repo.operation()?,
         })

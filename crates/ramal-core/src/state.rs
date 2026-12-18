@@ -103,6 +103,9 @@ pub struct DialogChoices {
     pub merge_no_ff: bool,
     /// "Reinstate Index" in Apply and Pop of a stash (PRD 01, story 40).
     pub reinstate_index: bool,
+    /// "Include Untracked" in Stash of the uncommitted changes (PRD 01,
+    /// story 43).
+    pub stash_untracked: bool,
 }
 
 impl Default for DialogChoices {
@@ -111,6 +114,7 @@ impl Default for DialogChoices {
             force_delete: false,
             merge_no_ff: true,
             reinstate_index: false,
+            stash_untracked: true,
         }
     }
 }
