@@ -157,6 +157,18 @@ filter:
   search: "Filter branches"
   remotes: "Show Remote Branches"
 
+fetch:
+  button: "Fetch"
+  hint: "Fetch every remote"
+  no_remotes: "This repository has no remotes"
+  menu: "Fetch options"
+  remote: "Fetch from %{remote}"
+  prune: "Prune"
+  prune_tags: "Prune tags"
+  periodic: "Periodic fetch (every 5 minutes)"
+  periodic_running: "Periodic fetch running…"
+  periodic_failed: "The periodic fetch failed: %{reason}. It resumes after a manual fetch that succeeds."
+
 repo:
   reading: "Reading the history… %{seconds} s"
   empty: "This repository has no commits yet"

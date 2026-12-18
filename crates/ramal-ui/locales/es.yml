@@ -152,6 +152,18 @@ filter:
   search: "Filtrar ramas"
   remotes: "Mostrar ramas remotas"
 
+fetch:
+  button: "Fetch"
+  hint: "Fetch de todos los remotos"
+  no_remotes: "El repositorio no tiene remotos"
+  menu: "Opciones de fetch"
+  remote: "Fetch de %{remote}"
+  prune: "Prune"
+  prune_tags: "Prune tags"
+  periodic: "Fetch periódico (cada 5 minutos)"
+  periodic_running: "Fetch periódico en curso…"
+  periodic_failed: "El fetch periódico ha fallado: %{reason}. Se reanudará tras un fetch manual correcto."
+
 repo:
   reading: "Leyendo el historial… %{seconds} s"
   empty: "Este repositorio aún no tiene commits"

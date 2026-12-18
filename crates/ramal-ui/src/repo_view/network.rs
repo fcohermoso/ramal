@@ -118,8 +118,10 @@ impl RepoView {
             .is_some_and(Running::close_needs_confirmation)
     }
 
-    /// Cancels the network action that runs, if any.
+    /// Cancels the network action that runs, if any, and the periodic
+    /// fetch.
     pub fn cancel_action(&mut self, cx: &mut Context<Self>) {
+        self.cancel_periodic_fetch();
         if let Some(r) = &self.running {
             r.cancel.cancel();
             cx.notify();

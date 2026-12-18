@@ -153,7 +153,7 @@ impl RepoView {
     /// Runs `actions` in order as one write, stopping at the first failure.
     /// Network actions report their progress and can be cancelled (PRD 01,
     /// stories 1-9); the view refreshes at the end, also after Cancel.
-    fn run_all(&mut self, actions: Vec<Action>, cx: &mut Context<Self>) {
+    pub(super) fn run_all(&mut self, actions: Vec<Action>, cx: &mut Context<Self>) {
         self.run_noting(actions, None, cx);
     }
 
@@ -230,7 +230,11 @@ impl RepoView {
                 self.action_error = Some(e);
                 self.action_note = note;
             }
-            Ok(_) => {}
+            Ok(_) => {
+                if let Some(r) = &running {
+                    self.fetched(&r.actions, cx);
+                }
+            }
         }
         cx.emit(RepoViewEvent::Running(false));
         self.refresh(cx);

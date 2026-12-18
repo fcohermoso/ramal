@@ -207,6 +207,8 @@ impl RepoView {
                     .checked(self.config.history.remotes)
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_remotes(cx))),
             )
+            .child(div().flex_1())
+            .child(self.render_fetch(cx))
             .into_any_element()
     }
 

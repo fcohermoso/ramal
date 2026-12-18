@@ -21,7 +21,13 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 ## Fase 1 (v0.2), solo Windows
 
 - [ ] **Vía de red:** fetch de un repo grande con progreso (fase traducida, porcentaje, barra); Cancelar a mitad sin procesos `git`/`ssh` vivos en el Administrador de tareas; push cancelado deja el aviso ámbar; cerrar la pestaña con un push en marcha pide confirmación; Push Tag con progreso y Cancelar.
-- [ ] **Fetch:** botón, desplegable por remoto, Prune y Prune tags recordadas por repo; fetch periódico con la ventana enfocada, icono discreto, cede ante una acción manual, pausa tras un fallo.
+- [ ] **Fetch:**
+  - [ ] El botón Fetch de la barra de la pestaña trae todos los remotos sin diálogo (`git fetch --atomic <remoto>` por remoto, en la franja con su progreso y Cancelar); sin remotos está desactivado con su tooltip.
+  - [ ] El desplegable lista "Fetch de <remoto>" por remoto y solo trae ese.
+  - [ ] Prune y Prune tags empiezan desmarcadas en un repo nuevo; marcadas, se recuerdan al cerrar y abrir Ramal solo en ese repo; Prune tags está desactivada sin Prune. Con Prune desaparece una rama borrada en el remoto; con Prune tags, un tag borrado.
+  - [ ] Fetch periódico: con la ventana enfocada, a los 5 min trae los cambios de otro clon sin franja, solo con el icono junto a Fetch mientras corre; con la ventana en segundo plano o en otra pestaña no corre; desmarcado en el desplegable, no corre en ese repo y se recuerda.
+  - [ ] Cede: con un remoto lento (p. ej. `git daemon` con un hook que espera), lanzar un checkout mientras corre el fetch periódico lo cancela, el checkout se hace al momento y no queda ningún `git` vivo en el Administrador de tareas.
+  - [ ] Tras un fallo (remoto inaccesible), el icono ámbar dice el motivo en su tooltip y no hay más intentos; un fetch manual que falla lo deja así y uno correcto lo quita y el periódico vuelve a correr.
 - [ ] **Pull y Push:** contadores ↓n ↑n; pull fast-forward, con merge y con `pull.ff=only` divergente; push sin upstream abre el diálogo; Force With Lease falla si el remoto cambió; el modo de push y Force Delete empiezan en el valor seguro al reabrir.
 - [ ] **Ramas remotas:** Delete Remote Branch, "Borrar también en el remoto", Fetch into local branch con y sin Force, Pull into current branch, checkout y pull con ramas divergentes.
 - [ ] **Credenciales:** HTTPS con GCM (ventana encima de Ramal); SSH con la OpenSSH de Windows y clave con passphrase (diálogo en Ramal, sin cuelgue); host desconocido con huella; cancelar el diálogo; pestaña de fondo marcada "necesita atención"; el fetch periódico no pregunta.

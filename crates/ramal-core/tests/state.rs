@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use ramal_core::settings::VisibleColumns;
 use ramal_core::state::{
-    AppState, ColumnWidths, DialogChoices, DiffLayout, InlineMarks, RECENT_LIMIT, Recents,
-    RepoState, StateFile, WindowState, repo_key,
+    AppState, ColumnWidths, DialogChoices, DiffLayout, FetchChoices, InlineMarks, RECENT_LIMIT,
+    Recents, RepoState, StateFile, WindowState, repo_key,
 };
 
 fn file(dir: &Path) -> StateFile {
@@ -55,6 +55,11 @@ fn sample() -> AppState {
                 date: false,
                 ..VisibleColumns::default()
             }),
+            fetch: FetchChoices {
+                prune: true,
+                prune_tags: true,
+                periodic: false,
+            },
         },
     );
     s
@@ -160,4 +165,14 @@ fn the_key_of_a_repo_is_its_canonical_path() {
     let roundabout = repo.join("sub").join("..");
     assert_eq!(repo_key(&roundabout), repo_key(&repo));
     assert!(!repo_key(&repo).starts_with(r"\\?\"), "no verbatim prefix");
+}
+
+#[test]
+fn a_repo_fetches_without_prune_and_with_the_periodic_fetch_until_told_otherwise() {
+    // A state written before PRD 01 has no `fetch`.
+    let s: RepoState = serde_json::from_str(r#"{"hide_remotes": true}"#).unwrap();
+    assert_eq!(s.fetch, FetchChoices::default());
+    assert!(!s.fetch.prune);
+    assert!(!s.fetch.prune_tags);
+    assert!(s.fetch.periodic);
 }

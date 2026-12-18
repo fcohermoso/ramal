@@ -102,6 +102,12 @@ impl Workspace {
         });
         // Back to the window: did something change while away? (story 48)
         let activation = cx.observe_window_activation(window, |this, window, cx| {
+            // The periodic fetch only runs with the window focused (PRD 01,
+            // story 12).
+            let focused = window.is_window_active();
+            for t in &this.tabs {
+                t.view.update(cx, |v, _| v.set_window_focused(focused));
+            }
             if window.is_window_active()
                 && let Some(t) = this.active.and_then(|i| this.tabs.get(i))
             {
@@ -349,10 +355,12 @@ impl Workspace {
             detail_height: self.state.detail_height,
             dialogs: self.state.dialogs,
             visible_columns: repo_state.visible_columns,
+            fetch: repo_state.fetch,
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
             v.restore(remembered);
+            v.set_window_focused(window.is_window_active());
             v
         });
         let key = root.clone();
@@ -394,6 +402,7 @@ impl Workspace {
                 self.state.repo_mut(root).visible_columns = Some(v);
             }
             RepoViewEvent::HideRemotes(hide) => self.state.repo_mut(root).hide_remotes = hide,
+            RepoViewEvent::Fetch(c) => self.state.repo_mut(root).fetch = c,
             // Shown in the tab bar; nothing to remember.
             RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) => {
                 cx.notify();

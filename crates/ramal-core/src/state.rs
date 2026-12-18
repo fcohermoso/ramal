@@ -66,6 +66,29 @@ pub struct RepoState {
     /// The columns chosen for this repo (story 15); `None` follows the
     /// preferences.
     pub visible_columns: Option<VisibleColumns>,
+    /// The options of Fetch and the periodic fetch (PRD 01, stories 11
+    /// and 12).
+    pub fetch: FetchChoices,
+}
+
+/// How a repo fetches (PRD 01, stories 11 and 12): Prune and Prune Tags
+/// start unticked, and the periodic fetch on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FetchChoices {
+    pub prune: bool,
+    pub prune_tags: bool,
+    pub periodic: bool,
+}
+
+impl Default for FetchChoices {
+    fn default() -> Self {
+        Self {
+            prune: false,
+            prune_tags: false,
+            periodic: true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
