@@ -54,6 +54,30 @@ _Avoid_: padre truncado, padre fuera de ventana
 
 ## Operaciones
 
+**Acción**:
+Una escritura que Ramal lanza sobre un repo con git (checkout, merge, push…). Cada repo ejecuta una sola a la vez.
+_Avoid_: operación (reservada para la operación en curso), comando, tarea
+
+**Acción de red**:
+Una acción que habla con un remoto (fetch, pull, push, borrar rama remota). Muestra su progreso y se puede cancelar.
+_Avoid_: operación de red, sincronización
+
+**Stash**:
+Cambios sin confirmar guardados aparte con un mensaje, para recuperarlos más tarde. En el grafo es un vértice cuadrado unido solo a su commit base.
+_Avoid_: alijo, cambios guardados, shelve
+
+**Commit base** (de un stash):
+El commit en el que estaba HEAD cuando se creó el stash; sus cambios se miden respecto a él.
+_Avoid_: padre del stash, origen
+
+**Upstream**:
+La rama remota que sigue una rama local; es contra la que actúan Pull y Push de la barra.
+_Avoid_: tracking branch, rama de seguimiento, rama remota (cuando se habla de la que sigue una local)
+
+**Fetch periódico**:
+El fetch que Ramal lanza solo, cada cierto tiempo, en la pestaña activa con la ventana enfocada. Es silencioso y cede ante cualquier acción del usuario.
+_Avoid_: auto-fetch, fetch en segundo plano
+
 **Operación en curso**:
 Un rebase, merge, cherry-pick o revert que git ha detenido (por conflicto o por un `edit`) y que espera Continuar, Saltar o Abortar; Ramal lo detecta por el estado de `.git`, aunque se haya empezado fuera de la app.
 _Avoid_: estado de conflicto, rebase pendiente
