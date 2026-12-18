@@ -3,14 +3,20 @@
 //! it the paths to open, waits for the answer and ends.
 //!
 //! The message is one line of JSON with the paths; the answer is `ok`.
+//! The same socket carries the questions of Ramal's askpass (PRD 01,
+//! "Credenciales"): `{"askpass":{"token":…,"prompt":…}}`, answered with
+//! the JSON string typed, or `null` when cancelled ([`crate::askpass`]).
 
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use interprocess::local_socket::{
     GenericFilePath, GenericNamespaced, Listener, ListenerOptions, Name, Stream, prelude::*,
 };
+
+use crate::askpass::{Askpass, Request};
 
 pub enum Instance {
     /// No other Ramal is running: this one listens.
@@ -26,18 +32,42 @@ pub struct Primary {
 impl Primary {
     /// Calls `on_paths` on a thread of its own for each later instance;
     /// with no paths, that instance only wants the window in front.
-    pub fn serve(self, mut on_paths: impl FnMut(Vec<PathBuf>) + Send + 'static) -> JoinHandle<()> {
+    pub fn serve(self, on_paths: impl FnMut(Vec<PathBuf>) + Send + 'static) -> JoinHandle<()> {
+        self.serve_with(on_paths, None)
+    }
+
+    /// Like [`Self::serve`], answering the questions of `askpass` too. Each
+    /// connection has a thread of its own: a question waits for the user
+    /// without keeping the others waiting.
+    pub fn serve_with(
+        self,
+        on_paths: impl FnMut(Vec<PathBuf>) + Send + 'static,
+        askpass: Option<Askpass>,
+    ) -> JoinHandle<()> {
+        let on_paths = Arc::new(Mutex::new(on_paths));
         std::thread::spawn(move || {
             for conn in self.listener.incoming().filter_map(Result::ok) {
-                let mut conn = BufReader::new(conn);
-                let mut line = String::new();
-                if conn.read_line(&mut line).is_err() {
-                    continue;
-                }
-                if let Ok(paths) = serde_json::from_str::<Vec<PathBuf>>(&line) {
-                    let _ = conn.get_mut().write_all(b"ok\n");
-                    on_paths(paths);
-                }
+                let on_paths = on_paths.clone();
+                let askpass = askpass.clone();
+                std::thread::spawn(move || {
+                    let mut conn = BufReader::new(conn);
+                    let mut line = String::new();
+                    if conn.read_line(&mut line).is_err() {
+                        return;
+                    }
+                    if let Ok(paths) = serde_json::from_str::<Vec<PathBuf>>(&line) {
+                        let _ = conn.get_mut().write_all(b"ok\n");
+                        let mut f = on_paths.lock().unwrap_or_else(|e| e.into_inner());
+                        f(paths);
+                    } else if let Ok(r) = serde_json::from_str::<Request>(&line) {
+                        let answer =
+                            askpass.and_then(|a| a.answer(&r.askpass.token, r.askpass.prompt));
+                        if let Ok(mut reply) = serde_json::to_string(&answer) {
+                            reply.push('\n');
+                            let _ = conn.get_mut().write_all(reply.as_bytes());
+                        }
+                    }
+                });
             }
         })
     }
@@ -88,7 +118,7 @@ fn send(name: &str, paths: &[PathBuf]) -> io::Result<()> {
 
 /// A namespaced name where the platform has them (Windows, Linux); a socket
 /// file in the temporary folder otherwise (macOS).
-fn socket_name(name: &str) -> io::Result<Name<'static>> {
+pub(crate) fn socket_name(name: &str) -> io::Result<Name<'static>> {
     if GenericNamespaced::is_supported() {
         format!("{name}.sock").to_ns_name::<GenericNamespaced>()
     } else {

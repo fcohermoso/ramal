@@ -5,7 +5,9 @@
 //! are not all equally tall and the list is a gpui `list`.
 
 mod actions;
+mod credentials;
 mod detail;
+mod errors;
 mod fetch;
 mod filters;
 mod network;
@@ -39,6 +41,7 @@ use ramal_core::{
 use ramal_git::{ActionError, Fingerprint, GitError, Repo};
 
 use self::actions::Dialog;
+pub(crate) use self::credentials::AskpassGlobal;
 use self::detail::{Loaded, OpenDetail, Target};
 use self::filters::{BranchPicker, columns_menu};
 use self::refresh::{Pending, Reload};
@@ -170,6 +173,9 @@ pub enum RepoViewEvent {
     Running(bool),
     /// The fetch options of the repo changed (PRD 01, stories 11 and 12).
     Fetch(FetchChoices),
+    /// A question of git waits, or no longer: the tab bar marks the tab
+    /// (PRD 01, story 26).
+    Attention(bool),
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -253,6 +259,10 @@ pub struct RepoView {
     periodic: fetch::Periodic,
     /// The window has the focus: the periodic fetch only runs then.
     window_focused: bool,
+    /// The questions of git for this tab (PRD 01, stories 25-29).
+    credentials: credentials::Credentials,
+    /// The last action that failed, for its message and its button (story 30).
+    failed: Option<errors::Failed>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -315,6 +325,8 @@ impl RepoView {
             fetch: FetchChoices::default(),
             periodic: Default::default(),
             window_focused: false,
+            credentials: credentials::Credentials::new(window, cx),
+            failed: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -362,6 +374,7 @@ impl RepoView {
             self.watch(&repo, cx);
         }
         self.init_actions(&repo);
+        self.init_credentials(cx);
         self.start_periodic_fetch(cx);
 
         // The skeleton shows the time spent while git walks the history.
@@ -1219,6 +1232,8 @@ impl Render for RepoView {
         let status = self.render_action_status(cx);
         let push_cancelled = self.render_push_cancelled(cx);
         let dialog = self.render_dialog(cx);
+        let question = self.render_question(window, cx);
+        let cancelled = self.render_cancelled(cx);
         let focused = std::array::from_fn(|i| self.separators[i].is_focused(window));
         let header = self.render_header(focused, cx);
         let body = self.render_body(cx);
@@ -1272,6 +1287,7 @@ impl Render for RepoView {
             .children(operation)
             .children(advice)
             .children(push_cancelled)
+            .children(cancelled)
             .children(status)
             .when(!opened, |d| {
                 d.child(
@@ -1289,6 +1305,7 @@ impl Render for RepoView {
             })
             .relative()
             .children(dialog)
+            .children(question)
     }
 }
 

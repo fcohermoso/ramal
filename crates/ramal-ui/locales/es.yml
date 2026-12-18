@@ -374,6 +374,35 @@ prefs:
     not_a_table: "tiene que ser una tabla; se usan los valores por defecto"
     unreadable: "No se puede leer %{file}, así que se usan los valores por defecto. %{error}"
 
+credentials:
+  username: "Usuario para %{url}"
+  password: "Contraseña para %{url}"
+  passphrase: "Passphrase de la clave %{key}"
+  host_key: "No se puede comprobar la autenticidad de %{host}. ¿Conectar de todos modos? Su huella es:"
+  accept: "Aceptar"
+  not_saved: "Ramal no lo guarda."
+  attention: "Necesita atención"
+  cancelled: "Cancelado"
+  periodic: "El fetch periódico necesita credenciales: haz un fetch manual."
+
+net_error:
+  auth: "No se pudo autenticar en %{host}, o el repositorio no existe"
+  ssh_key: "%{host} rechazó la clave SSH"
+  ssh_key_hint: "Carga la clave en el agente con ssh-add, o comprueba que el servidor tiene su clave pública."
+  host_changed: "¡La identidad de %{host} ha cambiado!"
+  host_changed_hint: "Ramal nunca acepta una clave de host cambiada. Compruébala con quien lleva el servidor antes de cambiar known_hosts."
+  offline: "No hay conexión con %{host}"
+  tls: "Certificado no válido de %{host}"
+  non_fast_forward: "El remoto tiene commits que no tienes"
+  stale_lease: "El remoto cambió desde lo que ves"
+  upstream_gone: "La rama remota ya no existe"
+  local_changes: "Tus cambios locales chocan con lo que llega"
+  retry: "Reintentar"
+  push: "Push…"
+  stash: "Stash…"
+  details: "Detalles"
+  hide_details: "Ocultar detalles"
+
 error:
   no_git: "Git no está instalado. Instálalo desde https://git-scm.com/downloads y vuelve a abrir Ramal"
   git_version: "%{path} ha devuelto una versión inesperada: %{output}"

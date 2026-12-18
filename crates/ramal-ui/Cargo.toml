@@ -19,6 +19,7 @@ async-channel = "2"
 jiff = "1"
 # The versions GPUI Kit uses: the language is shared with its components.
 rust-i18n = "4.2"
+raw-window-handle = "0.6"
 sys-locale = "0.3"
 
 [dev-dependencies]

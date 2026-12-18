@@ -404,7 +404,7 @@ impl Workspace {
             RepoViewEvent::HideRemotes(hide) => self.state.repo_mut(root).hide_remotes = hide,
             RepoViewEvent::Fetch(c) => self.state.repo_mut(root).fetch = c,
             // Shown in the tab bar; nothing to remember.
-            RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) => {
+            RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) | RepoViewEvent::Attention(_) => {
                 cx.notify();
                 return;
             }
@@ -588,6 +588,12 @@ impl Workspace {
                 (v.is_busy(), v.action_error().is_some())
             })
             .collect();
+        // A question of git waits there (PRD 01, story 26).
+        let attention: Vec<bool> = self
+            .tabs
+            .iter()
+            .map(|t| t.view.read(cx).needs_attention())
+            .collect();
         h_flex()
             .id("tab-bar")
             .w_full()
@@ -633,6 +639,26 @@ impl Workspace {
                                         .size(px(6.))
                                         .rounded_full()
                                         .bg(theme.danger),
+                                )
+                            })
+                            .when(!active && attention[i], |d| {
+                                d.child(
+                                    div()
+                                        .id(SharedString::from(format!("tab-attention:{i}")))
+                                        .test_support()
+                                        .tooltip(|window, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(tr!(
+                                                "credentials.attention"
+                                            ))
+                                            .build(window, cx)
+                                        })
+                                        .child(
+                                            gpui_kit::component::Icon::new(
+                                                gpui_kit::component::IconName::TriangleAlert,
+                                            )
+                                            .xsmall()
+                                            .text_color(theme.warning),
+                                        ),
                                 )
                             })
                             .when(pending, |d| {

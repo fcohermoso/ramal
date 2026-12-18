@@ -142,6 +142,17 @@ Según [Credenciales sin terminal (Windows y macOS)](https://github.com/fcohermo
 - **Fetch periódico:** askpass en modo "cancelar siempre" y `GCM_INTERACTIVE=never`, solo para él.
 - **Windows:** `GCM_MODAL_PARENTHWND` con el `HWND` de la ventana principal en las acciones de red.
 - **Casos sin tratamiento propio:** OpenSSH < 8.4 y plink/Pageant; los cubre Cancelar.
+- **Decidido en el corte 5 (#67):**
+  - git y ssh lanzan el askpass sin shell y solo con la pregunta, así que `GIT_ASKPASS` y `SSH_ASKPASS` apuntan al propio `ramal.exe`, que entra en modo askpass cuando tiene `RAMAL_ASKPASS_TOKEN` en el entorno (o con `--askpass`). El nombre del socket va en `RAMAL_ASKPASS_SOCKET`.
+  - Por el socket: una línea JSON `{"askpass":{"token":…,"prompt":…}}` y la respuesta, un string JSON o `null` al cancelar. Cada conexión tiene su hilo, para que una pregunta abierta no bloquee a otra instancia. Un token desconocido o de una acción ya terminada se cancela.
+  - Qué se exporta, por variable: `GIT_ASKPASS` solo si el usuario no tiene `GIT_ASKPASS`, `core.askPass` ni `SSH_ASKPASS` (git usa los tres); `SSH_ASKPASS` solo si no tiene `SSH_ASKPASS`, y `SSH_ASKPASS_REQUIRE=force` solo si además no tiene `SSH_ASKPASS_REQUIRE`.
+  - El fetch periódico pone siempre el askpass de Ramal (que cancela todo), aunque el usuario tenga el suyo: nunca debe preguntar.
+  - Sin socket de instancia única no hay askpass: git pregunta con la ventana de GCM o falla como antes. `GCM_MODAL_PARENTHWND` va igual.
+  - Cancelar una pregunta cancela la acción: termina en "Cancelado" (franja neutra), también en un push, sin el aviso ámbar.
+  - Una pregunta no reconocida se oculta si nombra `password`, `passphrase`, `PIN` o `token`. Aceptar un host responde `yes`.
+  - El parpadeo usa `Window::request_attention` de gpui (`FlashWindowEx` dentro de gpui, una vez y solo con la ventana sin foco): sin `unsafe` en Ramal.
+  - El clasificador solo explica escrituras con una acción de red (el merge de un pull incluido). Un host desconocido no aceptado (`Host key verification failed.` sin el aviso de cambio) no está en la tabla y sale como desconocido, pero para el fetch periódico cuenta como "necesita credenciales". Sin host en la salida, el mensaje usa el nombre del remoto.
+  - Botones: Reintentar repite las mismas acciones; Pull y Fetch son los de la barra; Push… abre Push de la rama actual; Stash… el diálogo de Stash. "Detalles" despliega la orden y la salida de git.
 
 ### Errores de red
 
