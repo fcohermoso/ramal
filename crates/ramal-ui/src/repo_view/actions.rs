@@ -84,6 +84,18 @@ pub(super) enum Ask {
     MarkResolved {
         path: String,
     },
+    /// Stash of the uncommitted changes, with a message and Include
+    /// Untracked (PRD 01, story 43).
+    StashChanges,
+    /// Reset of the uncommitted changes, Mixed or Hard (story 44).
+    ResetChanges,
+    /// The confirmation of a Reset Hard of the uncommitted changes.
+    DiscardChanges,
+    /// Clean of the untracked files, with how many go once counted
+    /// (story 45).
+    Clean {
+        files: Option<usize>,
+    },
 }
 
 /// The kinds of `git reset`, in the order the dialog lists them, and the keys
@@ -100,7 +112,7 @@ fn short(commit: &str) -> &str {
 }
 
 pub(super) struct Dialog {
-    ask: Ask,
+    pub(super) ask: Ask,
     input: Option<Entity<InputState>>,
     /// The tick box of the dialog, if it has one.
     check: Option<bool>,
@@ -258,6 +270,7 @@ impl RepoView {
                 (None, Some(self.dialog_choices.merge_no_ff))
             }
             Ask::StashApply { .. } => (None, Some(self.dialog_choices.reinstate_index)),
+            Ask::StashChanges => (None, Some(self.dialog_choices.stash_untracked)),
             Ask::StashBranch { .. } => (Some(String::new()), None),
             Ask::AddTag { .. } | Ask::CreateBranch { .. } => (Some(String::new()), None),
             Ask::DeleteTag { .. }
@@ -268,7 +281,10 @@ impl RepoView {
             | Ask::Reset { .. }
             | Ask::StashDrop { .. }
             | Ask::AbortOperation { .. }
-            | Ask::MarkResolved { .. } => (None, None),
+            | Ask::MarkResolved { .. }
+            | Ask::ResetChanges
+            | Ask::DiscardChanges
+            | Ask::Clean { .. } => (None, None),
         };
         // Annotated, the first parent and Mixed, as neo.
         let choice = match &ask {
@@ -277,10 +293,13 @@ impl RepoView {
             Ask::Reset { .. } => RESET_MODES
                 .iter()
                 .position(|(m, _)| *m == ResetMode::default()),
+            // Mixed every time, never what was picked last (PRD 01, story 44).
+            Ask::ResetChanges => Some(0),
             _ => None,
         };
         let tag = matches!(ask, Ask::AddTag { .. });
-        let message = tag.then(|| cx.new(|cx| InputState::new(window, cx)));
+        let stash = matches!(ask, Ask::StashChanges);
+        let message = (tag || stash).then(|| cx.new(|cx| InputState::new(window, cx)));
         let remotes = match &ask {
             Ask::PushTag { .. } => {
                 let first = if self.remotes.iter().any(|r| r == PUSH_REMOTE) {
@@ -310,10 +329,14 @@ impl RepoView {
                 (Some(input), Some(sub))
             }
             None => {
-                window.focus(&focus, cx);
+                match message.as_ref().filter(|_| stash) {
+                    Some(m) => window.focus(&m.read(cx).focus_handle(cx), cx),
+                    None => window.focus(&focus, cx),
+                }
                 (None, None)
             }
         };
+        let clean = matches!(ask, Ask::Clean { .. });
         self.dialog = Some(Dialog {
             ask,
             input,
@@ -325,6 +348,9 @@ impl RepoView {
             focus,
             _sub: sub,
         });
+        if clean {
+            self.count_clean(cx);
+        }
         cx.notify();
     }
 
@@ -366,7 +392,13 @@ impl RepoView {
         let Some(d) = &self.dialog else { return false };
         let named = d.input.is_none() || d.valid == Some(true) && name(d, cx).is_some();
         let pushed = !matches!(d.ask, Ask::PushTag { .. }) || d.remotes.iter().any(|(_, on)| *on);
-        !self.is_busy() && named && pushed
+        // Something to stash, and to clean once counted (PRD 01, story 46).
+        let something = match d.ask {
+            Ask::StashChanges => d.check == Some(true) || self.tracked_changes() > 0,
+            Ask::Clean { files } => files.is_some_and(|n| n > 0),
+            _ => true,
+        };
+        !self.is_busy() && named && pushed && something
     }
 
     fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -409,6 +441,16 @@ impl RepoView {
             } else {
                 self.run(Action::StashApply { stash, index }, cx);
             }
+            return;
+        }
+        // Hard asks once more before anything is discarded (PRD 01, story 44).
+        if matches!(d.ask, Ask::ResetChanges)
+            && super::uncommitted::RESET_CHANGES
+                .get(choice)
+                .map(|(m, _)| *m)
+                == Some(ResetMode::Hard)
+        {
+            self.open_dialog(Ask::DiscardChanges, window, cx);
             return;
         }
         let action = match d.ask {
@@ -467,6 +509,27 @@ impl RepoView {
             },
             Ask::AbortOperation { kind } => Action::Abort { kind },
             Ask::MarkResolved { path } => Action::MarkResolved { path },
+            Ask::StashChanges => {
+                self.remember_choice(|c| c.stash_untracked = check, cx);
+                let message = d
+                    .message
+                    .as_ref()
+                    .map(|m| m.read(cx).value().trim().to_string())
+                    .filter(|m| !m.is_empty());
+                Action::StashPush {
+                    message,
+                    untracked: check,
+                }
+            }
+            Ask::ResetChanges => Action::Reset {
+                commit: "HEAD".into(),
+                mode: ResetMode::Mixed,
+            },
+            Ask::DiscardChanges => Action::Reset {
+                commit: "HEAD".into(),
+                mode: ResetMode::Hard,
+            },
+            Ask::Clean { .. } => Action::Clean,
         };
         window.focus(&self.focus, cx);
         self.run(action, cx);
@@ -734,6 +797,30 @@ impl RepoView {
                 None,
                 tr!("conflicts.markers_ok"),
             ),
+            Ask::StashChanges => (
+                tr!("uncommitted.stash_ask"),
+                Some(tr!("uncommitted.stash_untracked")),
+                tr!("uncommitted.stash_ok"),
+            ),
+            Ask::ResetChanges => (
+                tr!("uncommitted.reset_ask"),
+                None,
+                tr!("uncommitted.reset_ok"),
+            ),
+            Ask::DiscardChanges => (
+                tr!("uncommitted.hard_ask"),
+                None,
+                tr!("uncommitted.hard_ok"),
+            ),
+            Ask::Clean { files } => (
+                match files {
+                    None => tr!("uncommitted.clean_counting"),
+                    Some(0) => tr!("uncommitted.clean_nothing"),
+                    Some(n) => t_count!("uncommitted.clean_ask", *n).into(),
+                },
+                None,
+                tr!("uncommitted.clean_ok"),
+            ),
         };
         let tag = matches!(d.ask, Ask::AddTag { .. });
         let choices: Vec<String> = match &d.ask {
@@ -748,8 +835,21 @@ impl RepoView {
                 .iter()
                 .map(|(_, l)| tr!(*l).to_string())
                 .collect(),
+            Ask::ResetChanges => super::uncommitted::RESET_CHANGES
+                .iter()
+                .map(|(_, l)| tr!(*l).to_string())
+                .collect(),
             _ => Vec::new(),
         };
+        let message_label = if tag {
+            tr!("dialog.add_tag.message")
+        } else {
+            tr!("uncommitted.stash_message")
+        };
+        // Only untracked files, and Include Untracked off (PRD 01, story 46).
+        let stash_nothing = matches!(d.ask, Ask::StashChanges)
+            && d.check != Some(true)
+            && self.tracked_changes() == 0;
         // No warning before anything is typed.
         let invalid = d.input.is_some() && d.valid == Some(false) && name(d, cx).is_some();
         let can_confirm = self.can_confirm(cx);
@@ -823,7 +923,7 @@ impl RepoView {
                         .children(d.message.as_ref().map(|m| {
                             v_flex()
                                 .gap_1()
-                                .child(div().text_sm().child(tr!("dialog.add_tag.message")))
+                                .child(div().text_sm().child(message_label.clone()))
                                 .child(Input::new(m).id("dialog-message"))
                                 .into_any_element()
                         }))
@@ -855,6 +955,16 @@ impl RepoView {
                                 }))
                                 .into_any_element()
                         }))
+                        .when(stash_nothing, |c| {
+                            c.child(
+                                div()
+                                    .id("dialog-hint")
+                                    .test_support()
+                                    .text_sm()
+                                    .text_color(theme.muted_foreground)
+                                    .child(tr!("uncommitted.stash_nothing")),
+                            )
+                        })
                         .child(
                             h_flex()
                                 .justify_end()

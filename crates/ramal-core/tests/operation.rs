@@ -37,6 +37,7 @@ fn a_clean_repo_has_nothing_in_progress() {
         open(&t).worktree_state().unwrap(),
         WorktreeState {
             uncommitted: 1,
+            untracked: 1,
             conflicts: Vec::new(),
             operation: None,
         }
@@ -50,6 +51,7 @@ fn a_stopped_merge_has_its_conflicts_and_its_operation() {
         open(&t).worktree_state().unwrap(),
         WorktreeState {
             uncommitted: 2,
+            untracked: 0,
             conflicts: vec!["f.txt".into()],
             operation: Some(Operation {
                 kind: OperationKind::Merge,

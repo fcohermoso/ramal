@@ -174,6 +174,7 @@ pub fn wait_for_menu(cx: &mut TestAppContext, o: &Open) {
                 "Copy Tag Name",
                 "Copy Commit Hash",
                 "Copy Stash Hash",
+                "Clean Untracked…",
             ]
             .iter()
             .any(|l| w.within("popup-menu").try_find_by_label(l).is_some())

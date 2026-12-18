@@ -104,6 +104,15 @@ pub enum Action {
     MarkResolved {
         path: String,
     },
+    /// Stashes the uncommitted changes (PRD 01, story 43), the untracked
+    /// files too if `untracked`; without a message git writes its own.
+    StashPush {
+        message: Option<String>,
+        untracked: bool,
+    },
+    /// Removes the untracked files and folders, never the ignored ones
+    /// (story 45).
+    Clean,
 }
 
 /// What a network action does with the remote.
@@ -199,6 +208,17 @@ impl Action {
             Self::Skip { kind } => v(&[kind.command(), "--skip"]),
             Self::Abort { kind } => v(&[kind.command(), "--abort"]),
             Self::MarkResolved { path } => v(&["add", "--", path]),
+            Self::StashPush { message, untracked } => {
+                let mut a = v(&["stash", "push"]);
+                if *untracked {
+                    a.push("--include-untracked".into());
+                }
+                if let Some(m) = message {
+                    a.extend(["-m".into(), m.clone()]);
+                }
+                a
+            }
+            Self::Clean => v(&["clean", "-fd"]),
         }
     }
 
@@ -321,6 +341,20 @@ impl Repo {
     /// Whether git accepts `name` for a new tag, by the same rules.
     pub fn is_valid_tag_name(&self, name: &str) -> Result<bool, GitError> {
         self.is_valid_ref_name("refs/tags/", name)
+    }
+
+    /// What [`Action::Clean`] would remove, as `git clean -nd` lists it: a
+    /// folder with nothing tracked counts once, with its trailing `/`.
+    /// Blocks on git.
+    pub fn clean_preview(&self) -> Result<Vec<String>, GitError> {
+        let mut cmd = self.git().command(Some(self.root()));
+        cmd.args(["-c", "core.quotePath=false", "clean", "-nd"]);
+        let out = self.git().run(cmd)?;
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|l| l.strip_prefix("Would remove "))
+            .map(str::to_string)
+            .collect())
     }
 
     fn is_valid_ref_name(&self, prefix: &str, name: &str) -> Result<bool, GitError> {
