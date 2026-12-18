@@ -76,7 +76,17 @@ impl Running {
         // A pull is a fetch and then a merge.
         let pull = rest.iter().any(|a| a.network() == Some(Network::Fetch))
             && rest.iter().any(|a| a.network().is_none());
-        push || pull
+        // Also once the fetch of a pull is done: its merge still runs.
+        push || pull || self.merging()
+    }
+
+    /// The merge of a pull, once its fetch is done: it cannot be cancelled
+    /// and the strip says "Merging…" (story 3).
+    pub fn merging(&self) -> bool {
+        self.action().is_some_and(|a| a.network().is_none())
+            && self.actions[..self.current.min(self.actions.len())]
+                .iter()
+                .any(|a| a.network() == Some(Network::Fetch))
     }
 
     /// Whether the action that runs is a push: cancelled, its result is
@@ -150,10 +160,12 @@ impl RepoView {
             .unwrap_or_default()
             .to_string();
         let (text, percent) = match &r.progress {
+            _ if r.merging() => (tr!("network.merging"), None),
             Some(p) => (phase_text(p), p.percent),
             None => (tr!("network.connecting", remote = remote), None),
         };
-        let hint = r.progress.is_none() && r.started.elapsed() >= CREDENTIALS_HINT_AFTER;
+        let hint =
+            !r.merging() && r.progress.is_none() && r.started.elapsed() >= CREDENTIALS_HINT_AFTER;
         let command: SharedString = r.command().into();
         let cancelling = r.cancel.is_cancelled();
         h_flex()
@@ -243,8 +255,9 @@ impl RepoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{Progress, phase_text};
+    use super::{Action, ActionEvent, CancelToken, Progress, Running, phase_text};
     use crate::i18n::tr;
+    use ramal_git::PullFf;
 
     fn progress(phase: &str, remote: bool) -> Progress {
         Progress {
@@ -269,5 +282,34 @@ mod tests {
             tr!("network.remote_phase", phase = resolving)
         );
         assert_eq!(phase_text(&progress("Frobnicating", false)), "Frobnicating");
+    }
+
+    #[test]
+    fn the_merge_of_a_pull_cannot_be_cancelled_and_closing_asks_first() {
+        let pull = vec![
+            Action::FetchUpstream {
+                remote: "origin".into(),
+                branch: "main".into(),
+                tracking: "refs/remotes/origin/main".into(),
+            },
+            Action::MergeUpstream {
+                upstream: "origin/main".into(),
+                ff: PullFf::Default,
+            },
+        ];
+        let mut r = Running::new(pull, CancelToken::new());
+        assert!(r.cancellable() && !r.merging() && !r.is_push());
+        assert!(r.close_needs_confirmation());
+        r.apply(ActionEvent::Started(1));
+        assert!(r.merging());
+        assert!(!r.cancellable(), "the merge is not cancelled half-way");
+        assert!(r.close_needs_confirmation());
+
+        // A merge on its own is not a pull.
+        let merge = vec![Action::Merge {
+            rev: "topic".into(),
+            no_ff: false,
+        }];
+        assert!(!Running::new(merge, CancelToken::new()).merging());
     }
 }

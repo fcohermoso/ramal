@@ -21,6 +21,8 @@ pub(super) struct OperationState {
     conflicts: Vec<String>,
     /// `merge.tool`, read while there are conflicts.
     merge_tool: Option<String>,
+    /// Untracked files among the uncommitted ones (PRD 01, story 46).
+    untracked: usize,
 }
 
 impl RepoView {
@@ -32,6 +34,11 @@ impl RepoView {
     /// The files in conflict, as last read.
     pub fn conflicts(&self) -> &[String] {
         &self.op.conflicts
+    }
+
+    /// The untracked files among the uncommitted ones, as last read.
+    pub fn untracked(&self) -> usize {
+        self.op.untracked
     }
 
     /// The operation that keeps checkout, merge, cherry-pick, revert,
@@ -56,6 +63,7 @@ impl RepoView {
             operation: state.operation,
             conflicts: state.conflicts,
             merge_tool,
+            untracked: state.untracked,
         };
     }
 

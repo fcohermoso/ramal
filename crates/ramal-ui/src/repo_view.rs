@@ -13,6 +13,8 @@ mod operation;
 mod refresh;
 mod scrollbar;
 mod stash;
+mod sync;
+mod uncommitted;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -242,6 +244,8 @@ pub struct RepoView {
     dialog_choices: DialogChoices,
     /// The remotes of the repo, as last loaded (story 44).
     remotes: Vec<String>,
+    /// Upstreams and counters for Pull and Push (PRD 01, story 15).
+    sync: Option<ramal_git::SyncState>,
     /// The operation in progress and the files in conflict.
     op: operation::OperationState,
     /// Prune, Prune tags and the periodic fetch of the repo.
@@ -306,6 +310,7 @@ impl RepoView {
             dialog: None,
             dialog_choices: DialogChoices::default(),
             remotes: Vec::new(),
+            sync: None,
             op: Default::default(),
             fetch: FetchChoices::default(),
             periodic: Default::default(),
@@ -1036,9 +1041,17 @@ impl RepoView {
             let head = h.head_row();
             let lane = head.map_or(0, |r| h.graph_row(r).lane);
             let line_down = head == Some(0);
+            let view = cx.entity().downgrade();
             return row
                 .id("uncommitted")
                 .test_support()
+                .context_menu(move |menu, _, cx| match view.upgrade() {
+                    Some(v) => {
+                        let m = v.read(cx).menu_changes();
+                        Self::uncommitted_menu(menu, m, view.clone())
+                    }
+                    None => menu,
+                })
                 .text_color(theme.muted_foreground)
                 .child(
                     div()

@@ -209,6 +209,7 @@ impl RepoView {
             )
             .child(div().flex_1())
             .child(self.render_fetch(cx))
+            .child(self.render_sync(cx))
             .into_any_element()
     }
 

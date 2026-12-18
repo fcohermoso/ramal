@@ -31,9 +31,9 @@ fn sample() -> AppState {
         },
         detail_height: Some(420.0),
         dialogs: DialogChoices {
-            force_delete: true,
             merge_no_ff: false,
             reinstate_index: true,
+            stash_untracked: false,
         },
         ..AppState::default()
     };
@@ -73,8 +73,7 @@ fn without_a_file_the_state_is_empty() {
     assert!(s.tabs.is_empty());
     assert!(s.diff.side_by_side, "the first diff is side by side");
     assert_eq!(s.diff.inline, InlineMarks::Words);
-    // Dialogs start as neo's: no forced delete, a merge commit always.
-    assert!(!s.dialogs.force_delete);
+    // Dialogs start as neo's: a merge commit always.
     assert!(s.dialogs.merge_no_ff);
 }
 
@@ -113,6 +112,22 @@ fn fields_missing_from_an_older_file_take_their_defaults() {
     assert_eq!(s.recents, Recents::default());
     assert!(s.diff.side_by_side);
     assert!(s.dialogs.merge_no_ff);
+}
+
+#[test]
+fn a_force_delete_remembered_by_an_older_version_is_ignored() {
+    // PRD 01, story 47: destructive options always start safe.
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    std::fs::create_dir_all(dir.path().join("Ramal")).unwrap();
+    std::fs::write(
+        f.path(),
+        r#"{"tabs": ["/repos/a"], "dialogs": {"force_delete": true, "merge_no_ff": false}}"#,
+    )
+    .unwrap();
+    let s = f.load();
+    assert_eq!(s.tabs, [PathBuf::from("/repos/a")], "the file still loads");
+    assert!(!s.dialogs.merge_no_ff);
 }
 
 fn listed(r: &Recents) -> Vec<(String, bool)> {
@@ -175,4 +190,17 @@ fn a_repo_fetches_without_prune_and_with_the_periodic_fetch_until_told_otherwise
     assert!(!s.fetch.prune);
     assert!(!s.fetch.prune_tags);
     assert!(s.fetch.periodic);
+}
+
+#[test]
+fn include_untracked_starts_ticked_also_in_an_older_file() {
+    // PRD 01, story 43.
+    assert!(DialogChoices::default().stash_untracked);
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    std::fs::create_dir_all(dir.path().join("Ramal")).unwrap();
+    std::fs::write(f.path(), r#"{ "dialogs": { "merge_no_ff": false } }"#).unwrap();
+    let s = f.load();
+    assert!(s.dialogs.stash_untracked);
+    assert!(!s.dialogs.merge_no_ff);
 }
