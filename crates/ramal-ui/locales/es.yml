@@ -69,6 +69,13 @@ menu:
     reset: "Reset de la rama actual a este commit…"
     copy_hash: "Copiar hash del commit"
     copy_subject: "Copiar asunto del commit"
+  stash:
+    apply: "Aplicar el stash…"
+    create_branch: "Crear rama desde el stash…"
+    pop: "Pop del stash…"
+    drop: "Eliminar el stash…"
+    copy_name: "Copiar nombre del stash"
+    copy_hash: "Copiar hash del stash"
 
 dialog:
   invalid_branch: "No es un nombre de rama válido."
@@ -120,6 +127,17 @@ dialog:
     mixed: "Mixed: conserva los ficheros, pero no el índice"
     hard: "Hard: descarta todos los cambios"
     ok: "Sí, hacer reset"
+  stash:
+    apply: "¿Seguro que quieres aplicar el stash %{name}?"
+    apply_ok: "Sí, aplicar el stash"
+    pop: "¿Seguro que quieres hacer pop del stash %{name}? Se aplica y se elimina."
+    pop_ok: "Sí, hacer pop"
+    reinstate_index: "Restaurar el índice (Reinstate Index)"
+    drop: "¿Seguro que quieres eliminar el stash %{name}? No se puede deshacer."
+    drop_ok: "Sí, eliminar"
+    branch: "Escribe el nombre de la rama que se creará desde el stash %{name}:"
+    branch_ok: "Crear rama"
+    not_dropped: "El stash no se ha eliminado: sigue ahí después de resolver los conflictos."
 
 column:
   graph: "Grafo"
@@ -159,6 +177,10 @@ detail:
   date: "Fecha"
   committer: "Committer"
   binary: "binario"
+  stash: "Stash"
+  base: "Base"
+  untracked: "Sin seguimiento"
+  not_loaded: "sin cargar"
 
 diff:
   back: "← Grafo"

@@ -9,6 +9,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ramal_core::CommitDetail;
 use ramal_git::{ChangeKind, ChangedFile, Lines, ObjectId};
@@ -41,6 +42,8 @@ pub(crate) struct OpenDetail {
     pub target: Target,
     pub loaded: Loaded,
     pub tree: Option<FileTree>,
+    /// The untracked files of a stash, apart (PRD 01, story 39).
+    pub untracked: Option<FileTree>,
     pub collapsed: HashSet<String>,
 }
 
@@ -50,6 +53,7 @@ impl OpenDetail {
             target,
             loaded: Loaded::Loading,
             tree: None,
+            untracked: None,
             collapsed: HashSet::new(),
         }
     }
@@ -62,9 +66,18 @@ impl OpenDetail {
         }
     }
 
+    fn untracked_files(&self) -> &[ChangedFile] {
+        match &self.loaded {
+            Loaded::Commit(d) => &d.untracked,
+            _ => &[],
+        }
+    }
+
     pub fn set_loaded(&mut self, loaded: Loaded) {
         self.loaded = loaded;
         self.tree = Some(FileTree::new(self.files()));
+        let untracked = self.untracked_files();
+        self.untracked = (!untracked.is_empty()).then(|| FileTree::new(untracked));
     }
 }
 
@@ -98,7 +111,10 @@ impl RepoView {
                         .child(t_count!("detail.changed_files", f.len())),
                 )
                 .into_any_element(),
-            Loaded::Commit(d) => self.render_summary(d, cx),
+            Loaded::Commit(d) => match self.open_stash() {
+                Some(n) => self.render_stash_summary(d, n, cx),
+                None => self.render_summary(d, cx),
+            },
         };
         let files = self.render_files(open, cx);
         h_flex()
@@ -224,13 +240,52 @@ impl RepoView {
             return div().into_any_element();
         };
         let files = open.files();
-        if files.is_empty() {
+        let untracked = open.untracked.as_ref().map(|t| (t, open.untracked_files()));
+        if files.is_empty() && untracked.is_none() {
             return div()
                 .text_color(theme.muted_foreground)
                 .child(tr!("detail.no_files"))
                 .into_any_element();
         }
-        let rows = tree.rows(&open.collapsed);
+        v_flex()
+            .child(self.render_tree(tree, files, &open.collapsed, "", cx))
+            .when_some(untracked, |d, (tree, files)| {
+                d.child(
+                    div()
+                        .id("detail-untracked")
+                        .test_support()
+                        .pt_2()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(tr!("detail.untracked")),
+                )
+                .child(self.render_tree(
+                    tree,
+                    files,
+                    &open.collapsed,
+                    UNTRACKED,
+                    cx,
+                ))
+            })
+            .into_any_element()
+    }
+
+    /// The rows of a file tree. `group` goes before the ids of its rows and
+    /// the keys of its folders, so two trees of one detail stay apart.
+    fn render_tree(
+        &self,
+        tree: &FileTree,
+        files: &[ChangedFile],
+        collapsed: &HashSet<String>,
+        group: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let collapsed: HashSet<String> = collapsed
+            .iter()
+            .filter_map(|k| k.strip_prefix(group))
+            .map(str::to_string)
+            .collect();
+        let rows = tree.rows(&collapsed);
         v_flex()
             .children(rows.into_iter().map(|row| {
                 let line = h_flex().h(px(22.)).gap_2();
@@ -243,13 +298,13 @@ impl RepoView {
                         added,
                         deleted,
                     } => line
-                        .id(SharedString::from(format!("folder:{path}")))
+                        .id(SharedString::from(format!("{group}folder:{path}")))
                         .test_support()
                         .pl(px(depth as f32 * 14.))
                         .cursor_pointer()
                         .hover(|d| d.bg(theme.list_hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_folder(&path, cx);
+                            this.toggle_folder(&format!("{group}{path}"), cx);
                         }))
                         .child(div().w(px(10.)).child(if expanded { "▾" } else { "▸" }))
                         .child(
@@ -277,7 +332,7 @@ impl RepoView {
                             None => name,
                         };
                         let path = f.path.clone();
-                        line.id(SharedString::from(format!("file:{}", f.path)))
+                        line.id(SharedString::from(format!("{group}file:{}", f.path)))
                             .test_support()
                             .cursor_pointer()
                             .hover(|d| d.bg(theme.list_hover))
@@ -295,6 +350,9 @@ impl RepoView {
             .into_any_element()
     }
 }
+
+/// The group of the untracked files of a stash.
+const UNTRACKED: &str = "untracked:";
 
 fn counts(theme: &gpui_kit::component::Theme, lines: Lines) -> AnyElement {
     match lines {

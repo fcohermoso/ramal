@@ -49,6 +49,8 @@ pub enum Shape {
         colour: u8,
         head: bool,
     },
+    /// A stash (PRD 01, story 36).
+    Square { centre: Point, colour: u8 },
 }
 
 /// Shapes of `row`, lines first and the vertex last, so it is drawn on top.
@@ -91,6 +93,17 @@ pub fn row_shapes(row: &Row, style: GraphStyle, m: Metrics, head: bool, last: bo
         colour: row.colour,
         head,
     });
+    out
+}
+
+/// Shapes of a stash row: the lines of [`row_shapes`] and a square vertex.
+pub fn stash_row_shapes(row: &Row, style: GraphStyle, m: Metrics, last: bool) -> Vec<Shape> {
+    let mut out = row_shapes(row, style, m, false, last);
+    if let Some(v) = out.last_mut()
+        && let Shape::Vertex { centre, colour, .. } = *v
+    {
+        *v = Shape::Square { centre, colour };
+    }
     out
 }
 

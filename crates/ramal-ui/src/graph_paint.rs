@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use ramal_graph::{Lane, Row};
 
-use crate::graph_shapes::{GraphStyle, Metrics, Point, Shape, row_shapes};
+use crate::graph_shapes::{GraphStyle, Metrics, Point, Shape, row_shapes, stash_row_shapes};
 
 pub const LANE_WIDTH: f32 = 16.0;
 pub const ROW_HEIGHT: f32 = 24.0;
@@ -35,17 +35,31 @@ fn at(b: &Bounds<Pixels>, p: Point) -> gpui_kit::Point<Pixels> {
     point(b.origin.x + px(p.0), b.origin.y + px(p.1))
 }
 
+/// What a row of the graph is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Vertex {
+    Commit,
+    /// HEAD points at it: drawn hollow.
+    Head,
+    /// Drawn as a square.
+    Stash,
+}
+
 /// Paints one commit row. `bg` fills the HEAD vertex, drawn hollow.
 pub fn paint_row(
     row: &Row,
     look: Look<'_>,
-    head: bool,
+    vertex: Vertex,
     last: bool,
     bg: Hsla,
     bounds: Bounds<Pixels>,
     window: &mut Window,
 ) {
-    for shape in row_shapes(row, look.style, METRICS, head, last) {
+    let shapes = match vertex {
+        Vertex::Stash => stash_row_shapes(row, look.style, METRICS, last),
+        v => row_shapes(row, look.style, METRICS, v == Vertex::Head, last),
+    };
+    for shape in shapes {
         paint_shape(&shape, look.palette, bg, &bounds, window);
     }
 }
@@ -105,6 +119,18 @@ fn paint_shape(shape: &Shape, palette: &[u32], bg: Hsla, b: &Bounds<Pixels>, win
                 if head { bg } else { col },
                 px(if head { STROKE } else { 0.0 }),
                 col,
+                BorderStyle::default(),
+            ));
+        }
+        Shape::Square { centre, colour: c } => {
+            let r = VERTEX_RADIUS;
+            let o = at(b, (centre.0 - r, centre.1 - r));
+            window.paint_quad(quad(
+                Bounds::new(o, size(px(2.0 * r), px(2.0 * r))),
+                px(1.0),
+                colour(palette, c),
+                px(0.0),
+                colour(palette, c),
                 BorderStyle::default(),
             ));
         }
