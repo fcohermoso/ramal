@@ -76,7 +76,9 @@ fn a_network_action_offers_ramals_askpass_and_gcm_the_window() {
     let env = fetch_env(&t, dir.path(), &prompting(true));
     assert_eq!(get(&env, "RAMAL_ASKPASS_TOKEN"), Some("abc"));
     assert_eq!(get(&env, "GCM_MODAL_PARENTHWND"), Some("1234"));
-    assert_eq!(get(&env, "GCM_INTERACTIVE"), None);
+    if !user_has("GCM_INTERACTIVE") {
+        assert_eq!(get(&env, "GCM_INTERACTIVE"), None);
+    }
     assert_eq!(get(&env, "GIT_TERMINAL_PROMPT"), Some("0"));
     if !user_has("GIT_ASKPASS") && !user_has("SSH_ASKPASS") {
         assert_eq!(get(&env, "GIT_ASKPASS"), Some(PROGRAM));

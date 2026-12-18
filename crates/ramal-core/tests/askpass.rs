@@ -229,7 +229,10 @@ mod queue {
         let first = var(&t, "RAMAL_ASKPASS_TOKEN").unwrap();
         assert_eq!(var(&t, "RAMAL_ASKPASS_SOCKET").as_deref(), Some("sock"));
         assert_eq!(var(&t, "GCM_MODAL_PARENTHWND").as_deref(), Some("77"));
-        assert_eq!(var(&t, "GCM_INTERACTIVE"), None);
+        // Unless the environment of the tests has its own (CI runners do).
+        if std::env::var_os("GCM_INTERACTIVE").is_none() {
+            assert_eq!(var(&t, "GCM_INTERACTIVE"), None);
+        }
         // The action is over: its token no longer asks.
         assert_eq!(askpass.answer(&first, "Password for 'x': ".into()), None);
 
