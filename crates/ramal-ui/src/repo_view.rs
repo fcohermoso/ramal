@@ -11,6 +11,7 @@ mod filters;
 mod network;
 mod operation;
 mod refresh;
+mod remote;
 mod scrollbar;
 mod stash;
 mod sync;

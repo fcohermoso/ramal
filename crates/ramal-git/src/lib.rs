@@ -46,5 +46,5 @@ pub use refs::{GitRef, RefKind, Refs, parse_show_ref, show_ref_command};
 pub use repo::{CommitGraph, Fingerprint, Repo};
 pub use stash::{Stash, parse_stash_list, stash_list_command};
 pub use status::{count_status_entries, count_untracked, status_command};
-pub use sync::{PullFf, PushMode, SyncState, Upstream};
+pub use sync::{PullFf, PushMode, SyncState, Upstream, split_remote_branch};
 pub use version::{GitVersion, MIN_GIT_VERSION};
