@@ -50,3 +50,18 @@ fn an_empty_repo_has_a_fingerprint() {
     let r = ramal_git::Repo::open(t.git_exe(), t.path()).unwrap();
     assert_eq!(r.fingerprint().unwrap(), r.fingerprint().unwrap());
 }
+
+#[test]
+fn stashing_and_dropping_any_stash_change_it() {
+    let (mut t, r) = repo();
+    t.write("a.txt", "a");
+    t.stash("one", true);
+    let one = r.fingerprint().unwrap();
+    t.write("b.txt", "b");
+    t.stash("two", true);
+    let two = r.fingerprint().unwrap();
+    assert_ne!(one, two, "a new stash");
+    // Only the reflog of refs/stash changes: the ref stays.
+    t.git(&["stash", "drop", "-q", "stash@{1}"]);
+    assert_ne!(r.fingerprint().unwrap(), two, "dropping an older stash");
+}
