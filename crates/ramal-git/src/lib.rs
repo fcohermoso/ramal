@@ -8,6 +8,7 @@ mod error;
 mod git;
 mod locate;
 mod log;
+mod network;
 mod object_id;
 mod parse;
 mod progress;
@@ -16,7 +17,7 @@ mod repo;
 mod status;
 mod version;
 
-pub use action::{Action, ActionError, ResetMode};
+pub use action::{Action, ActionError, Network, ResetMode};
 pub use detail::{
     ChangeKind, ChangedFile, CommitSummary, FileChange, Lines, NumStat, commit_summary_command,
     merge_changes, name_status_command, numstat_command, parse_commit_summary, parse_name_status,
@@ -30,6 +31,7 @@ pub use error::GitError;
 pub use git::Git;
 pub use locate::{Candidate, LocateEnv, Platform};
 pub use log::{LOG_FORMAT, LogReader, LogRecord, LogScope, log_command, parse_log_record};
+pub use network::CancelToken;
 pub use object_id::ObjectId;
 pub use parse::ParseError;
 pub use progress::{Progress, ProgressEvent, ProgressParser};

@@ -68,6 +68,15 @@ pub enum Action {
     },
 }
 
+/// What a network action does with the remote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Network {
+    /// Only brings: cancelling it is safe.
+    Fetch,
+    /// Sends: once cancelled, the remote may have it or not.
+    Push,
+}
+
 /// What `git reset` keeps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ResetMode {
@@ -161,6 +170,33 @@ impl Action {
         line
     }
 
+    /// Whether it talks to a remote, and how: network actions show their
+    /// progress and can be cancelled (PRD 01, stories 1-9).
+    pub fn network(&self) -> Option<Network> {
+        match self {
+            Self::PushTag { .. } => Some(Network::Push),
+            _ => None,
+        }
+    }
+
+    /// The remote a network action talks to.
+    pub fn remote(&self) -> Option<&str> {
+        match self {
+            Self::PushTag { remote, .. } => Some(remote),
+            _ => None,
+        }
+    }
+
+    /// The arguments Ramal runs: [`Self::args`], with `--progress` for a
+    /// network action (git writes no progress to a pipe without it).
+    pub fn run_args(&self) -> Vec<String> {
+        let mut args = self.args();
+        if self.network().is_some() {
+            args.insert(1, "--progress".into());
+        }
+        args
+    }
+
     fn command(&self, git: &Git, repo: &Repo) -> Command {
         let mut cmd = git.command(Some(repo.root()));
         cmd.args(self.args());
@@ -174,6 +210,8 @@ impl Action {
 pub struct ActionError {
     pub command: String,
     pub output: String,
+    /// Stopped with Cancel (a network action): not a failure of git.
+    pub cancelled: bool,
 }
 
 impl std::fmt::Display for ActionError {
@@ -185,11 +223,16 @@ impl std::fmt::Display for ActionError {
 impl std::error::Error for ActionError {}
 
 impl Repo {
-    /// Runs `action` to completion. Blocks on git.
+    /// Runs `action` to completion. Blocks on git. A network action goes
+    /// through [`Self::run_network_action`], without progress.
     pub fn run_action(&self, action: &Action) -> Result<String, ActionError> {
+        if action.network().is_some() {
+            return self.run_network_action(action, &crate::CancelToken::new(), |_| {});
+        }
         let fail = |output: String| ActionError {
             command: action.command_line(),
             output,
+            cancelled: false,
         };
         let out = action
             .command(self.git(), self)
