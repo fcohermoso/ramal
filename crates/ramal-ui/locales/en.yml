@@ -164,6 +164,44 @@ detail:
   committer: "Committer"
   binary: "binary"
 
+# The operation in progress: a merge, cherry-pick or revert that git stopped.
+operation:
+  merge: "Merging %{source} into %{target}"
+  merge_source: "Merging %{source}"
+  merge_unknown: "Merge in progress"
+  cherry_pick: "Cherry-picking %{commit}"
+  cherry_pick_unknown: "Cherry-pick in progress"
+  revert: "Reverting %{commit}"
+  revert_unknown: "Revert in progress"
+  # Where a sequence of commits is.
+  step: "%{current} of %{total}"
+  conflicts: { one: "%{count} file in conflict", other: "%{count} files in conflict" }
+  no_conflicts: "No conflicts left"
+  continue: "Continue"
+  skip: "Skip"
+  abort: "Abort"
+  resolve_first:
+    one: "Resolve %{count} conflict to continue"
+    other: "Resolve %{count} conflicts to continue"
+  abort_ok: "Yes, abort"
+  abort_ask:
+    merge: "The changes of the merge will be discarded."
+    cherry_pick: "The changes of the cherry-pick will be discarded."
+    revert: "The changes of the revert will be discarded."
+  # Why a menu entry is disabled.
+  blocked:
+    merge: "A merge is in progress"
+    cherry_pick: "A cherry-pick is in progress"
+    revert: "A revert is in progress"
+
+conflicts:
+  title: "In Conflict"
+  open: "Open"
+  mergetool: "Open Mergetool"
+  resolve: "Mark Resolved"
+  markers_ask: "%{path} still has conflict markers (<<<<<<<, =======, >>>>>>>). Mark it resolved anyway?"
+  markers_ok: "Yes, mark resolved"
+
 diff:
   back: "← Graph"
   back_hint: "Back to the graph (Esc)"
