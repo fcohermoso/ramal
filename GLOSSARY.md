@@ -89,7 +89,7 @@ El fetch que Ramal lanza solo, cada cierto tiempo, en la pestaña activa con la 
 _Avoid_: auto-fetch, fetch en segundo plano
 
 **Operación en curso**:
-Un rebase, merge, cherry-pick o revert que git ha detenido (por conflicto o por un `edit`) y que espera Continuar, Saltar o Abortar; Ramal lo detecta por el estado de `.git`, aunque se haya empezado fuera de la app.
+Un rebase, merge, squash, cherry-pick o revert que se ha quedado a medias (por un conflicto, por un `edit` o porque se pidió sin commit) y que espera Continuar, Saltar o Abortar; Ramal lo detecta por el estado de `.git`, aunque se haya empezado fuera de la app.
 _Avoid_: estado de conflicto, rebase pendiente
 
 **Lista del rebase**:
