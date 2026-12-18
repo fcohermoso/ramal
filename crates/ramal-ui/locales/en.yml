@@ -153,6 +153,27 @@ dialog:
     # Shown over git's output when a pop stops with conflicts.
     not_dropped: "The stash was not dropped: it is still there after resolving the conflicts."
 
+# Remote branches (PRD 01, stories 20-24).
+remote_branch:
+  delete: "Delete Remote Branch…"
+  fetch_into: "Fetch into local branch…"
+  pull_into: "Pull into current branch…"
+  delete_ask: "Are you sure you want to delete the remote branch %{name}? It is deleted on %{remote}."
+  delete_ok: "Yes, delete"
+  # The tick box of Delete Branch when the branch has an upstream.
+  delete_too: "Also delete %{name} on the remote"
+  fetch_into_ask: "Are you sure you want to fetch the remote branch %{name} into the local branch %{local}?"
+  force_fetch: "Force Fetch"
+  fetch_into_ok: "Yes, fetch"
+  pull_into_ask: "Are you sure you want to pull the remote branch %{name} into the current branch %{branch}?"
+  pull_into_ok: "Yes, pull"
+  checkout_exists: "A local branch %{local} already exists. What would you like to do with %{name}?"
+  checkout_and_pull: "Checkout the existing branch and pull (fast-forward only)"
+  checkout_new_name: "Checkout as a new branch with another name"
+  name_taken: "A branch with this name already exists."
+  # Shown over git's output when the pull of Checkout and pull fails.
+  not_pulled: "%{branch} was checked out, but it cannot fast-forward to %{remote}: nothing was merged."
+
 column:
   graph: "Graph"
   description: "Description"

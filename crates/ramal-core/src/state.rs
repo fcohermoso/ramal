@@ -129,6 +129,8 @@ pub struct DialogChoices {
     /// "Include Untracked" in Stash of the uncommitted changes (PRD 01,
     /// story 43).
     pub stash_untracked: bool,
+    /// "No fast-forward" in Pull into current branch (PRD 01, story 23).
+    pub pull_no_ff: bool,
 }
 
 impl Default for DialogChoices {
@@ -137,6 +139,7 @@ impl Default for DialogChoices {
             merge_no_ff: true,
             reinstate_index: false,
             stash_untracked: true,
+            pull_no_ff: false,
         }
     }
 }

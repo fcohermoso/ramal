@@ -143,6 +143,21 @@ pub enum Action {
     /// Removes the untracked files and folders, never the ignored ones
     /// (story 45).
     Clean,
+    /// Deletes `branch` on `remote` (PRD 01, story 20); git drops its
+    /// remote-tracking ref too.
+    DeleteRemoteBranch {
+        remote: String,
+        branch: String,
+    },
+    /// Fetch into local branch (story 22): moves the local branch `local`,
+    /// never the current one, to `branch` of `remote`. Only a fast-forward
+    /// unless `force` (Force Fetch).
+    FetchInto {
+        remote: String,
+        branch: String,
+        local: String,
+        force: bool,
+    },
 }
 
 /// What a network action does with the remote.
@@ -304,6 +319,25 @@ impl Action {
                 a
             }
             Self::Clean => v(&["clean", "-fd"]),
+            Self::DeleteRemoteBranch { remote, branch } => vec![
+                "push".into(),
+                remote.clone(),
+                "--delete".into(),
+                format!("refs/heads/{branch}"),
+            ],
+            Self::FetchInto {
+                remote,
+                branch,
+                local,
+                force,
+            } => vec![
+                "fetch".into(),
+                remote.clone(),
+                format!(
+                    "{}refs/heads/{branch}:refs/heads/{local}",
+                    if *force { "+" } else { "" }
+                ),
+            ],
         }
     }
 
@@ -325,8 +359,12 @@ impl Action {
     /// progress and can be cancelled (PRD 01, stories 1-9).
     pub fn network(&self) -> Option<Network> {
         match self {
-            Self::PushTag { .. } | Self::Push { .. } => Some(Network::Push),
-            Self::Fetch { .. } | Self::FetchUpstream { .. } => Some(Network::Fetch),
+            Self::PushTag { .. } | Self::Push { .. } | Self::DeleteRemoteBranch { .. } => {
+                Some(Network::Push)
+            }
+            Self::Fetch { .. } | Self::FetchUpstream { .. } | Self::FetchInto { .. } => {
+                Some(Network::Fetch)
+            }
             _ => None,
         }
     }
@@ -337,7 +375,9 @@ impl Action {
             Self::PushTag { remote, .. }
             | Self::Push { remote, .. }
             | Self::Fetch { remote, .. }
-            | Self::FetchUpstream { remote, .. } => Some(remote),
+            | Self::FetchUpstream { remote, .. }
+            | Self::DeleteRemoteBranch { remote, .. }
+            | Self::FetchInto { remote, .. } => Some(remote),
             _ => None,
         }
     }

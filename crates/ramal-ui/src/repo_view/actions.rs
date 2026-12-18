@@ -101,6 +101,20 @@ pub(super) enum Ask {
     Clean {
         files: Option<usize>,
     },
+    /// Remote branches (PRD 01, stories 20, 22 and 23): `branch` of
+    /// `remote`.
+    DeleteRemoteBranch {
+        remote: String,
+        branch: String,
+    },
+    FetchInto {
+        remote: String,
+        branch: String,
+    },
+    PullInto {
+        remote: String,
+        branch: String,
+    },
 }
 
 /// The kinds of `git reset`, in the order the dialog lists them, and the keys
@@ -129,6 +143,8 @@ pub(super) struct Dialog {
     choice: Option<usize>,
     /// The message of a new tag.
     message: Option<Entity<InputState>>,
+    /// Delete Branch's "Also delete it on the remote" (PRD 01, story 21).
+    pub(super) delete_too: Option<super::remote::DeleteToo>,
     focus: FocusHandle,
     _sub: Option<Subscription>,
 }
@@ -245,7 +261,12 @@ impl RepoView {
             }
             Err(e) => {
                 self.action_error = Some(e);
-                self.action_note = note;
+                // The note speaks of the last action of the sequence: the
+                // pull of a checkout and pull, not its checkout.
+                let last = running
+                    .as_ref()
+                    .is_none_or(|r| r.current + 1 >= r.actions.len());
+                self.action_note = note.filter(|_| last);
             }
             Ok(_) => {
                 if let Some(r) = &running {
@@ -263,8 +284,15 @@ impl RepoView {
         if self.is_busy() {
             return;
         }
+        // A local branch already has the name: Checkout and pull is offered
+        // first, and a new branch needs another name (PRD 01, story 24).
+        let existing = match &ask {
+            Ask::CheckoutRemote { remote_branch } => self.existing_local(remote_branch),
+            _ => None,
+        };
         let (value, check) = match &ask {
             Ask::Rename { from } => (Some(from.clone()), None),
+            Ask::CheckoutRemote { .. } if existing.is_some() => (Some(String::new()), None),
             Ask::CheckoutRemote { remote_branch } => (
                 Some(
                     remote_branch
@@ -291,6 +319,11 @@ impl RepoView {
             }
             Ask::StashApply { .. } => (None, Some(self.dialog_choices.reinstate_index)),
             Ask::StashChanges => (None, Some(self.dialog_choices.stash_untracked)),
+            // Force Fetch is destructive (story 47); No fast-forward is
+            // remembered.
+            Ask::FetchInto { .. } => (None, Some(false)),
+            Ask::PullInto { .. } => (None, Some(self.dialog_choices.pull_no_ff)),
+            Ask::DeleteRemoteBranch { .. } => (None, None),
             Ask::StashBranch { .. } => (Some(String::new()), None),
             Ask::AddTag { .. } | Ask::CreateBranch { .. } => (Some(String::new()), None),
             Ask::DeleteTag { .. }
@@ -317,6 +350,12 @@ impl RepoView {
                 .position(|(m, _)| *m == ResetMode::default()),
             // Mixed every time, never what was picked last (PRD 01, story 44).
             Ask::ResetChanges => Some(0),
+            // Checkout and pull (story 24).
+            Ask::CheckoutRemote { .. } if existing.is_some() => Some(0),
+            _ => None,
+        };
+        let delete_too = match &ask {
+            Ask::Delete { name } => self.delete_too(name),
             _ => None,
         };
         let tag = matches!(ask, Ask::AddTag { .. });
@@ -358,7 +397,12 @@ impl RepoView {
                         this.validate(name, tag, cx);
                     }
                 });
-                window.focus(&input.read(cx).focus_handle(cx), cx);
+                // Hidden while Checkout and pull is picked.
+                if existing.is_some() {
+                    window.focus(&focus, cx);
+                } else {
+                    window.focus(&input.read(cx).focus_handle(cx), cx);
+                }
                 self.validate(v, tag, cx);
                 (Some(input), Some(sub))
             }
@@ -379,6 +423,7 @@ impl RepoView {
             remotes,
             choice,
             message,
+            delete_too,
             focus,
             _sub: sub,
         });
@@ -425,6 +470,13 @@ impl RepoView {
     fn can_confirm(&self, cx: &App) -> bool {
         let Some(d) = &self.dialog else { return false };
         let named = d.input.is_none() || d.valid == Some(true) && name(d, cx).is_some();
+        // Checkout and pull needs no name; a new branch, one that is free
+        // (PRD 01, story 24).
+        let named = match (&d.ask, d.choice) {
+            (Ask::CheckoutRemote { .. }, Some(0)) => true,
+            (Ask::CheckoutRemote { .. }, _) => named && !self.name_taken(d, cx),
+            _ => named,
+        };
         let pushed = !matches!(d.ask, Ask::PushTag { .. } | Ask::PushBranch { .. })
             || d.remotes.iter().any(|(_, on)| *on);
         // Something to stash, and to clean once counted (PRD 01, story 46).
@@ -434,6 +486,24 @@ impl RepoView {
             _ => true,
         };
         !self.is_busy() && named && pushed && something
+    }
+
+    /// In the checkout of a remote branch whose name exists in local, the
+    /// name typed has the focus while it shows (PRD 01, story 24).
+    fn focus_checkout_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = &self.dialog else { return };
+        if !matches!(d.ask, Ask::CheckoutRemote { .. }) || d.choice.is_none() {
+            return;
+        }
+        match d.input.as_ref().filter(|_| d.choice == Some(1)) {
+            Some(i) => window.focus(&i.read(cx).focus_handle(cx), cx),
+            None => window.focus(&d.focus, cx),
+        }
+    }
+
+    /// The new branch typed is already a local branch.
+    fn name_taken(&self, d: &Dialog, cx: &App) -> bool {
+        name(d, cx).is_some_and(|n| self.local_branch_exists(&n))
     }
 
     fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -451,6 +521,35 @@ impl RepoView {
         let typed = name(&d, cx).unwrap_or_default();
         let check = d.check.unwrap_or(false);
         let choice = d.choice.unwrap_or(0);
+        // Remote branches (PRD 01, stories 20-24).
+        if let Some(actions) = self.remote_actions(&d.ask, check, cx) {
+            window.focus(&self.focus, cx);
+            self.run_all(actions, cx);
+            return;
+        }
+        if let Ask::Delete { name } = &d.ask
+            && d.delete_too.is_some()
+        {
+            let actions = Self::delete_branch_actions(&d, name.clone(), check);
+            window.focus(&self.focus, cx);
+            self.run_all(actions, cx);
+            return;
+        }
+        if let Ask::CheckoutRemote { remote_branch } = &d.ask
+            && d.choice == Some(0)
+            && let Some(local) = self.existing_local(remote_branch)
+        {
+            // If they have diverged the checkout stays and nothing merges.
+            let note = tr!(
+                "remote_branch.not_pulled",
+                branch = local,
+                remote = remote_branch
+            );
+            let actions = ramal_git::SyncState::checkout_and_pull(&local, remote_branch);
+            window.focus(&self.focus, cx);
+            self.run_noting(actions, Some(note), cx);
+            return;
+        }
         if let Ask::PushTag { name } = &d.ask {
             let actions = d
                 .remotes
@@ -574,12 +673,19 @@ impl RepoView {
                 mode: ResetMode::Hard,
             },
             Ask::Clean { .. } => Action::Clean,
+            Ask::DeleteRemoteBranch { .. } | Ask::FetchInto { .. } | Ask::PullInto { .. } => {
+                unreachable!("run above")
+            }
         };
         window.focus(&self.focus, cx);
         self.run(action, cx);
     }
 
-    fn remember_choice(&mut self, f: impl FnOnce(&mut DialogChoices), cx: &mut Context<Self>) {
+    pub(super) fn remember_choice(
+        &mut self,
+        f: impl FnOnce(&mut DialogChoices),
+        cx: &mut Context<Self>,
+    ) {
         let before = self.dialog_choices;
         f(&mut self.dialog_choices);
         if self.dialog_choices != before {
@@ -649,10 +755,16 @@ impl RepoView {
                     let v = v.read(cx);
                     (v.is_busy(), v.remotes.is_empty(), v.blocked())
                 });
+                // What a remote branch offers (PRD 01, stories 20-23).
+                let remote = (menu_label.kind == LabelKind::Remote)
+                    .then(|| view.upgrade())
+                    .flatten()
+                    .and_then(|v| v.read(cx).remote_menu(&menu_label.text));
                 let state = MenuState {
                     busy,
                     no_remotes,
                     blocked,
+                    remote,
                 };
                 label_menu(menu, &menu_label, state, view.clone())
             })
@@ -743,6 +855,18 @@ impl RepoView {
         let d = self.dialog.as_ref()?;
         let theme = cx.theme().clone();
         let (message, check_label, ok) = match &d.ask {
+            Ask::DeleteRemoteBranch { .. } | Ask::FetchInto { .. } | Ask::PullInto { .. } => {
+                self.remote_dialog_texts(&d.ask).unwrap_or_default()
+            }
+            Ask::CheckoutRemote { remote_branch } if d.choice.is_some() => (
+                tr!(
+                    "remote_branch.checkout_exists",
+                    local = self.existing_local(remote_branch).unwrap_or_default(),
+                    name = remote_branch
+                ),
+                None,
+                tr!("dialog.checkout_remote.ok"),
+            ),
             Ask::Rename { from } => (
                 tr!("dialog.rename.ask", name = from),
                 None,
@@ -897,6 +1021,10 @@ impl RepoView {
                 .iter()
                 .map(|(_, l)| tr!(*l).to_string())
                 .collect(),
+            Ask::CheckoutRemote { .. } if d.choice.is_some() => vec![
+                tr!("remote_branch.checkout_and_pull").into(),
+                tr!("remote_branch.checkout_new_name").into(),
+            ],
             _ => Vec::new(),
         };
         let message_label = if tag {
@@ -910,6 +1038,40 @@ impl RepoView {
             && self.tracked_changes() == 0;
         // No warning before anything is typed.
         let invalid = d.input.is_some() && d.valid == Some(false) && name(d, cx).is_some();
+        // The checkout of a remote branch whose name exists in local: the
+        // name goes under its choice (PRD 01, story 24).
+        let checkout_remote = matches!(d.ask, Ask::CheckoutRemote { .. });
+        let checkout_existing = checkout_remote && d.choice.is_some();
+        let taken = checkout_remote && !invalid && self.name_taken(d, cx);
+        let warning = |id: &'static str, text: SharedString| {
+            div()
+                .id(id)
+                .test_support()
+                .text_sm()
+                .text_color(theme.danger)
+                .child(text)
+                .into_any_element()
+        };
+        let name_field = |show: bool| -> Vec<AnyElement> {
+            let Some(i) = d.input.as_ref().filter(|_| show) else {
+                return Vec::new();
+            };
+            let mut field = vec![Input::new(i).id("dialog-input").into_any_element()];
+            if invalid {
+                field.push(warning(
+                    "dialog-invalid",
+                    if tag {
+                        tr!("dialog.invalid_tag")
+                    } else {
+                        tr!("dialog.invalid_branch")
+                    },
+                ));
+            }
+            if taken {
+                field.push(warning("dialog-taken", tr!("remote_branch.name_taken")));
+            }
+            field
+        };
         let can_confirm = self.can_confirm(cx);
         Some(
             div()
@@ -947,37 +1109,22 @@ impl RepoView {
                             }
                         }))
                         .child(div().child(message))
-                        .children(
-                            d.input
-                                .as_ref()
-                                .map(|i| Input::new(i).id("dialog-input").into_any_element()),
-                        )
-                        .when(invalid, |c| {
-                            c.child(
-                                div()
-                                    .id("dialog-invalid")
-                                    .test_support()
-                                    .text_sm()
-                                    .text_color(theme.danger)
-                                    .child(if tag {
-                                        tr!("dialog.invalid_tag")
-                                    } else {
-                                        tr!("dialog.invalid_branch")
-                                    }),
-                            )
-                        })
+                        .children(name_field(!checkout_existing))
                         .children(choices.into_iter().enumerate().map(|(i, label)| {
                             Radio::new(SharedString::from(format!("dialog-choice:{i}")))
                                 .label(label)
                                 .checked(d.choice == Some(i))
-                                .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                                .on_click(cx.listener(move |this, _: &bool, window, cx| {
                                     if let Some(d) = &mut this.dialog {
                                         d.choice = Some(i);
                                         cx.notify();
                                     }
+                                    this.focus_checkout_name(window, cx);
                                 }))
                                 .into_any_element()
                         }))
+                        // Another name, under its choice (PRD 01, story 24).
+                        .children(name_field(checkout_existing && d.choice == Some(1)))
                         .children(d.message.as_ref().map(|m| {
                             v_flex()
                                 .gap_1()
@@ -1013,6 +1160,7 @@ impl RepoView {
                                 }))
                                 .into_any_element()
                         }))
+                        .children(self.render_delete_too(d, cx))
                         .when(stash_nothing, |c| {
                             c.child(
                                 div()
@@ -1066,12 +1214,14 @@ fn name(d: &Dialog, cx: &App) -> Option<String> {
 type MenuAction = Rc<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
 
 /// What the menu of a label needs to know of the view.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct MenuState {
     busy: bool,
     no_remotes: bool,
     /// The operation in progress, which keeps some writes waiting.
     blocked: Option<OperationKind>,
+    /// The menu of a remote branch whose remote is known.
+    remote: Option<super::remote::RemoteMenu>,
 }
 
 fn label_menu(
@@ -1084,6 +1234,7 @@ fn label_menu(
         busy,
         no_remotes,
         blocked,
+        remote,
     } = state;
     let item = |label: SharedString, disabled: bool, f: MenuAction| {
         let view = view.clone();
@@ -1155,7 +1306,7 @@ fn label_menu(
         }
         LabelKind::Remote => {
             let n1 = name.clone();
-            menu.item(guarded(
+            let menu = menu.item(guarded(
                 tr!("menu.branch.checkout_remote"),
                 busy,
                 Rc::new(move |v, w, cx| {
@@ -1167,9 +1318,12 @@ fn label_menu(
                         cx,
                     )
                 }),
-            ))
-            .separator()
-            .item(copy(tr!("menu.branch.copy")))
+            ));
+            let menu = match &remote {
+                Some(r) => RepoView::remote_menu_items(menu, r, busy, blocked, view.clone()),
+                None => menu,
+            };
+            menu.separator().item(copy(tr!("menu.branch.copy")))
         }
         LabelKind::Tag => {
             let (n1, n2) = (name.clone(), name.clone());

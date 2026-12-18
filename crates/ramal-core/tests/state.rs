@@ -34,6 +34,7 @@ fn sample() -> AppState {
             merge_no_ff: false,
             reinstate_index: true,
             stash_untracked: false,
+            pull_no_ff: true,
         },
         ..AppState::default()
     };
@@ -203,4 +204,15 @@ fn include_untracked_starts_ticked_also_in_an_older_file() {
     let s = f.load();
     assert!(s.dialogs.stash_untracked);
     assert!(!s.dialogs.merge_no_ff);
+}
+
+#[test]
+fn no_fast_forward_of_pull_into_current_branch_starts_unticked_also_in_an_older_file() {
+    // PRD 01, story 23.
+    assert!(!DialogChoices::default().pull_no_ff);
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    std::fs::create_dir_all(dir.path().join("Ramal")).unwrap();
+    std::fs::write(f.path(), r#"{ "dialogs": { "merge_no_ff": true } }"#).unwrap();
+    assert!(!f.load().dialogs.pull_no_ff);
 }
