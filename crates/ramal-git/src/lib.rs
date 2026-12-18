@@ -13,6 +13,7 @@ mod operation;
 mod parse;
 mod refs;
 mod repo;
+mod stash;
 mod status;
 mod version;
 
@@ -38,5 +39,6 @@ pub use operation::{
 pub use parse::ParseError;
 pub use refs::{GitRef, RefKind, Refs, parse_show_ref, show_ref_command};
 pub use repo::{CommitGraph, Fingerprint, Repo};
+pub use stash::{Stash, parse_stash_list, stash_list_command};
 pub use status::{count_status_entries, status_command};
 pub use version::{GitVersion, MIN_GIT_VERSION};

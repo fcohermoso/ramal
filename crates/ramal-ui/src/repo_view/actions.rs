@@ -64,6 +64,17 @@ pub(super) enum Ask {
     Reset {
         commit: String,
     },
+    /// Apply, or Pop if `pop`, with Reinstate Index (PRD 01, story 40).
+    StashApply {
+        stash: String,
+        pop: bool,
+    },
+    StashDrop {
+        stash: String,
+    },
+    StashBranch {
+        stash: String,
+    },
     /// Abort of the operation in progress (story 32).
     AbortOperation {
         kind: OperationKind,
@@ -140,6 +151,17 @@ impl RepoView {
 
     /// Runs `actions` in order as one write, stopping at the first failure.
     fn run_all(&mut self, actions: Vec<Action>, cx: &mut Context<Self>) {
+        self.run_noting(actions, None, cx);
+    }
+
+    /// Like [`Self::run_all`]; if it fails, `note` is shown over what git
+    /// said.
+    fn run_noting(
+        &mut self,
+        actions: Vec<Action>,
+        note: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(q) = &self.actions else { return };
         let shown = actions
             .iter()
@@ -156,12 +178,14 @@ impl RepoView {
         }
         self.running = Some(shown);
         self.action_error = None;
+        self.action_note = None;
         self._tasks.push(cx.spawn(async move |this, cx| {
             let result = rx.recv().await;
             let _ = this.update(cx, |v, cx| {
                 v.running = None;
                 if let Ok(Err(e)) = result {
                     v.action_error = Some(e);
+                    v.action_note = note;
                 }
                 v.refresh(cx);
                 cx.notify();
@@ -190,6 +214,8 @@ impl RepoView {
             Ask::Merge { .. } | Ask::MergeCommit { .. } => {
                 (None, Some(self.dialog_choices.merge_no_ff))
             }
+            Ask::StashApply { .. } => (None, Some(self.dialog_choices.reinstate_index)),
+            Ask::StashBranch { .. } => (Some(String::new()), None),
             Ask::AddTag { .. } | Ask::CreateBranch { .. } => (Some(String::new()), None),
             Ask::DeleteTag { .. }
             | Ask::PushTag { .. }
@@ -197,6 +223,7 @@ impl RepoView {
             | Ask::CherryPick { .. }
             | Ask::Revert { .. }
             | Ask::Reset { .. }
+            | Ask::StashDrop { .. }
             | Ask::AbortOperation { .. }
             | Ask::MarkResolved { .. } => (None, None),
         };
@@ -328,6 +355,19 @@ impl RepoView {
             self.run_all(actions, cx);
             return;
         }
+        if let Ask::StashApply { stash, pop } = &d.ask {
+            self.remember_choice(|c| c.reinstate_index = check, cx);
+            let (stash, index) = (stash.clone(), check);
+            window.focus(&self.focus, cx);
+            if *pop {
+                // With conflicts git keeps the stash (PRD 01, story 41).
+                let note = tr!("dialog.stash.not_dropped");
+                self.run_noting(vec![Action::StashPop { stash, index }], Some(note), cx);
+            } else {
+                self.run(Action::StashApply { stash, index }, cx);
+            }
+            return;
+        }
         let action = match d.ask {
             Ask::Rename { from } => Action::RenameBranch { from, to: typed },
             Ask::CheckoutRemote { remote_branch } => Action::CheckoutRemote {
@@ -344,6 +384,9 @@ impl RepoView {
             }
             Ask::DeleteTag { name } => Action::DeleteTag { name },
             Ask::PushTag { .. } => unreachable!("pushed above"),
+            Ask::StashApply { .. } => unreachable!("applied above"),
+            Ask::StashDrop { stash } => Action::StashDrop { stash },
+            Ask::StashBranch { stash } => Action::StashBranch { name: typed, stash },
             Ask::AddTag { commit } => Action::AddTag {
                 name: typed,
                 commit,
@@ -514,9 +557,15 @@ impl RepoView {
                                 .label("×")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.action_error = None;
+                                    this.action_note = None;
                                     cx.notify();
                                 })),
                         ),
+                )
+                .children(
+                    self.action_note
+                        .clone()
+                        .map(|note| div().id("action-note").test_support().text_sm().child(note)),
                 )
                 .child(
                     div()
@@ -602,6 +651,26 @@ impl RepoView {
                 tr!("dialog.reset.ask", commit = short(commit)),
                 None,
                 tr!("dialog.reset.ok"),
+            ),
+            Ask::StashApply { stash, pop: false } => (
+                tr!("dialog.stash.apply", name = stash),
+                Some(tr!("dialog.stash.reinstate_index")),
+                tr!("dialog.stash.apply_ok"),
+            ),
+            Ask::StashApply { stash, pop: true } => (
+                tr!("dialog.stash.pop", name = stash),
+                Some(tr!("dialog.stash.reinstate_index")),
+                tr!("dialog.stash.pop_ok"),
+            ),
+            Ask::StashDrop { stash } => (
+                tr!("dialog.stash.drop", name = stash),
+                None,
+                tr!("dialog.stash.drop_ok"),
+            ),
+            Ask::StashBranch { stash } => (
+                tr!("dialog.stash.branch", name = stash),
+                None,
+                tr!("dialog.stash.branch_ok"),
             ),
             Ask::AbortOperation { kind } => (
                 super::operation::abort_question(*kind),

@@ -142,6 +142,8 @@ pub struct History {
     pub(crate) blocks: Arc<[Arc<Block>]>,
     pub(crate) refs: Arc<RefIndex>,
     pub(crate) branch: Option<Arc<str>>,
+    /// Rows of the stashes, in order, with the `n` of `stash@{n}`.
+    pub(crate) stashes: Arc<[(u32, u32)]>,
     pub(crate) len: usize,
     pub(crate) complete: bool,
 }
@@ -257,6 +259,21 @@ impl History {
         &self.refs.refs
     }
 
+    /// The `n` of `stash@{n}` if the row is a stash (PRD 01, story 36). Its
+    /// only parent is its commit base; its subject is the stash message.
+    pub fn stash(&self, row: usize) -> Option<usize> {
+        let k = self
+            .stashes
+            .binary_search_by_key(&(row as u32), |&(r, _)| r)
+            .ok()?;
+        Some(self.stashes[k].1 as usize)
+    }
+
+    /// The rows of the stashes, top first.
+    pub fn stash_rows(&self) -> impl Iterator<Item = usize> + '_ {
+        self.stashes.iter().map(|&(r, _)| r as usize)
+    }
+
     /// The only branch shown, by its full name; `None` when all are.
     pub fn branch(&self) -> Option<&str> {
         self.branch.as_deref()
@@ -290,5 +307,6 @@ impl History {
             .map(|b| b.heap_bytes() + 2 * size_of::<usize>())
             .sum::<usize>()
             + self.refs.heap_bytes()
+            + self.stashes.len() * size_of::<(u32, u32)>()
     }
 }

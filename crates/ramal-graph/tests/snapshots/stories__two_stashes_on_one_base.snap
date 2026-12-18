@@ -1,0 +1,11 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (two_stashes_on_one_base))
+---
+  *      S0 (stash) c1
+  |
+  | *    S1 (stash) c2
+ /|/|
+*        H c0  in 1>0 c1  in 2>0 c2
+|
+*        A c0

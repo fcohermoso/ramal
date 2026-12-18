@@ -54,6 +54,7 @@ fn log_output_and_its_parse() {
             LogScope {
                 remotes: true,
                 branch: None,
+                ..LogScope::default()
             },
         ))
         .unwrap();
@@ -98,6 +99,7 @@ fn log_without_remotes_leaves_remote_only_commits_out() {
                 LogScope {
                     remotes,
                     branch: None,
+                    ..LogScope::default()
                 },
             ))
             .unwrap();
@@ -192,6 +194,7 @@ fn log_of_one_branch_has_only_what_it_reaches() {
         let scope = LogScope {
             remotes,
             branch: Some(branch.to_string()),
+            ..LogScope::default()
         };
         let out = git.run(log_command(git, repo.path(), scope)).unwrap();
         let mut reader = LogReader::new(&out.stdout[..]);

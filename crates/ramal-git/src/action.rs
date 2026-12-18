@@ -67,6 +67,26 @@ pub enum Action {
         commit: String,
         mode: ResetMode,
     },
+    /// `stash` is its name, `stash@{n}`. `index`: Reinstate Index, which
+    /// restores what was staged as staged.
+    StashApply {
+        stash: String,
+        index: bool,
+    },
+    /// Apply, then drop the stash if it applied without conflicts.
+    StashPop {
+        stash: String,
+        index: bool,
+    },
+    StashDrop {
+        stash: String,
+    },
+    /// A new branch at the base of the stash, checked out, with the stash
+    /// applied and dropped.
+    StashBranch {
+        name: String,
+        stash: String,
+    },
     /// Goes on with the operation in progress, with the message git
     /// proposes: no editor opens (`GIT_EDITOR=true`).
     Continue {
@@ -162,6 +182,10 @@ impl Action {
                 a
             }
             Self::Reset { commit, mode } => v(&["reset", mode.flag(), commit]),
+            Self::StashApply { stash, index } => stash_args("apply", stash, *index),
+            Self::StashPop { stash, index } => stash_args("pop", stash, *index),
+            Self::StashDrop { stash } => v(&["stash", "drop", stash]),
+            Self::StashBranch { name, stash } => v(&["stash", "branch", name, stash]),
             Self::Continue { kind } => v(&[kind.command(), "--continue"]),
             Self::Skip { kind } => v(&[kind.command(), "--skip"]),
             Self::Abort { kind } => v(&[kind.command(), "--abort"]),
@@ -191,6 +215,16 @@ impl Action {
         }
         cmd
     }
+}
+
+/// `git stash apply|pop [--index] <stash>`.
+fn stash_args(verb: &str, stash: &str, index: bool) -> Vec<String> {
+    let mut a = vec!["stash".to_string(), verb.to_string()];
+    if index {
+        a.push("--index".into());
+    }
+    a.push(stash.to_string());
+    a
 }
 
 /// An action that git refused: the command as typed and everything git

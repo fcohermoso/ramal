@@ -3,7 +3,7 @@
 //! at x = 10n + 5 and the vertex sits at y = 10.
 
 use ramal_graph::{Edge, EdgeKind, Row};
-use ramal_ui::graph_shapes::{GraphStyle, Metrics, Shape, row_shapes};
+use ramal_ui::graph_shapes::{GraphStyle, Metrics, Shape, row_shapes, stash_row_shapes};
 
 const M: Metrics = Metrics {
     lane_width: 10.0,
@@ -176,4 +176,17 @@ fn the_head_vertex_is_marked() {
             head: true
         }]
     );
+}
+
+#[test]
+fn a_stash_has_the_same_lines_and_a_square_vertex() {
+    let r = row(1, 2, vec![edge(EdgeKind::Out, 1, 1, 2)]);
+    let mut lines = shapes(&r, GraphStyle::Rounded, true);
+    lines.pop();
+    let mut expected = lines;
+    expected.push(Shape::Square {
+        centre: (15.0, 10.0),
+        colour: 2,
+    });
+    assert_eq!(stash_row_shapes(&r, GraphStyle::Rounded, M, true), expected);
 }

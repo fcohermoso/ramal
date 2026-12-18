@@ -19,10 +19,13 @@ pub struct LogScope {
     /// Only what this ref reaches. Its full name (`refs/heads/main`), so
     /// that a tag with the same name is not taken for it.
     pub branch: Option<String>,
+    /// Commits whose history is loaded too when all branches are: the bases
+    /// of the stashes (PRD 01, story 38).
+    pub also: Vec<ObjectId>,
 }
 
-/// `git log -z --date-order --format=… --branches --tags [--remotes]`, or
-/// one branch instead of all of them.
+/// `git log -z --date-order --format=… --branches --tags [--remotes]
+/// [<also>…]`, or one branch instead of all of them.
 pub fn log_command(git: &Git, repo: &Path, scope: LogScope) -> Command {
     let mut cmd = git.command(Some(repo));
     cmd.args(["log", "-z", "--date-order", "--no-show-signature"]);
@@ -36,6 +39,7 @@ pub fn log_command(git: &Git, repo: &Path, scope: LogScope) -> Command {
             if scope.remotes {
                 cmd.arg("--remotes");
             }
+            cmd.args(scope.also.iter().map(ObjectId::to_string));
         }
     }
     cmd.arg("--");

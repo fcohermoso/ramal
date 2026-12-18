@@ -6,8 +6,8 @@ use gpui_kit::*;
 
 use crate::i18n::tr;
 use crate::{
-    About, CloseTab, OpenFolder, OpenPreferences, OpenWebsite, Quit, Refresh, ToggleGraphStyle,
-    ToggleRemotes,
+    About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, PreviousStash, Quit,
+    Refresh, ToggleGraphStyle, ToggleRemotes,
 };
 
 pub(crate) const WEBSITE: &str = "https://github.com/fcohermoso/ramal";
@@ -66,6 +66,9 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new(key("cmd-w", "ctrl-w"), CloseTab, None),
         KeyBinding::new(key("cmd-r", "ctrl-r"), Refresh, None),
         KeyBinding::new(key("cmd-,", "ctrl-,"), OpenPreferences, None),
+        // PRD 01, story 42.
+        KeyBinding::new(key("cmd-s", "ctrl-s"), NextStash, None),
+        KeyBinding::new(key("cmd-shift-s", "ctrl-shift-s"), PreviousStash, None),
     ]);
     cx.set_menus(menus());
     GlobalState::global_mut(cx).set_app_menus(menus().into_iter().map(Menu::owned).collect());
