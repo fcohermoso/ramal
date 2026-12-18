@@ -41,6 +41,11 @@ pub(super) enum Ask {
     PushTag {
         name: String,
     },
+    /// Push Branch… (PRD 01, story 18), from the menu of a local branch or
+    /// from Push when the current one has no upstream (story 17).
+    PushBranch {
+        branch: String,
+    },
     AddTag {
         commit: String,
     },
@@ -153,7 +158,7 @@ impl RepoView {
     /// Runs `actions` in order as one write, stopping at the first failure.
     /// Network actions report their progress and can be cancelled (PRD 01,
     /// stories 1-9); the view refreshes at the end, also after Cancel.
-    fn run_all(&mut self, actions: Vec<Action>, cx: &mut Context<Self>) {
+    pub(super) fn run_all(&mut self, actions: Vec<Action>, cx: &mut Context<Self>) {
         self.run_noting(actions, None, cx);
     }
 
@@ -253,7 +258,18 @@ impl RepoView {
                 ),
                 None,
             ),
-            Ask::Delete { .. } => (None, Some(self.dialog_choices.force_delete)),
+            // Destructive: always starts unticked (PRD 01, story 47).
+            Ask::Delete { .. } => (None, Some(false)),
+            // Set Upstream, ticked when the branch has none.
+            Ask::PushBranch { branch } => (
+                None,
+                Some(
+                    !self
+                        .sync
+                        .as_ref()
+                        .is_some_and(|s| s.upstreams.contains_key(branch)),
+                ),
+            ),
             Ask::Merge { .. } | Ask::MergeCommit { .. } => {
                 (None, Some(self.dialog_choices.merge_no_ff))
             }
@@ -273,6 +289,8 @@ impl RepoView {
         // Annotated, the first parent and Mixed, as neo.
         let choice = match &ask {
             Ask::AddTag { .. } => Some(0),
+            // Normal, always (story 47).
+            Ask::PushBranch { .. } => Some(0),
             Ask::CherryPick { sides, .. } | Ask::Revert { sides, .. } if sides.len() > 1 => Some(0),
             Ask::Reset { .. } => RESET_MODES
                 .iter()
@@ -282,8 +300,20 @@ impl RepoView {
         let tag = matches!(ask, Ask::AddTag { .. });
         let message = tag.then(|| cx.new(|cx| InputState::new(window, cx)));
         let remotes = match &ask {
-            Ask::PushTag { .. } => {
-                let first = if self.remotes.iter().any(|r| r == PUSH_REMOTE) {
+            Ask::PushTag { .. } | Ask::PushBranch { .. } => {
+                // A branch goes first to the remote of its upstream.
+                let upstream = match &ask {
+                    Ask::PushBranch { branch } => self
+                        .sync
+                        .as_ref()
+                        .and_then(|s| s.upstreams.get(branch))
+                        .map(|up| up.remote.as_str())
+                        .filter(|r| self.remotes.iter().any(|x| x == r)),
+                    _ => None,
+                };
+                let first = if let Some(r) = upstream {
+                    r
+                } else if self.remotes.iter().any(|r| r == PUSH_REMOTE) {
                     PUSH_REMOTE
                 } else {
                     self.remotes.first().map_or("", String::as_str)
@@ -365,7 +395,8 @@ impl RepoView {
     fn can_confirm(&self, cx: &App) -> bool {
         let Some(d) = &self.dialog else { return false };
         let named = d.input.is_none() || d.valid == Some(true) && name(d, cx).is_some();
-        let pushed = !matches!(d.ask, Ask::PushTag { .. }) || d.remotes.iter().any(|(_, on)| *on);
+        let pushed = !matches!(d.ask, Ask::PushTag { .. } | Ask::PushBranch { .. })
+            || d.remotes.iter().any(|(_, on)| *on);
         !self.is_busy() && named && pushed
     }
 
@@ -398,6 +429,18 @@ impl RepoView {
             self.run_all(actions, cx);
             return;
         }
+        if let Ask::PushBranch { branch } = &d.ask {
+            let remotes: Vec<String> = d
+                .remotes
+                .iter()
+                .filter(|(_, on)| *on)
+                .map(|(r, _)| r.clone())
+                .collect();
+            let actions = self.push_branch_actions(branch, &remotes, check, choice);
+            window.focus(&self.focus, cx);
+            self.run_all(actions, cx);
+            return;
+        }
         if let Ask::StashApply { stash, pop } = &d.ask {
             self.remember_choice(|c| c.reinstate_index = check, cx);
             let (stash, index) = (stash.clone(), check);
@@ -417,16 +460,13 @@ impl RepoView {
                 remote_branch,
                 name: typed,
             },
-            Ask::Delete { name } => {
-                self.remember_choice(|c| c.force_delete = check, cx);
-                Action::DeleteBranch { name, force: check }
-            }
+            Ask::Delete { name } => Action::DeleteBranch { name, force: check },
             Ask::Merge { rev } => {
                 self.remember_choice(|c| c.merge_no_ff = check, cx);
                 Action::Merge { rev, no_ff: check }
             }
             Ask::DeleteTag { name } => Action::DeleteTag { name },
-            Ask::PushTag { .. } => unreachable!("pushed above"),
+            Ask::PushTag { .. } | Ask::PushBranch { .. } => unreachable!("pushed above"),
             Ask::StashApply { .. } => unreachable!("applied above"),
             Ask::StashDrop { stash } => Action::StashDrop { stash },
             Ask::StashBranch { stash } => Action::StashBranch { name: typed, stash },
@@ -555,7 +595,7 @@ impl RepoView {
     pub(super) fn render_action_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
         if let Some(r) = &self.running {
-            if r.action().and_then(Action::network).is_some() {
+            if r.action().and_then(Action::network).is_some() || r.merging() {
                 return Some(self.render_network(r, cx));
             }
             let cmd = r
@@ -669,6 +709,16 @@ impl RepoView {
                 None,
                 tr!("dialog.push_tag.ok"),
             ),
+            Ask::PushBranch { branch } => (
+                match d.remotes.as_slice() {
+                    [(remote, _)] => {
+                        tr!("dialog.push_branch.ask", name = branch, remote = remote)
+                    }
+                    _ => tr!("dialog.push_branch.ask_remotes", name = branch),
+                },
+                Some(tr!("dialog.push_branch.set_upstream")),
+                tr!("dialog.push_branch.ok"),
+            ),
             Ask::AddTag { commit } => (
                 tr!("dialog.add_tag.ask", commit = short(commit)),
                 None,
@@ -747,6 +797,10 @@ impl RepoView {
             Ask::Reset { .. } => RESET_MODES
                 .iter()
                 .map(|(_, l)| tr!(*l).to_string())
+                .collect(),
+            Ask::PushBranch { .. } => super::sync::PUSH_MODES
+                .iter()
+                .map(|l| tr!(*l).to_string())
                 .collect(),
             _ => Vec::new(),
         };
@@ -947,7 +1001,13 @@ fn label_menu(
     };
     match l.kind {
         LabelKind::Branch => {
-            let (n1, n2, n3, n4) = (name.clone(), name.clone(), name.clone(), name.clone());
+            let (n1, n2, n3, n4, n5) = (
+                name.clone(),
+                name.clone(),
+                name.clone(),
+                name.clone(),
+                name.clone(),
+            );
             menu.item(guarded(
                 tr!("menu.branch.checkout"),
                 busy || l.current,
@@ -967,6 +1027,14 @@ fn label_menu(
                 tr!("menu.branch.merge"),
                 busy || l.current,
                 Rc::new(move |v, w, cx| v.open_dialog(Ask::Merge { rev: n4.clone() }, w, cx)),
+            ))
+            // Not a write of the working tree: allowed during an operation.
+            .item(item(
+                tr!("menu.branch.push"),
+                busy || no_remotes,
+                Rc::new(move |v, w, cx| {
+                    v.open_dialog(Ask::PushBranch { branch: n5.clone() }, w, cx)
+                }),
             ))
             .separator()
             .item(copy(tr!("menu.branch.copy")))

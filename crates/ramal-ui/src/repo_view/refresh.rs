@@ -44,13 +44,17 @@ impl RepoView {
         let repo = session.repo().clone();
         let fingerprint = cx.background_spawn(async move {
             let f = repo.fingerprint().ok();
-            (f, repo.remotes().unwrap_or_default())
+            // The counters of Pull and Push are read again with each load.
+            let sync = repo.sync_state().ok();
+            (f, repo.remotes().unwrap_or_default(), sync)
         });
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let (f, remotes) = fingerprint.await;
-            let _ = this.update(cx, |v, _| {
+            let (f, remotes, sync) = fingerprint.await;
+            let _ = this.update(cx, |v, cx| {
                 v.fingerprint = f;
                 v.remotes = remotes;
+                v.sync = sync;
+                cx.notify();
             });
         }));
     }

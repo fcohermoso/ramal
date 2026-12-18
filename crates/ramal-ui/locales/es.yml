@@ -54,6 +54,7 @@ menu:
     rename: "Renombrar rama…"
     delete: "Eliminar rama…"
     merge: "Merge en la rama actual…"
+    push: "Push de la rama…"
     copy: "Copiar nombre de la rama"
   tag:
     delete: "Eliminar etiqueta…"
@@ -102,6 +103,14 @@ dialog:
     ask: "¿Seguro que quieres hacer push de la etiqueta %{name} a %{remote}?"
     ask_remotes: "Push de la etiqueta %{name} a los remotos marcados:"
     ok: "Sí, hacer push"
+  push_branch:
+    ask: "Push de la rama %{name} a %{remote}:"
+    ask_remotes: "Push de la rama %{name} a los remotos marcados:"
+    set_upstream: "Seguir la rama remota (Set Upstream)"
+    normal: "Normal"
+    lease: "Force With Lease: solo si la rama remota sigue donde la muestra Ramal"
+    force: "Force: sobrescribir la rama remota"
+    ok: "Hacer push"
   add_tag:
     ask: "Añadir una etiqueta al commit %{commit}"
     annotated: "Anotada"
@@ -245,6 +254,7 @@ network:
   close_tab_ask: "Hay un push o un pull en marcha en esta pestaña. ¿Cancelarlo y cerrar?"
   close_app_ask: "Hay un push o un pull en marcha. ¿Cancelarlo y cerrar?"
   close_confirm: "Cancelar y cerrar"
+  merging: "Fusionando…"
   phase:
     enumerating: "Enumerando objetos"
     counting: "Contando objetos"
@@ -256,6 +266,19 @@ network:
     checking_objects: "Comprobando objetos"
     checking_connectivity: "Comprobando la conectividad"
     updating_files: "Actualizando ficheros"
+
+sync:
+  pull: "Pull"
+  push: "Push"
+  detached: "HEAD está desenganchado: haz checkout de una rama para hacer pull o push"
+  no_upstream: "La rama no sigue ninguna remota"
+  no_remotes: "Este repositorio no tiene remotos"
+  pull_hint:
+    default: "Hace fetch de %{upstream} y merge en %{branch}: fast-forward si se puede y, si no, un commit de merge. Ignora pull.rebase y no guarda nada en un stash."
+    only: "Hace fetch de %{upstream} y merge en %{branch} solo si es fast-forward (pull.ff = only). Ignora pull.rebase y no guarda nada en un stash."
+    no_ff: "Hace fetch de %{upstream} y merge en %{branch}, siempre con un commit de merge (pull.ff = false). Ignora pull.rebase y no guarda nada en un stash."
+  push_hint: "Push de %{branch} a %{upstream}, sin etiquetas"
+  push_choose: "%{branch} no sigue ninguna rama remota: elige adónde hacer push"
 
 window:
   about: "Un visor de escritorio del historial de repositorios de git."
