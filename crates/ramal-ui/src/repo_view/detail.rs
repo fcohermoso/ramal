@@ -100,7 +100,16 @@ impl RepoView {
                 .into_any_element(),
             Loaded::Commit(d) => self.render_summary(d, cx),
         };
-        let files = self.render_files(open, cx);
+        let conflicts = match open.target {
+            Target::Uncommitted => self.render_conflicts(cx),
+            Target::Commit { .. } => None,
+        };
+        // With only conflicts, their group says it all.
+        let files = if conflicts.is_some() && open.files().is_empty() {
+            div().into_any_element()
+        } else {
+            self.render_files(open, cx)
+        };
         h_flex()
             .id("detail")
             .test_support()
@@ -130,6 +139,7 @@ impl RepoView {
                     .min_w_0()
                     .h_full()
                     .overflow_y_scroll()
+                    .children(conflicts)
                     .child(files),
             )
             .child(

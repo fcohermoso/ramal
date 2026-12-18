@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use ramal_git::{
     ChangedFile, CommitSummary, GitError, ObjectId, Repo, commit_summary_command, merge_changes,
-    name_status_command, numstat_command, parse_commit_summary, parse_name_status, parse_numstat,
-    parse_status_entries, status_command, uncommitted_numstat_command,
+    name_status_command, numstat_command, parse_commit_summary, parse_conflicts, parse_name_status,
+    parse_numstat, parse_status_entries, status_command, uncommitted_numstat_command,
 };
 
 /// Commit details kept per session.
@@ -91,7 +91,12 @@ impl DetailReader {
             Err(GitError::Failed { .. }) => Vec::new(),
             Err(e) => return Err(e),
         };
-        Ok(merge_changes(parse_status_entries(&status?.stdout)?, stats))
+        let status = status?.stdout;
+        // Files in conflict have their own group (PRD 01, story 33).
+        let conflicts = parse_conflicts(&status);
+        let mut changes = parse_status_entries(&status)?;
+        changes.retain(|c| !conflicts.contains(&c.path));
+        Ok(merge_changes(changes, stats))
     }
 }
 
