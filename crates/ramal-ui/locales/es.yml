@@ -237,6 +237,26 @@ diff:
   patch_failed: "No se ha podido leer el parche: %{error}"
   patch_empty: "parche vacío"
 
+network:
+  connecting: "Conectando con %{remote}…"
+  credentials_hint: "Puede haber una ventana de credenciales esperando"
+  remote_phase: "Remoto: %{phase}"
+  push_cancelled: "Push cancelado: puede que el remoto ya tenga los cambios; se comprobará en el próximo fetch"
+  close_tab_ask: "Hay un push o un pull en marcha en esta pestaña. ¿Cancelarlo y cerrar?"
+  close_app_ask: "Hay un push o un pull en marcha. ¿Cancelarlo y cerrar?"
+  close_confirm: "Cancelar y cerrar"
+  phase:
+    enumerating: "Enumerando objetos"
+    counting: "Contando objetos"
+    compressing: "Comprimiendo objetos"
+    writing: "Escribiendo objetos"
+    receiving: "Recibiendo objetos"
+    resolving: "Resolviendo deltas"
+    unpacking: "Desempaquetando objetos"
+    checking_objects: "Comprobando objetos"
+    checking_connectivity: "Comprobando la conectividad"
+    updating_files: "Actualizando ficheros"
+
 window:
   about: "Un visor de escritorio del historial de repositorios de git."
   close_tab: "Cerrar pestaña"

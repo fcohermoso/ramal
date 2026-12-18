@@ -10,6 +10,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+process-wrap = { version = "11.1", default-features = false, features = ["std", "job-object", "creation-flags", "kill-on-drop", "process-group"] }
 
 [dev-dependencies]
 insta.workspace = true

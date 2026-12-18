@@ -243,6 +243,26 @@ diff:
   patch_failed: "Could not read the patch: %{error}"
   patch_empty: "empty patch"
 
+network:
+  connecting: "Connecting to %{remote}…"
+  credentials_hint: "A credentials window may be waiting"
+  remote_phase: "Remote: %{phase}"
+  push_cancelled: "Push cancelled: the remote may already have the changes; the next fetch will tell."
+  close_tab_ask: "A push or a pull is running in this tab. Cancel it and close?"
+  close_app_ask: "A push or a pull is running. Cancel it and close?"
+  close_confirm: "Cancel it and close"
+  phase:
+    enumerating: "Enumerating objects"
+    counting: "Counting objects"
+    compressing: "Compressing objects"
+    writing: "Writing objects"
+    receiving: "Receiving objects"
+    resolving: "Resolving deltas"
+    unpacking: "Unpacking objects"
+    checking_objects: "Checking objects"
+    checking_connectivity: "Checking connectivity"
+    updating_files: "Updating files"
+
 window:
   about: "A desktop viewer of the history of git repositories."
   close_tab: "Close tab"

@@ -7,6 +7,7 @@
 mod actions;
 mod detail;
 mod filters;
+mod network;
 mod operation;
 mod refresh;
 mod scrollbar;
@@ -162,6 +163,8 @@ pub enum RepoViewEvent {
     VisibleColumns(VisibleColumns),
     /// The remote branches were hidden or shown (story 22).
     HideRemotes(bool),
+    /// An action started or ended: the tab bar shows it (PRD 01, story 6).
+    Running(bool),
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -224,8 +227,10 @@ pub struct RepoView {
     fingerprint: Option<Fingerprint>,
     loads: usize,
     actions: Option<ActionQueue>,
-    /// The command line of the action that runs (story 39).
-    running: Option<String>,
+    /// The write that runs (story 39; PRD 01, stories 1-9).
+    running: Option<network::Running>,
+    /// A push was cancelled: the remote may have it or not (PRD 01, story 4).
+    push_cancelled: bool,
     action_error: Option<ActionError>,
     /// Said over the error, if the action that failed has something to add.
     action_note: Option<SharedString>,
@@ -286,6 +291,7 @@ impl RepoView {
             loads: 0,
             actions: None,
             running: None,
+            push_cancelled: false,
             action_error: None,
             action_note: None,
             dialog: None,
@@ -1184,6 +1190,7 @@ impl Render for RepoView {
         let operation = self.render_operation(cx);
         let advice = self.render_advice(cx);
         let status = self.render_action_status(cx);
+        let push_cancelled = self.render_push_cancelled(cx);
         let dialog = self.render_dialog(cx);
         let focused = std::array::from_fn(|i| self.separators[i].is_focused(window));
         let header = self.render_header(focused, cx);
@@ -1237,6 +1244,7 @@ impl Render for RepoView {
             )
             .children(operation)
             .children(advice)
+            .children(push_cancelled)
             .children(status)
             .when(!opened, |d| {
                 d.child(

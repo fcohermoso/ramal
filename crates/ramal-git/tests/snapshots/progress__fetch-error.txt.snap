@@ -1,0 +1,8 @@
+---
+source: crates/ramal-git/tests/progress.rs
+expression: render(&whole)
+---
+line: fatal: 'C:/Program Files/Git/no/existe' does not appear to be a git repository
+line: fatal: Could not read from remote repository.
+line: Please make sure you have the correct access rights
+line: and the repository exists.

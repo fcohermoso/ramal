@@ -1,0 +1,10 @@
+---
+source: crates/ramal-git/tests/progress.rs
+expression: render(&whole)
+---
+remote [Enumerating objects] 16 done
+remote [Counting objects] 6% 1/16 .. remote [Counting objects] 100% 16/16 done (17 updates)
+remote [Compressing objects] 10% 1/10 .. remote [Compressing objects] 100% 10/10 done (11 updates)
+line: remote: Total 15 (delta 5), reused 0 (delta 0), pack-reused 0
+line: From file:///tmp/origin.git
+line:  * [new branch]      nuevo      -> origin/nuevo

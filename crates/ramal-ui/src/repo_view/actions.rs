@@ -6,12 +6,13 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::radio::Radio;
-use ramal_core::ActionQueue;
 use ramal_core::state::DialogChoices;
+use ramal_core::{ActionEvent, ActionQueue};
 use ramal_git::{Action, ActionError, OperationKind, ResetMode};
 
 use std::rc::Rc;
 
+use super::network::Running;
 use super::*;
 use crate::i18n::tr;
 use crate::labels::RefLabel;
@@ -150,6 +151,8 @@ impl RepoView {
     }
 
     /// Runs `actions` in order as one write, stopping at the first failure.
+    /// Network actions report their progress and can be cancelled (PRD 01,
+    /// stories 1-9); the view refreshes at the end, also after Cancel.
     fn run_all(&mut self, actions: Vec<Action>, cx: &mut Context<Self>) {
         self.run_noting(actions, None, cx);
     }
@@ -163,34 +166,74 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         let Some(q) = &self.actions else { return };
-        let shown = actions
-            .iter()
-            .map(Action::command_line)
-            .collect::<Vec<_>>()
-            .join(" && ");
-        let (tx, rx) = async_channel::bounded(1);
-        if q.start_all(actions, move |r| {
-            let _ = tx.send_blocking(r);
-        })
-        .is_err()
-        {
-            return;
+        enum Msg {
+            Event(ActionEvent),
+            Done(Result<String, ActionError>),
         }
-        self.running = Some(shown);
+        let (tx, rx) = async_channel::unbounded();
+        let events = tx.clone();
+        let Ok(cancel) = q.start_tracked(
+            actions.clone(),
+            move |e| {
+                let _ = events.send_blocking(Msg::Event(e));
+            },
+            move |r| {
+                let _ = tx.send_blocking(Msg::Done(r));
+            },
+        ) else {
+            return;
+        };
+        self.running = Some(Running::new(actions, cancel));
         self.action_error = None;
         self.action_note = None;
+        cx.emit(RepoViewEvent::Running(true));
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let result = rx.recv().await;
-            let _ = this.update(cx, |v, cx| {
-                v.running = None;
-                if let Ok(Err(e)) = result {
-                    v.action_error = Some(e);
-                    v.action_note = note;
+            while let Ok(msg) = rx.recv().await {
+                let done = matches!(msg, Msg::Done(_));
+                let alive = this.update(cx, |v, cx| match msg {
+                    Msg::Event(e) => {
+                        let started = matches!(e, ActionEvent::Started(_));
+                        if let Some(r) = &mut v.running
+                            && r.apply(e)
+                        {
+                            if started {
+                                v.schedule_credentials_hint(cx);
+                            }
+                            cx.notify();
+                        }
+                    }
+                    Msg::Done(result) => v.action_done(result, note.clone(), cx),
+                });
+                if done || alive.is_err() {
+                    break;
                 }
-                v.refresh(cx);
-                cx.notify();
-            });
+            }
         }));
+        cx.notify();
+    }
+
+    fn action_done(
+        &mut self,
+        result: Result<String, ActionError>,
+        note: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let running = self.running.take();
+        match result {
+            Err(e) if e.cancelled => {
+                // A cancelled fetch needs nothing; a push may have arrived.
+                if running.as_ref().is_some_and(Running::is_push) {
+                    self.push_cancelled = true;
+                }
+            }
+            Err(e) => {
+                self.action_error = Some(e);
+                self.action_note = note;
+            }
+            Ok(_) => {}
+        }
+        cx.emit(RepoViewEvent::Running(false));
+        self.refresh(cx);
         cx.notify();
     }
 
@@ -511,7 +554,16 @@ impl RepoView {
 
     pub(super) fn render_action_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
-        if let Some(cmd) = &self.running {
+        if let Some(r) = &self.running {
+            if r.action().and_then(Action::network).is_some() {
+                return Some(self.render_network(r, cx));
+            }
+            let cmd = r
+                .actions
+                .iter()
+                .map(Action::command_line)
+                .collect::<Vec<_>>()
+                .join(" && ");
             return Some(
                 h_flex()
                     .id("action-running")

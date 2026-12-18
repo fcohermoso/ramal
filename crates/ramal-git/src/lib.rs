@@ -8,16 +8,18 @@ mod error;
 mod git;
 mod locate;
 mod log;
+mod network;
 mod object_id;
 mod operation;
 mod parse;
+mod progress;
 mod refs;
 mod repo;
 mod stash;
 mod status;
 mod version;
 
-pub use action::{Action, ActionError, ResetMode};
+pub use action::{Action, ActionError, Network, ResetMode};
 pub use detail::{
     ChangeKind, ChangedFile, CommitSummary, FileChange, Lines, NumStat, commit_summary_command,
     merge_changes, name_status_command, numstat_command, parse_commit_summary, parse_name_status,
@@ -31,12 +33,14 @@ pub use error::GitError;
 pub use git::Git;
 pub use locate::{Candidate, LocateEnv, Platform};
 pub use log::{LOG_FORMAT, LogReader, LogRecord, LogScope, log_command, parse_log_record};
+pub use network::CancelToken;
 pub use object_id::ObjectId;
 pub use operation::{
     Operation, OperationKind, Step, has_conflict_markers, mergetool_command, parse_conflicts,
     parse_merge_msg,
 };
 pub use parse::ParseError;
+pub use progress::{Progress, ProgressEvent, ProgressParser};
 pub use refs::{GitRef, RefKind, Refs, parse_show_ref, show_ref_command};
 pub use repo::{CommitGraph, Fingerprint, Repo};
 pub use stash::{Stash, parse_stash_list, stash_list_command};

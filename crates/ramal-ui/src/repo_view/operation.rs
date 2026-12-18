@@ -231,6 +231,7 @@ impl RepoView {
             self.action_error = Some(ActionError {
                 command: format!("git mergetool --no-prompt -- {path}"),
                 output: e.to_string(),
+                cancelled: false,
             });
             cx.notify();
         }

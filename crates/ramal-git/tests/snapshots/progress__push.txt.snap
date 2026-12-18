@@ -1,0 +1,13 @@
+---
+source: crates/ramal-git/tests/progress.rs
+expression: render(&whole)
+---
+[Enumerating objects] 773 done
+[Counting objects] 0% 1/773 .. [Counting objects] 100% 773/773 done (102 updates)
+line: Delta compression using up to 16 threads
+[Compressing objects] 0% 1/389 .. [Compressing objects] 100% 389/389 done (102 updates)
+[Writing objects] 0% 1/773 .. [Writing objects] 100% 773/773 done (102 updates)
+line: Total 773 (delta 348), reused 773 (delta 348), pack-reused 0
+remote [Resolving deltas] 0% 0/348 .. remote [Resolving deltas] 100% 348/348 done (102 updates)
+line: To ../bare.git
+line:  * [new branch]      main -> main

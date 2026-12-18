@@ -9,6 +9,7 @@ use gpui_kit::base::Selectable as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::AppMenuBar;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable as _, Theme, ThemeMode, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -22,7 +23,7 @@ use crate::menus;
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
 use crate::{
-    About, NextStash, OpenPreferences, OpenWebsite, PreviousStash, Refresh, ToggleGraphStyle,
+    About, NextStash, OpenPreferences, OpenWebsite, PreviousStash, Quit, Refresh, ToggleGraphStyle,
     ToggleRemotes,
 };
 
@@ -69,6 +70,8 @@ pub struct Workspace {
     _activation: Subscription,
     _appearance: Subscription,
     save_bounds: Option<Task<()>>,
+    /// The user agreed to cancel what runs and close.
+    closing: bool,
 }
 
 /// The Preferences window: there is one at most.
@@ -124,7 +127,13 @@ impl Workspace {
             _activation: activation,
             _appearance: appearance,
             save_bounds: None,
+            closing: false,
         };
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            this.update(cx, |ws, cx| ws.close_window(false, window, cx))
+                .unwrap_or(true)
+        });
         let saved = std::mem::take(&mut ws.state.tabs);
         let active = ws.state.active_tab;
         let mut active_root = None;
@@ -386,7 +395,7 @@ impl Workspace {
             }
             RepoViewEvent::HideRemotes(hide) => self.state.repo_mut(root).hide_remotes = hide,
             // Shown in the tab bar; nothing to remember.
-            RepoViewEvent::Pending(_) => {
+            RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) => {
                 cx.notify();
                 return;
             }
@@ -434,10 +443,69 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Closes a tab. With a push or a pull running it asks first; any
+    /// other network action is cancelled without asking (PRD 01, story 7).
     fn close_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if i >= self.tabs.len() {
+        let Some(t) = self.tabs.get(i) else { return };
+        let view = t.view.clone();
+        if !view.read(cx).close_needs_confirmation() {
+            self.remove_tab(&view, window, cx);
             return;
         }
+        let answer = ask_cancel_and_close(&tr!("network.close_tab_ask"), window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await {
+                let _ = this.update_in(cx, |ws, window, cx| ws.remove_tab(&view, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Whether some tab runs a push or a pull.
+    fn needs_close_confirmation(&self, cx: &App) -> bool {
+        self.tabs
+            .iter()
+            .any(|t| t.view.read(cx).close_needs_confirmation())
+    }
+
+    fn cancel_all(&self, cx: &mut Context<Self>) {
+        for t in &self.tabs {
+            t.view.update(cx, |v, cx| v.cancel_action(cx));
+        }
+    }
+
+    /// Closing the window or quitting: asks first while a push or a pull
+    /// runs, and cancels every network action (PRD 01, story 7). Returns
+    /// whether it may close now.
+    fn close_window(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.closing || !self.needs_close_confirmation(cx) {
+            self.cancel_all(cx);
+            return true;
+        }
+        let answer = ask_cancel_and_close(&tr!("network.close_app_ask"), window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if !answer.await {
+                return;
+            }
+            let _ = this.update_in(cx, |ws, window, cx| {
+                ws.closing = true;
+                ws.cancel_all(cx);
+                if quit {
+                    cx.quit();
+                } else {
+                    window.remove_window();
+                }
+            });
+        })
+        .detach();
+        false
+    }
+
+    fn remove_tab(&mut self, view: &Entity<RepoView>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(i) = self.tabs.iter().position(|t| &t.view == view) else {
+            return;
+        };
+        view.update(cx, |v, cx| v.cancel_action(cx));
         self.tabs.remove(i);
         self.active = match self.active {
             _ if self.tabs.is_empty() => None,
@@ -501,6 +569,16 @@ impl Workspace {
             .iter()
             .map(|t| t.view.read(cx).is_pending())
             .collect();
+        // A background tab shows its action, and whether it failed (PRD 01,
+        // story 6).
+        let activity: Vec<(bool, bool)> = self
+            .tabs
+            .iter()
+            .map(|t| {
+                let v = t.view.read(cx);
+                (v.is_busy(), v.action_error().is_some())
+            })
+            .collect();
         h_flex()
             .id("tab-bar")
             .w_full()
@@ -530,6 +608,24 @@ impl Workspace {
                             .border_r_1()
                             .border_color(theme.border)
                             .when(active, |d| d.bg(theme.background))
+                            .when(!active && activity[i].0, |d| {
+                                d.child(
+                                    div()
+                                        .id(SharedString::from(format!("tab-running:{i}")))
+                                        .test_support()
+                                        .child(Spinner::new().xsmall()),
+                                )
+                            })
+                            .when(!active && !activity[i].0 && activity[i].1, |d| {
+                                d.child(
+                                    div()
+                                        .id(SharedString::from(format!("tab-error:{i}")))
+                                        .test_support()
+                                        .size(px(6.))
+                                        .rounded_full()
+                                        .bg(theme.danger),
+                                )
+                            })
                             .when(pending, |d| {
                                 d.child(
                                     div()
@@ -880,6 +976,11 @@ impl Render for Workspace {
             }))
             .on_action(|_: &About, window, cx| Self::show_about(window, cx))
             .on_action(|_: &OpenWebsite, _, cx| cx.open_url(menus::WEBSITE))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| {
+                if this.close_window(true, window, cx) {
+                    cx.quit();
+                }
+            }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 if let Some(i) = this.active {
                     this.close_tab(i, window, cx);
@@ -950,4 +1051,21 @@ pub fn window_bounds(saved: Option<WindowState>, cx: &App) -> WindowBounds {
         (true, true) => WindowBounds::Maximized(b),
         (true, false) => WindowBounds::Windowed(b),
     }
+}
+
+/// "Cancel it and close?" (PRD 01, story 7): resolves to whether to close.
+fn ask_cancel_and_close(
+    message: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl std::future::Future<Output = bool> + use<> {
+    let (ok, cancel) = (tr!("network.close_confirm"), tr!("common.cancel"));
+    let answer = window.prompt(
+        PromptLevel::Warning,
+        message,
+        None,
+        &[ok.as_ref(), cancel.as_ref()],
+        cx,
+    );
+    async move { answer.await == Ok(0) }
 }

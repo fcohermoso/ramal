@@ -14,7 +14,7 @@ pub mod settings;
 pub mod state;
 pub mod watch;
 
-pub use actions::{ActionQueue, Busy};
+pub use actions::{ActionEvent, ActionQueue, Busy};
 pub use detail::{CommitDetail, DETAIL_CACHE, DetailReader};
 pub use diff::{DiffReader, UNTRACKED_LIMIT, UncommittedPatch};
 pub use discover::{Discovery, SEARCH_DEPTH, discover};
