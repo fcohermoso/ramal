@@ -235,6 +235,30 @@ conflicts:
   markers_ask: "%{path} still has conflict markers (<<<<<<<, =======, >>>>>>>). Mark it resolved anyway?"
   markers_ok: "Yes, mark resolved"
 
+# The menu of the uncommitted changes row and its dialogs.
+uncommitted:
+  stash: "Stash…"
+  reset: "Reset…"
+  clean: "Clean Untracked…"
+  stash_ask: "Stash the uncommitted changes?"
+  stash_message: "Message (optional)"
+  stash_untracked: "Include Untracked"
+  # Only untracked files changed and Include Untracked is not ticked.
+  stash_nothing: "Only untracked files changed: tick Include Untracked to stash them."
+  stash_ok: "Stash"
+  reset_ask: "Reset the uncommitted changes?"
+  reset_mixed: "Mixed - Unstage the changes, keeping them in the files"
+  reset_hard: "Hard - Discard the changes to tracked files"
+  reset_ok: "Reset"
+  hard_ask: "Discard every change to tracked files? This cannot be undone."
+  hard_ok: "Yes, discard"
+  clean_ask:
+    one: "Remove %{count} untracked file or folder? Ignored files are kept. This cannot be undone."
+    other: "Remove %{count} untracked files or folders? Ignored files are kept. This cannot be undone."
+  clean_counting: "Counting the untracked files…"
+  clean_nothing: "There is nothing to remove: ignored files are kept."
+  clean_ok: "Yes, remove"
+
 diff:
   back: "← Graph"
   back_hint: "Back to the graph (Esc)"

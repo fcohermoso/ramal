@@ -33,6 +33,7 @@ fn sample() -> AppState {
         dialogs: DialogChoices {
             merge_no_ff: false,
             reinstate_index: true,
+            stash_untracked: false,
         },
         ..AppState::default()
     };
@@ -174,4 +175,17 @@ fn the_key_of_a_repo_is_its_canonical_path() {
     let roundabout = repo.join("sub").join("..");
     assert_eq!(repo_key(&roundabout), repo_key(&repo));
     assert!(!repo_key(&repo).starts_with(r"\\?\"), "no verbatim prefix");
+}
+
+#[test]
+fn include_untracked_starts_ticked_also_in_an_older_file() {
+    // PRD 01, story 43.
+    assert!(DialogChoices::default().stash_untracked);
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    std::fs::create_dir_all(dir.path().join("Ramal")).unwrap();
+    std::fs::write(f.path(), r#"{ "dialogs": { "merge_no_ff": false } }"#).unwrap();
+    let s = f.load();
+    assert!(s.dialogs.stash_untracked);
+    assert!(!s.dialogs.merge_no_ff);
 }

@@ -13,6 +13,7 @@ mod refresh;
 mod scrollbar;
 mod stash;
 mod sync;
+mod uncommitted;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1026,9 +1027,17 @@ impl RepoView {
             let head = h.head_row();
             let lane = head.map_or(0, |r| h.graph_row(r).lane);
             let line_down = head == Some(0);
+            let view = cx.entity().downgrade();
             return row
                 .id("uncommitted")
                 .test_support()
+                .context_menu(move |menu, _, cx| match view.upgrade() {
+                    Some(v) => {
+                        let m = v.read(cx).menu_changes();
+                        Self::uncommitted_menu(menu, m, view.clone())
+                    }
+                    None => menu,
+                })
                 .text_color(theme.muted_foreground)
                 .child(
                     div()

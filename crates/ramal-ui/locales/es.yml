@@ -229,6 +229,29 @@ conflicts:
   markers_ask: "%{path} aún tiene marcas de conflicto (<<<<<<<, =======, >>>>>>>). ¿Marcarlo como resuelto de todos modos?"
   markers_ok: "Sí, marcar resuelto"
 
+# El menú de la fila de cambios sin confirmar y sus diálogos.
+uncommitted:
+  stash: "Stash…"
+  reset: "Reset…"
+  clean: "Limpiar ficheros sin seguimiento…"
+  stash_ask: "¿Hacer stash de los cambios sin confirmar?"
+  stash_message: "Mensaje (opcional)"
+  stash_untracked: "Incluir los ficheros sin seguimiento (Include Untracked)"
+  stash_nothing: "Solo hay ficheros sin seguimiento: marca «Incluir los ficheros sin seguimiento» para guardarlos."
+  stash_ok: "Hacer stash"
+  reset_ask: "¿Hacer reset de los cambios sin confirmar?"
+  reset_mixed: "Mixed: los quita del índice y los conserva en los ficheros"
+  reset_hard: "Hard: descarta los cambios de los ficheros con seguimiento"
+  reset_ok: "Hacer reset"
+  hard_ask: "¿Descartar todos los cambios de los ficheros con seguimiento? No se puede deshacer."
+  hard_ok: "Sí, descartar"
+  clean_ask:
+    one: "¿Borrar %{count} fichero o carpeta sin seguimiento? Los ignorados se conservan. No se puede deshacer."
+    other: "¿Borrar %{count} ficheros o carpetas sin seguimiento? Los ignorados se conservan. No se puede deshacer."
+  clean_counting: "Contando los ficheros sin seguimiento…"
+  clean_nothing: "No hay nada que borrar: los ficheros ignorados se conservan."
+  clean_ok: "Sí, borrar"
+
 diff:
   back: "← Grafo"
   back_hint: "Volver al grafo (Esc)"
