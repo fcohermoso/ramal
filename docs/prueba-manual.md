@@ -17,3 +17,19 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 - [ ] **Refresco:** un commit desde la terminal aparece solo y sin mover el scroll; editar un fichero solo cambia la fila de cambios sin confirmar; con el detalle abierto, un commit nuevo lo deja abierto y un reset que borra su commit lo cierra; pestaña en segundo plano marcada y refrescada al activarla; botón Refresh y Ctrl/Cmd+R; cambios hechos con la ventana sin foco se ven al volver.
 - [ ] **Idioma:** con el sistema en español, español completo, sin claves sueltas ni textos cortados (menús, diálogos, Preferencias, avisos, búsqueda de ramas); fechas con meses en español, relativas incluidas; elegir otro idioma en Preferencias pide reiniciar y se aplica al reabrir Ramal; los errores de git, en inglés.
 - [ ] **Instalador:** en Windows, instalar sin permisos de administrador, abrir desde el menú Inicio (sin ventana de consola y con su icono), actualizar con Ramal abierto, y desinstalar con y sin borrar las preferencias; en macOS, arrastrar desde el `.dmg`, abrir, soltar una carpeta en el icono del Dock y `/Applications/Ramal.app/Contents/MacOS/ramal ruta` desde la terminal.
+
+## Fase 1 (v0.2), solo Windows
+
+- [ ] **Vía de red:** fetch de un repo grande con progreso (fase traducida, porcentaje, barra); Cancelar a mitad sin procesos `git`/`ssh` vivos en el Administrador de tareas; push cancelado deja el aviso ámbar; cerrar la pestaña con un push en marcha pide confirmación; Push Tag con progreso y Cancelar.
+- [ ] **Fetch:** botón, desplegable por remoto, Prune y Prune tags recordadas por repo; fetch periódico con la ventana enfocada, icono discreto, cede ante una acción manual, pausa tras un fallo.
+- [ ] **Pull y Push:** contadores ↓n ↑n; pull fast-forward, con merge y con `pull.ff=only` divergente; push sin upstream abre el diálogo; Force With Lease falla si el remoto cambió; el modo de push y Force Delete empiezan en el valor seguro al reabrir.
+- [ ] **Ramas remotas:** Delete Remote Branch, "Borrar también en el remoto", Fetch into local branch con y sin Force, Pull into current branch, checkout y pull con ramas divergentes.
+- [ ] **Credenciales:** HTTPS con GCM (ventana encima de Ramal); SSH con la OpenSSH de Windows y clave con passphrase (diálogo en Ramal, sin cuelgue); host desconocido con huella; cancelar el diálogo; pestaña de fondo marcada "necesita atención"; el fetch periódico no pregunta.
+- [ ] **Errores:** sin conexión, repo inexistente, push rechazado, lease caducado, upstream borrado y cambios locales que chocan: mensaje, botón y "Detalles".
+- [ ] **Operación en curso:** merge, cherry-pick (y secuencia de varios desde la terminal) y revert con conflictos; Abrir, mergetool, Marcar resuelto con marcas pendientes; Continuar, Saltar y Abortar; acciones bloqueadas con su tooltip.
+- [ ] **Stashes:** vértice y carril, base lejano sin cargar, rama filtrada, detalle con no seguidos, Apply/Pop con y sin Reinstate Index, Pop con conflicto, Drop, Create Branch, Ctrl+S y Ctrl+Shift+S.
+- [ ] **Cambios sin confirmar:** Stash… con y sin no seguidos, Reset Mixed y Hard, Clean con su recuento (los ignorados se quedan).
+
+## macOS, pendiente
+
+No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

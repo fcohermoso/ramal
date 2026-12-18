@@ -18,7 +18,8 @@ En repos grandes hace falta encontrar commits, comparar puntos del historial, re
   - git guiado por el modo auxiliar `ramal --rebase-todo` como `GIT_SEQUENCE_EDITOR` / `GIT_EDITOR`;
   - rebase interactivo desactivado si el rango tiene merges; sin `exec`, `break`, `label`;
   - diálogo con Ignore Date (marcada) y Launch Interactive Rebase.
-- **Operación en curso** (rebase, merge, cherry-pick, revert): barra con tipo, progreso, Continuar / Saltar / Abortar; detectada por el estado de `.git`; conflictos en la fila de cambios sin confirmar con Abrir en el editor, Abrir mergetool y Marcar resuelto; Continuar usa el mensaje original salvo "Editar mensaje". Merge y cherry-pick añaden Squash / No Commit / Record Origin.
+- **Operación en curso:** la barra llega en la v0.2 para merge, cherry-pick y revert ([PRD 01](01-sincronizar-y-stash.md), [#59](https://github.com/fcohermoso/ramal/issues/59)); esta fase le añade el **rebase** y **"Editar mensaje"** al continuar, con el modo editor de `ramal` (la v0.2 continúa siempre con el mensaje que propone git).
+- **Squash:** Merge y cherry-pick añaden Squash / No Commit / Record Origin, y Pull into current branch añade Squash (salió de la v0.2 porque `merge --squash` deja el índice lleno sin commit, [#57](https://github.com/fcohermoso/ramal/issues/57)). Cómo se crea el commit del squash se decide al detallar esta fase.
 - **Vista:** orden configurable (date, author-date, topo); ocultar tags, stashes, remotas y `origin/HEAD`; first parent; atenuar merges y no ancestros de HEAD; detalle anclado abajo como opción; lista además de árbol y carpetas compactadas; padres como enlaces; ↑/↓ y Ctrl/Cmd(+Shift)+↑/↓ en el detalle; tooltip de vértice; etiquetas local/remota combinadas.
 - **Mensajes:** estado de firmas GPG/X.509, `.mailmap`, shortcodes gitmoji estándar, Markdown en línea, URLs clicables.
 
