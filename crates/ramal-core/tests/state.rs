@@ -33,6 +33,7 @@ fn sample() -> AppState {
         dialogs: DialogChoices {
             force_delete: true,
             merge_no_ff: false,
+            reinstate_index: true,
         },
         ..AppState::default()
     };
