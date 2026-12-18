@@ -39,7 +39,9 @@ actions!(
         Refresh,
         OpenPreferences,
         OpenWebsite,
-        About
+        About,
+        NextStash,
+        PreviousStash
     ]
 );
 

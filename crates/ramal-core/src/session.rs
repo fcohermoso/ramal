@@ -4,10 +4,22 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ramal_git::{GitError, Repo};
+use ramal_git::{GitError, Operation, Repo};
 
 use crate::detail::DetailReader;
 use crate::loader::{HistoryConfig, LoadEvent, LoadHandle};
+
+/// What the working tree is like, for the uncommitted changes row and the
+/// bar of the operation in progress.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorktreeState {
+    /// Files that differ from HEAD, conflicts included.
+    pub uncommitted: usize,
+    /// Files with unresolved conflicts, also outside an operation (a stash
+    /// that did not apply cleanly).
+    pub conflicts: Vec<String>,
+    pub operation: Option<Operation>,
+}
 
 pub struct RepoSession {
     repo: Repo,
@@ -83,6 +95,19 @@ impl RepoSession {
         let git = self.repo.git();
         let out = git.run(ramal_git::status_command(git, self.repo.root()))?;
         Ok(ramal_git::count_status_entries(&out.stdout))
+    }
+
+    /// The uncommitted files, those in conflict and the operation in
+    /// progress (PRD 01, stories 31-33), from one `git status`. Blocks on
+    /// git.
+    pub fn worktree_state(&self) -> Result<WorktreeState, GitError> {
+        let git = self.repo.git();
+        let out = git.run(ramal_git::status_command(git, self.repo.root()))?;
+        Ok(WorktreeState {
+            uncommitted: ramal_git::count_status_entries(&out.stdout),
+            conflicts: ramal_git::parse_conflicts(&out.stdout),
+            operation: self.repo.operation()?,
+        })
     }
 
     /// Writes the commit-graph once the user accepted the advice. Blocks

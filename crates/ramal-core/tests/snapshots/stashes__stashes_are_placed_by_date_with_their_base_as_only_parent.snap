@@ -1,0 +1,11 @@
+---
+source: crates/ramal-core/tests/stashes.rs
+expression: "render_ascii(&rows, &subjects)"
+---
+  *    On main: new work c1
+ /|
+*      second c0  in 1>0 c1
+|
+| *    On main: old work c1
+|/|
+*      first c0  in 1>0 c1

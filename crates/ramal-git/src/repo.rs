@@ -190,7 +190,10 @@ impl Repo {
         head.args(["symbolic-ref", "-q", "HEAD"]);
         let mut refs = self.git.command(Some(&self.root));
         refs.args(["show-ref", "--head"]);
-        for cmd in [head, refs] {
+        // Dropping a stash other than the newest only changes the reflog.
+        let mut stashes = self.git.command(Some(&self.root));
+        stashes.args(["stash", "list", "--format=%H"]);
+        for cmd in [head, refs, stashes] {
             match self.git.run(cmd) {
                 Ok(o) => out.extend_from_slice(&o.stdout),
                 // Detached HEAD, or no refs at all.
@@ -220,7 +223,7 @@ impl Repo {
 
     /// `git symbolic-ref -q HEAD`, which exits with 1 when HEAD is
     /// detached.
-    fn head_branch(&self) -> Result<Option<String>, GitError> {
+    pub(crate) fn head_branch(&self) -> Result<Option<String>, GitError> {
         let mut cmd = self.git.command(Some(&self.root));
         cmd.args(["symbolic-ref", "-q", "HEAD"]);
         match self.git.run(cmd) {

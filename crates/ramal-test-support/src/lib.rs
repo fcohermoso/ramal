@@ -200,6 +200,23 @@ impl TestRepo {
         self.rev_parse("HEAD")
     }
 
+    /// Moves the clock: the next commit or stash is one minute after `secs`.
+    pub fn set_clock(&mut self, secs: i64) {
+        self.clock = secs;
+    }
+
+    /// Stashes the changes with a message (`git stash push -m`), the
+    /// untracked files too if `untracked`. Returns the hash of the stash.
+    pub fn stash(&mut self, message: &str, untracked: bool) -> String {
+        self.tick();
+        let mut args = vec!["stash", "push", "-q", "-m", message];
+        if untracked {
+            args.push("--include-untracked");
+        }
+        self.git(&args);
+        self.rev_parse("stash@{0}")
+    }
+
     pub fn rev_parse(&self, rev: &str) -> String {
         self.git(&["rev-parse", rev]).trim().to_string()
     }

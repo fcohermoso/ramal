@@ -3,7 +3,8 @@
 
 use ramal_git::{
     DifftoolTarget, GitError, ObjectId, PatchBase, Repo, commit_patch_command, difftool_command,
-    parse_paths, uncommitted_patch_command, untracked_files_command, untracked_patch,
+    name_status_command, parse_name_status, parse_paths, uncommitted_patch_command,
+    untracked_files_command, untracked_patch,
 };
 
 /// The patch of the uncommitted changes and which of its files are
@@ -37,6 +38,30 @@ impl DiffReader {
         let git = self.repo.git();
         let out = git.run(commit_patch_command(git, self.repo.root(), &id))?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// The patch of a stash against its base, followed by the one that adds
+    /// its untracked files (the root commit `untracked`, its third parent),
+    /// whose paths are listed apart (PRD 01, story 39). Blocks on git.
+    pub fn stash(
+        &self,
+        id: ObjectId,
+        untracked: Option<ObjectId>,
+    ) -> Result<UncommittedPatch, GitError> {
+        let mut patch = UncommittedPatch {
+            text: self.commit(id)?,
+            ..UncommittedPatch::default()
+        };
+        if let Some(u) = untracked {
+            let git = self.repo.git();
+            let names = git.run(name_status_command(git, self.repo.root(), &u))?;
+            patch.untracked = parse_name_status(&names.stdout)?
+                .into_iter()
+                .map(|f| f.path)
+                .collect();
+            patch.text.push_str(&self.commit(u)?);
+        }
+        Ok(patch)
     }
 
     /// The patch of the uncommitted changes against HEAD (or against

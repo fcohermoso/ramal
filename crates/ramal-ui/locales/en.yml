@@ -72,6 +72,13 @@ menu:
     reset: "Reset current branch to this Commit…"
     copy_hash: "Copy Commit Hash"
     copy_subject: "Copy Commit Subject"
+  stash:
+    apply: "Apply Stash…"
+    create_branch: "Create Branch from Stash…"
+    pop: "Pop Stash…"
+    drop: "Drop Stash…"
+    copy_name: "Copy Stash Name"
+    copy_hash: "Copy Stash Hash"
 
 dialog:
   invalid_branch: "Not a valid branch name."
@@ -124,6 +131,18 @@ dialog:
     mixed: "Mixed - Keep working tree, but reset index"
     hard: "Hard - Discard all changes"
     ok: "Yes, reset"
+  stash:
+    apply: "Are you sure you want to apply the stash %{name}?"
+    apply_ok: "Yes, apply stash"
+    pop: "Are you sure you want to pop the stash %{name}?"
+    pop_ok: "Yes, pop stash"
+    reinstate_index: "Reinstate Index"
+    drop: "Are you sure you want to drop the stash %{name}? This cannot be undone."
+    drop_ok: "Yes, drop"
+    branch: "Enter the name of the branch to create from the stash %{name}:"
+    branch_ok: "Create Branch"
+    # Shown over git's output when a pop stops with conflicts.
+    not_dropped: "The stash was not dropped: it is still there after resolving the conflicts."
 
 column:
   graph: "Graph"
@@ -163,6 +182,49 @@ detail:
   date: "Date"
   committer: "Committer"
   binary: "binary"
+  stash: "Stash"
+  base: "Base"
+  untracked: "Untracked"
+  # The base of a stash that is not loaded yet.
+  not_loaded: "not loaded"
+
+# The operation in progress: a merge, cherry-pick or revert that git stopped.
+operation:
+  merge: "Merging %{source} into %{target}"
+  merge_source: "Merging %{source}"
+  merge_unknown: "Merge in progress"
+  cherry_pick: "Cherry-picking %{commit}"
+  cherry_pick_unknown: "Cherry-pick in progress"
+  revert: "Reverting %{commit}"
+  revert_unknown: "Revert in progress"
+  # Where a sequence of commits is.
+  step: "%{current} of %{total}"
+  conflicts: { one: "%{count} file in conflict", other: "%{count} files in conflict" }
+  no_conflicts: "No conflicts left"
+  continue: "Continue"
+  skip: "Skip"
+  abort: "Abort"
+  resolve_first:
+    one: "Resolve %{count} conflict to continue"
+    other: "Resolve %{count} conflicts to continue"
+  abort_ok: "Yes, abort"
+  abort_ask:
+    merge: "The changes of the merge will be discarded."
+    cherry_pick: "The changes of the cherry-pick will be discarded."
+    revert: "The changes of the revert will be discarded."
+  # Why a menu entry is disabled.
+  blocked:
+    merge: "A merge is in progress"
+    cherry_pick: "A cherry-pick is in progress"
+    revert: "A revert is in progress"
+
+conflicts:
+  title: "In Conflict"
+  open: "Open"
+  mergetool: "Open Mergetool"
+  resolve: "Mark Resolved"
+  markers_ask: "%{path} still has conflict markers (<<<<<<<, =======, >>>>>>>). Mark it resolved anyway?"
+  markers_ok: "Yes, mark resolved"
 
 diff:
   back: "← Graph"

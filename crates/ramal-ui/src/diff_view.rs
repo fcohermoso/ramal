@@ -30,6 +30,15 @@ pub enum DiffSource {
         /// Short hash and subject, for the toolbar.
         title: String,
     },
+    /// A stash against its base, and the untracked files it keeps (its
+    /// third parent) as added (PRD 01, story 39).
+    Stash {
+        id: ObjectId,
+        base: Option<ObjectId>,
+        untracked: Option<ObjectId>,
+        /// `stash@{n}` and the message, for the toolbar.
+        title: String,
+    },
     /// The uncommitted changes against HEAD, untracked files as added.
     Uncommitted,
 }
@@ -37,7 +46,9 @@ pub enum DiffSource {
 impl DiffSource {
     fn title(&self) -> SharedString {
         match self {
-            DiffSource::Commit { title, .. } => title.clone().into(),
+            DiffSource::Commit { title, .. } | DiffSource::Stash { title, .. } => {
+                title.clone().into()
+            }
             DiffSource::Uncommitted => tr!("common.uncommitted"),
         }
     }
@@ -47,6 +58,10 @@ impl DiffSource {
             DiffSource::Commit { id, parent, .. } => DifftoolTarget::Commit {
                 id: *id,
                 parent: *parent,
+            },
+            DiffSource::Stash { id, base, .. } => DifftoolTarget::Commit {
+                id: *id,
+                parent: *base,
             },
             DiffSource::Uncommitted => DifftoolTarget::Uncommitted,
         }
@@ -410,6 +425,10 @@ fn read_patch(reader: &DiffReader, source: &DiffSource) -> Result<Patch, String>
         ),
         DiffSource::Uncommitted => {
             let p = reader.uncommitted().map_err(|e| error_text(&e))?;
+            (p.text, p.untracked, p.large)
+        }
+        DiffSource::Stash { id, untracked, .. } => {
+            let p = reader.stash(*id, *untracked).map_err(|e| error_text(&e))?;
             (p.text, p.untracked, p.large)
         }
     };

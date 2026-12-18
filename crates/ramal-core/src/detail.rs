@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use ramal_git::{
     ChangedFile, CommitSummary, GitError, ObjectId, Repo, commit_summary_command, merge_changes,
-    name_status_command, numstat_command, parse_commit_summary, parse_name_status, parse_numstat,
-    parse_status_entries, status_command, uncommitted_numstat_command,
+    name_status_command, numstat_command, parse_commit_summary, parse_conflicts, parse_name_status,
+    parse_numstat, parse_status_entries, status_command, uncommitted_numstat_command,
 };
 
 /// Commit details kept per session.
@@ -19,6 +19,9 @@ pub struct CommitDetail {
     pub summary: CommitSummary,
     /// Compared with the first parent (or the empty tree for a root).
     pub files: Vec<ChangedFile>,
+    /// Of a stash: the untracked files it keeps, all added. Empty for a
+    /// commit.
+    pub untracked: Vec<ChangedFile>,
 }
 
 pub(crate) type Cache = Mutex<VecDeque<(ObjectId, Arc<CommitDetail>)>>;
@@ -41,23 +44,36 @@ impl DetailReader {
 
     /// The detail of a commit. Blocks on git unless it is cached.
     pub fn commit(&self, id: ObjectId) -> Result<Arc<CommitDetail>, GitError> {
+        self.read(id, false)
+    }
+
+    /// The detail of a stash (PRD 01, story 39): its changes against its
+    /// base, and the untracked files of its third parent apart. Blocks on
+    /// git unless it is cached.
+    pub fn stash(&self, id: ObjectId) -> Result<Arc<CommitDetail>, GitError> {
+        self.read(id, true)
+    }
+
+    fn read(&self, id: ObjectId, stash: bool) -> Result<Arc<CommitDetail>, GitError> {
         if let Some(d) = self.cached(&id) {
             return Ok(d);
         }
-        let git = self.repo.git();
-        let root = self.repo.root();
-        let (summary, names, stats) = std::thread::scope(|s| {
-            let names = s.spawn(|| git.run(name_status_command(git, root, &id)));
-            let stats = s.spawn(|| git.run(numstat_command(git, root, &id)));
-            let summary = git.run(commit_summary_command(git, root, &id));
-            (summary, join(names), join(stats))
+        let (summary, files) = std::thread::scope(|s| {
+            let files = s.spawn(|| self.files(&id));
+            let git = self.repo.git();
+            let summary = git.run(commit_summary_command(git, self.repo.root(), &id));
+            (summary, join(files))
         });
+        let summary = parse_commit_summary(&summary?.stdout)?;
+        // The untracked files are a root commit: all of them are added.
+        let untracked = match summary.parents.get(2) {
+            Some(u) if stash => self.files(u)?,
+            _ => Vec::new(),
+        };
         let detail = Arc::new(CommitDetail {
-            summary: parse_commit_summary(&summary?.stdout)?,
-            files: merge_changes(
-                parse_name_status(&names?.stdout)?,
-                parse_numstat(&stats?.stdout)?,
-            ),
+            summary,
+            files: files?,
+            untracked,
         });
         let mut cache = self.cache.lock().unwrap();
         if cache.len() == DETAIL_CACHE {
@@ -65,6 +81,20 @@ impl DetailReader {
         }
         cache.push_front((id, detail.clone()));
         Ok(detail)
+    }
+
+    /// The files of a commit against its first parent.
+    fn files(&self, id: &ObjectId) -> Result<Vec<ChangedFile>, GitError> {
+        let git = self.repo.git();
+        let root = self.repo.root();
+        let (names, stats) = std::thread::scope(|s| {
+            let stats = s.spawn(|| git.run(numstat_command(git, root, id)));
+            (git.run(name_status_command(git, root, id)), join(stats))
+        });
+        Ok(merge_changes(
+            parse_name_status(&names?.stdout)?,
+            parse_numstat(&stats?.stdout)?,
+        ))
     }
 
     fn cached(&self, id: &ObjectId) -> Option<Arc<CommitDetail>> {
@@ -91,7 +121,12 @@ impl DetailReader {
             Err(GitError::Failed { .. }) => Vec::new(),
             Err(e) => return Err(e),
         };
-        Ok(merge_changes(parse_status_entries(&status?.stdout)?, stats))
+        let status = status?.stdout;
+        // Files in conflict have their own group (PRD 01, story 33).
+        let conflicts = parse_conflicts(&status);
+        let mut changes = parse_status_entries(&status)?;
+        changes.retain(|c| !conflicts.contains(&c.path));
+        Ok(merge_changes(changes, stats))
     }
 }
 

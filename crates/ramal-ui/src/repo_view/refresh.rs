@@ -201,18 +201,29 @@ impl RepoView {
         (row < h.len()).then(|| h.hash(row))
     }
 
-    /// Counts the uncommitted changes again (story 46), and reads the
-    /// files of their detail if it is open.
+    /// Counts the uncommitted changes again (story 46), reads the operation
+    /// in progress and its conflicts (PRD 01, story 31), and the files of
+    /// their detail if it is open.
     pub(super) fn recount(&mut self, cx: &mut Context<Self>) {
-        if !self.config.show_uncommitted {
-            return;
-        }
         let Some(session) = &self.session else { return };
+        // The operation in progress is read even with the row hidden.
         let probe = RepoSession::new(session.repo().clone());
-        let status = cx.background_spawn(async move { probe.uncommitted_files() });
+        let status = cx.background_spawn(async move {
+            let state = probe.worktree_state()?;
+            let tool = if state.conflicts.is_empty() {
+                None
+            } else {
+                probe.repo().merge_tool().ok().flatten()
+            };
+            Ok::<_, ramal_git::GitError>((state, tool))
+        });
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let n = status.await.ok();
+            let read = status.await.ok();
             let _ = this.update(cx, |v, cx| {
+                let n = read.as_ref().map(|(s, _)| s.uncommitted);
+                if let Some((state, tool)) = read {
+                    v.set_worktree(state, tool);
+                }
                 // Hidden from the preferences meanwhile.
                 v.uncommitted = n.filter(|_| v.config.show_uncommitted);
                 v.sync_list();

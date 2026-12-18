@@ -5,14 +5,14 @@
 //! git blocks on the full pipe. Each time it stops or fills a block it
 //! publishes a snapshot.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
-use ramal_git::{GitError, LogReader, LogScope, ObjectId, RefKind, Refs, Repo, log_command};
+use ramal_git::{GitError, LogReader, LogScope, ObjectId, RefKind, Refs, Repo, Stash, log_command};
 use ramal_graph::{DEFAULT_CUT_AFTER, GraphLayout, LayoutConfig, Row as GraphRow};
 
 use crate::history::{Block, History, NOT_LOADED, RefIndex};
@@ -147,6 +147,8 @@ struct Pending {
     author_time: i64,
     commit_time: i64,
     subject: String,
+    /// The `n` of `stash@{n}` for a stash.
+    stash: Option<u32>,
 }
 
 /// Block being filled. Its parent slots are atomics already, so the slots
@@ -174,6 +176,12 @@ struct Loader<'a> {
     layout: GraphLayout<ObjectId>,
     refs: Arc<RefIndex>,
     branch: Option<Arc<str>>,
+    /// Stashes still to place, newest first, with their `n`.
+    stashes: VecDeque<(u32, Stash)>,
+    /// Hashes of every stash shown.
+    stash_ids: HashSet<ObjectId>,
+    /// Rows of the stashes placed, with their `n`.
+    stash_rows: Vec<(u32, u32)>,
 }
 
 impl<'a> Loader<'a> {
@@ -196,6 +204,9 @@ impl<'a> Loader<'a> {
             window: VecDeque::new(),
             refs: Arc::default(),
             branch: None,
+            stashes: VecDeque::new(),
+            stash_ids: HashSet::new(),
+            stash_rows: Vec::new(),
         }
     }
 
@@ -213,9 +224,11 @@ impl<'a> Loader<'a> {
         };
         let branch = known.as_ref().and_then(|r| self.pick_branch(r));
         self.branch = branch.as_deref().map(Arc::from);
+        let also = self.read_stashes(branch.as_deref());
         let scope = LogScope {
             remotes: self.config.remotes,
             branch,
+            also,
         };
         let mut cmd = log_command(git, self.repo.root(), scope);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -273,6 +286,12 @@ impl<'a> Loader<'a> {
             }
             match reader.next_record() {
                 Ok(Some(r)) => {
+                    self.place_stashes(Some((&r.hash, r.commit_time)));
+                    // A commit that is also a stash (a branch made at it) is
+                    // shown once, as the stash.
+                    if self.stash_ids.contains(&r.hash) {
+                        continue;
+                    }
                     let author = intern(
                         &mut self.authors,
                         &mut self.next_author,
@@ -289,9 +308,12 @@ impl<'a> Loader<'a> {
                         author_time: r.author_time,
                         commit_time: r.commit_time,
                         subject: String::from_utf8_lossy(r.subject).into_owned(),
+                        stash: None,
                     });
                 }
                 Ok(None) => {
+                    // Those whose base never came: drawn as not loaded.
+                    self.place_stashes(None);
                     eof = true;
                     self.layout.finish();
                 }
@@ -310,6 +332,89 @@ impl<'a> Loader<'a> {
             refs.refs.retain(|r| r.kind != RefKind::Remote);
         }
         Ok(refs)
+    }
+
+    /// Reads the stashes to show (PRD 01, story 38) and returns the commits
+    /// whose history must be loaded for them: with all branches, their
+    /// bases; with one branch, nothing, and only the stashes whose base is in
+    /// its history are kept. A failure leaves the graph without stashes.
+    fn read_stashes(&mut self, branch: Option<&str>) -> Vec<ObjectId> {
+        let all = self.repo.stashes().unwrap_or_default();
+        let shown: Vec<bool> = match branch {
+            None => vec![true; all.len()],
+            Some(branch) => {
+                let repo = self.repo;
+                std::thread::scope(|s| {
+                    let checks: Vec<_> = all
+                        .iter()
+                        .map(|st| s.spawn(move || repo.is_ancestor(&st.base, branch)))
+                        .collect();
+                    checks
+                        .into_iter()
+                        .map(|c| c.join().ok().and_then(Result::ok).unwrap_or(false))
+                        .collect()
+                })
+            }
+        };
+        let mut stashes: Vec<(u32, Stash)> = all
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| shown[*i])
+            .map(|(i, s)| (i as u32, s))
+            .collect();
+        // Placed by date; equal dates keep the order of the list.
+        stashes.sort_by_key(|(_, s)| std::cmp::Reverse(s.commit_time));
+        self.stash_ids = stashes.iter().map(|(_, s)| s.hash).collect();
+        let mut also: Vec<ObjectId> = Vec::new();
+        if branch.is_none() {
+            for (_, s) in &stashes {
+                if !also.contains(&s.base) {
+                    also.push(s.base);
+                }
+            }
+        }
+        self.stashes = stashes.into();
+        also
+    }
+
+    /// Places the stashes that go before the commit `next` (its hash and
+    /// date): the newer ones, and any whose base it is, so a stash is always
+    /// above its base. `None` at the end of the history places the rest.
+    fn place_stashes(&mut self, next: Option<(&ObjectId, i64)>) {
+        let forced = match next {
+            None => self.stashes.len(),
+            Some((hash, _)) => self
+                .stashes
+                .iter()
+                .rposition(|(_, s)| s.base == *hash || s.hash == *hash)
+                .map_or(0, |i| i + 1),
+        };
+        let mut placed = 0;
+        while let Some((_, s)) = self.stashes.front() {
+            let newer = next.is_some_and(|(_, time)| s.commit_time > time);
+            if placed >= forced && !newer {
+                break;
+            }
+            let (n, s) = self.stashes.pop_front().expect("checked above");
+            placed += 1;
+            let author = intern(
+                &mut self.authors,
+                &mut self.next_author,
+                &mut self.current.block,
+                s.author_name.as_bytes(),
+                s.author_email.as_bytes(),
+            );
+            self.layout.push_stash(s.hash, s.base);
+            self.window.push_back(Pending {
+                hash: s.hash,
+                parents: vec![s.base],
+                author,
+                author_time: s.author_time,
+                commit_time: s.commit_time,
+                subject: s.message,
+                stash: Some(n),
+            });
+        }
     }
 
     /// The branch to show, if it exists; `None` for all of them.
@@ -369,6 +474,9 @@ impl<'a> Loader<'a> {
         let row = self.rows as u32;
         self.rows += 1;
         let block_index = self.sealed.len() as u32;
+        if let Some(n) = c.stash {
+            self.stash_rows.push((row, n));
+        }
 
         if let Some(slots) = self.waiting.remove(&c.hash) {
             for (b, s) in slots {
@@ -440,6 +548,7 @@ impl<'a> Loader<'a> {
             blocks: self.sealed.iter().cloned().collect(),
             refs: self.refs.clone(),
             branch: self.branch.clone(),
+            stashes: self.stash_rows.as_slice().into(),
             len: self.rows,
             complete,
         }));

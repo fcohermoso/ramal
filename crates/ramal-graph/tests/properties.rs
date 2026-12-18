@@ -10,14 +10,17 @@ use ramal_graph::{EdgeKind, GraphLayout, LayoutConfig, Row};
 
 /// A random history in `--date-order`: commit `i` only has parents among the
 /// commits after it. Some parents are left out of the list, as when the
-/// history is not fully loaded.
+/// history is not fully loaded. About one commit in six is a stash: only its
+/// first parent is kept, as its base, and no commit has a stash as parent
+/// (PRD 01, "Decisiones de tests").
 fn history() -> impl Strategy<Value = (Vec<Commit>, u32)> {
     (1usize..60, 1u32..8).prop_flat_map(|(n, cut_after)| {
         let parents = proptest::collection::vec(
             proptest::collection::vec((0usize..12, any::<bool>()), 0..4),
             n,
         );
-        (parents, 0usize..4).prop_map(move |(parents, missing)| {
+        let stashes = proptest::collection::vec(proptest::bool::weighted(1.0 / 6.0), n);
+        (parents, stashes, 0usize..4).prop_map(move |(parents, stashes, missing)| {
             let commits = parents
                 .into_iter()
                 .enumerate()
@@ -26,7 +29,7 @@ fn history() -> impl Strategy<Value = (Vec<Commit>, u32)> {
                     for (offset, far) in ps {
                         // Parents are mostly close, sometimes far.
                         let p = i + 1 + if far { offset * 5 } else { offset };
-                        let id = if p < n + missing {
+                        let id = if p < n + missing && !stashes.get(p).copied().unwrap_or(false) {
                             format!("c{p}")
                         } else {
                             continue;
@@ -35,9 +38,14 @@ fn history() -> impl Strategy<Value = (Vec<Commit>, u32)> {
                             ids.push(id);
                         }
                     }
+                    let stash = stashes[i] && !ids.is_empty();
+                    if stash {
+                        ids.truncate(1);
+                    }
                     Commit {
                         id: format!("c{i}"),
                         parents: ids,
+                        stash,
                     }
                 })
                 .collect();
@@ -74,6 +82,23 @@ fn follow(rows: &[Row], mut row: usize, mut lane: u16) -> Option<usize> {
         match starts[0].kind {
             EdgeKind::In => return Some(row),
             _ => lane = starts[0].to,
+        }
+    }
+}
+
+/// Like [`follow`], with the lane the line comes from at the top of the row
+/// where it ends.
+fn follow_to_lane(rows: &[Row], mut row: usize, mut lane: u16) -> Option<(usize, u16)> {
+    loop {
+        row += 1;
+        let r = rows.get(row)?;
+        let e = r
+            .edges
+            .iter()
+            .find(|e| matches!(e.kind, EdgeKind::Through | EdgeKind::In) && e.from == lane)?;
+        match e.kind {
+            EdgeKind::In => return Some((row, lane)),
+            _ => lane = e.to,
         }
     }
 }
@@ -160,7 +185,7 @@ proptest! {
         let prefix = blocks.first().copied().unwrap_or(0).min(commits.len());
         let mut g = GraphLayout::new(config);
         for c in &commits[..prefix] {
-            g.push(c.id.clone(), c.parents.iter().cloned());
+            c.push_to(&mut g);
         }
         let early: Vec<Row> = std::iter::from_fn(|| g.pop_ready()).collect();
         prop_assert_eq!(&early[..], &all[..early.len()]);
@@ -180,6 +205,22 @@ proptest! {
                 });
                 run = if straight { run + 1 } else { 0 };
                 prop_assert!(run <= cut_after, "lane {} held {} rows up to row {}", lane, run, i);
+            }
+        }
+    }
+
+    /// A stash keeps a lane of its own: the line from a stash never runs into
+    /// its base straight from above, so the base is not drawn in the
+    /// stash's lane (PRD 01, story 36).
+    #[test]
+    fn the_base_of_a_stash_is_not_in_the_stash_lane((commits, cut_after) in history()) {
+        let rows = layout(&commits, LayoutConfig { cut_after });
+        for (i, c) in commits.iter().enumerate().filter(|(_, c)| c.stash) {
+            let outs: Vec<_> = rows[i].edges.iter().filter(|e| e.kind == EdgeKind::Out).collect();
+            prop_assert!(outs.len() <= 1, "row {}: a stash has one line", i);
+            let Some(out) = outs.first() else { continue };
+            if let Some((row, lane)) = follow_to_lane(&rows, i, out.to) {
+                prop_assert_ne!(lane, rows[row].lane, "row {}: the base of stash {} sits in its lane", row, c.id);
             }
         }
     }

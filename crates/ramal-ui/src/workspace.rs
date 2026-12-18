@@ -22,7 +22,10 @@ use crate::i18n::{error_text, format_number, tr, warning_text};
 use crate::menus;
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
-use crate::{About, OpenPreferences, OpenWebsite, Quit, Refresh, ToggleGraphStyle, ToggleRemotes};
+use crate::{
+    About, NextStash, OpenPreferences, OpenWebsite, PreviousStash, Quit, Refresh, ToggleGraphStyle,
+    ToggleRemotes,
+};
 
 actions!(ramal, [OpenFolder, CloseTab]);
 
@@ -405,6 +408,13 @@ impl Workspace {
         for (i, t) in self.tabs.iter().enumerate() {
             let active = self.active == Some(i);
             t.view.update(cx, |v, cx| v.set_active(active, cx));
+        }
+    }
+
+    /// Ctrl/Cmd+S and Ctrl/Cmd+Shift+S in the tab shown (PRD 01, story 42).
+    fn go_to_stash(&self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(t) = self.active.and_then(|i| self.tabs.get(i)) {
+            t.view.update(cx, |v, cx| v.go_to_stash(next, window, cx));
         }
     }
 
@@ -957,6 +967,12 @@ impl Render for Workspace {
                 if let Some(t) = this.active.and_then(|i| this.tabs.get(i)) {
                     t.view.update(cx, |v, cx| v.toggle_remotes(cx));
                 }
+            }))
+            .on_action(cx.listener(|this, _: &NextStash, window, cx| {
+                this.go_to_stash(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousStash, window, cx| {
+                this.go_to_stash(false, window, cx);
             }))
             .on_action(|_: &About, window, cx| Self::show_about(window, cx))
             .on_action(|_: &OpenWebsite, _, cx| cx.open_url(menus::WEBSITE))

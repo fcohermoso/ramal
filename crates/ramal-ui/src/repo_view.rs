@@ -8,8 +8,10 @@ mod actions;
 mod detail;
 mod filters;
 mod network;
+mod operation;
 mod refresh;
 mod scrollbar;
+mod stash;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -43,7 +45,7 @@ use crate::columns::{Column, Columns, Separator};
 use crate::detail_layout::{DetailHeight, centre_top};
 use crate::diff_options::DiffPrefs;
 use crate::diff_view::{DiffSource, DiffView, DiffViewEvent};
-use crate::graph_paint::{LANE_WIDTH, Look, ROW_HEIGHT, paint_row, paint_uncommitted};
+use crate::graph_paint::{LANE_WIDTH, Look, ROW_HEIGHT, Vertex, paint_row, paint_uncommitted};
 use crate::graph_shapes::GraphStyle;
 use crate::i18n::{error_text, format_number, t_count, tr};
 use crate::labels::{LabelKind, format_date, row_labels};
@@ -230,10 +232,14 @@ pub struct RepoView {
     /// A push was cancelled: the remote may have it or not (PRD 01, story 4).
     push_cancelled: bool,
     action_error: Option<ActionError>,
+    /// Said over the error, if the action that failed has something to add.
+    action_note: Option<SharedString>,
     dialog: Option<Dialog>,
     dialog_choices: DialogChoices,
     /// The remotes of the repo, as last loaded (story 44).
     remotes: Vec<String>,
+    /// The operation in progress and the files in conflict.
+    op: operation::OperationState,
     _tasks: Vec<Task<()>>,
 }
 
@@ -287,9 +293,11 @@ impl RepoView {
             running: None,
             push_cancelled: false,
             action_error: None,
+            action_note: None,
             dialog: None,
             dialog_choices: DialogChoices::default(),
             remotes: Vec::new(),
+            op: Default::default(),
             _tasks: Vec::new(),
         };
         match repo {
@@ -425,11 +433,18 @@ impl RepoView {
                 });
             }
         }
+        let stash = match target {
+            Target::Commit { row, .. } => self.history.as_ref().and_then(|h| h.stash(row)),
+            Target::Uncommitted => None,
+        };
         let read = cx.background_spawn(async move {
             match target {
                 Target::Uncommitted => reader
                     .uncommitted()
                     .map(|f| Loaded::Uncommitted(Arc::new(f))),
+                Target::Commit { id, .. } if stash.is_some() => {
+                    reader.stash(id).map(Loaded::Commit)
+                }
                 Target::Commit { id, .. } => reader.commit(id).map(Loaded::Commit),
             }
         });
@@ -482,7 +497,20 @@ impl RepoView {
         let (Some(open), Some(session)) = (&self.open, &self.session) else {
             return;
         };
+        let stash = self.open_stash();
         let source = match (&open.target, &open.loaded) {
+            (Target::Commit { id, .. }, Loaded::Commit(d)) if stash.is_some() => {
+                DiffSource::Stash {
+                    id: *id,
+                    base: d.summary.parents.first().copied(),
+                    untracked: d.summary.parents.get(2).copied(),
+                    title: format!(
+                        "{}  {}",
+                        ramal_git::Stash::name(stash.unwrap_or_default()),
+                        d.summary.message.lines().next().unwrap_or_default()
+                    ),
+                }
+            }
             (Target::Commit { id, .. }, Loaded::Commit(d)) => {
                 let hash = id.to_string();
                 let subject = d.summary.message.lines().next().unwrap_or_default();
@@ -1037,6 +1065,16 @@ impl RepoView {
         let (author, _) = h.author(r);
         let labels = row_labels(h, r);
         let hash = h.hash(r).to_string();
+        let stash = h.stash(r);
+        let menu_stash = stash.map(|n| stash::MenuStash {
+            name: ramal_git::Stash::name(n),
+            hash: hash.clone(),
+        });
+        let vertex = match (stash, is_head) {
+            (Some(_), _) => Vertex::Stash,
+            (None, true) => Vertex::Head,
+            (None, false) => Vertex::Commit,
+        };
         let parents: Vec<_> = h.parents(r).collect();
         let commit = actions::MenuCommit {
             hash: hash.clone(),
@@ -1070,8 +1108,14 @@ impl RepoView {
         row.id(("row", r))
             .test_support()
             .context_menu(move |menu, _, cx| {
-                let busy = view.upgrade().is_some_and(|v| v.read(cx).is_busy());
-                Self::commit_menu(menu, &commit, busy, view.clone())
+                let (busy, blocked) = view.upgrade().map_or((false, None), |v| {
+                    let v = v.read(cx);
+                    (v.is_busy(), v.blocked())
+                });
+                match &menu_stash {
+                    Some(s) => Self::stash_menu(menu, s, busy, blocked, view.clone()),
+                    None => Self::commit_menu(menu, &commit, busy, blocked, view.clone()),
+                }
             })
             .when(is_head, |d| d.bg(theme.accent.opacity(0.5)))
             .child(
@@ -1088,7 +1132,7 @@ impl RepoView {
                                     style,
                                     palette: &palette,
                                 };
-                                paint_row(&graph_row, look, is_head, last, bg, bounds, window)
+                                paint_row(&graph_row, look, vertex, last, bg, bounds, window)
                             },
                         )
                         .w(px(lanes * LANE_WIDTH))
@@ -1102,6 +1146,7 @@ impl RepoView {
                     .gap_1()
                     .px_1()
                     .overflow_hidden()
+                    .children(stash.map(|n| self.render_stash_label(n, cx)))
                     .children(labels.into_iter().map(|l| self.render_label(l, cx)))
                     .child(div().min_w_0().truncate().child(h.subject(r).to_string())),
             )
@@ -1142,6 +1187,7 @@ impl Render for RepoView {
         let theme = cx.theme().clone();
         self.sync_branch_picker(window, cx);
         let filters = self.render_filters(cx);
+        let operation = self.render_operation(cx);
         let advice = self.render_advice(cx);
         let status = self.render_action_status(cx);
         let push_cancelled = self.render_push_cancelled(cx);
@@ -1196,6 +1242,7 @@ impl Render for RepoView {
                     None => {}
                 }),
             )
+            .children(operation)
             .children(advice)
             .children(push_cancelled)
             .children(status)

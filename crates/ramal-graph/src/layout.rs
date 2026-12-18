@@ -9,6 +9,10 @@
 //! the child gets a ↓ arrow, the parent a ↑ arrow, and no lane is held in
 //! between. A parent that never arrives (shallow clones, or the end of the
 //! loaded history) keeps its lane down to the last row.
+//!
+//! A stash ([`GraphLayout::push_stash`]) only has a line to its commit base,
+//! in a short lane of its own: it does not take the lane that the branch of
+//! its base will need, and the base is never drawn in the stash's lane.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
@@ -86,11 +90,22 @@ impl Row {
 struct LaneState<K> {
     awaits: K,
     colour: Colour,
+    /// The short lane of a stash, from the stash down to its base.
+    stash: bool,
 }
 
 struct Pending<K> {
     id: K,
     parents: Vec<K>,
+    stash: bool,
+}
+
+/// A cut line still to arrive at its parent.
+#[derive(Clone, Copy)]
+struct Arrival {
+    colour: Colour,
+    /// It comes from a stash.
+    stash: bool,
 }
 
 /// Where a parent is, seen from the row being laid out.
@@ -115,8 +130,8 @@ pub struct GraphLayout<K> {
     next_row: u64,
     finished: bool,
     lanes: Vec<Option<LaneState<K>>>,
-    /// Colours of cut lines still to arrive, by parent.
-    arrivals: HashMap<K, Vec<Colour>>,
+    /// Cut lines still to arrive, by parent.
+    arrivals: HashMap<K, Vec<Arrival>>,
     rotate: u16,
 }
 
@@ -136,13 +151,29 @@ impl<K: Eq + Hash + Clone> GraphLayout<K> {
 
     /// Appends the next commit of the history.
     pub fn push(&mut self, id: K, parents: impl IntoIterator<Item = K>) {
-        debug_assert!(!self.finished, "push after finish");
-        let row = self.next_row + self.window.len() as u64;
-        self.position.insert(id.clone(), row);
-        self.window.push_back(Pending {
+        self.push_pending(Pending {
             id,
             parents: parents.into_iter().collect(),
+            stash: false,
         });
+    }
+
+    /// Appends a stash, placed by its date among the commits. Its only line
+    /// goes to its commit base: the parents with the index and the
+    /// untracked files are not drawn. No commit may have a stash as parent.
+    pub fn push_stash(&mut self, id: K, base: K) {
+        self.push_pending(Pending {
+            id,
+            parents: vec![base],
+            stash: true,
+        });
+    }
+
+    fn push_pending(&mut self, commit: Pending<K>) {
+        debug_assert!(!self.finished, "push after finish");
+        let row = self.next_row + self.window.len() as u64;
+        self.position.insert(commit.id.clone(), row);
+        self.window.push_back(commit);
     }
 
     /// Marks the end of the history: every pushed row becomes ready.
@@ -191,15 +222,25 @@ impl<K: Eq + Hash + Clone> GraphLayout<K> {
             .collect();
         let arrivals = self.arrivals.remove(&commit.id).unwrap_or_default();
 
-        let (lane, colour) = match waiting.first() {
-            Some(&j) => (j, self.lanes[j].as_ref().unwrap().colour),
+        // The lanes of stashes end at their base, which stays in the lane
+        // of its branch (or takes a free one).
+        let branch = waiting
+            .iter()
+            .copied()
+            .find(|&j| self.lanes[j].as_ref().is_some_and(|l| !l.stash));
+        let (lane, colour) = match branch {
+            Some(j) => (j, self.lanes[j].as_ref().unwrap().colour),
             None => {
-                let j = self.first_free();
-                let colour = match arrivals.first() {
-                    Some(&c) => c,
-                    None => self.claim_colour(&[]),
-                };
-                (j, colour)
+                if commit.stash {
+                    self.stash_lane(&commit)
+                } else {
+                    let j = self.first_free();
+                    let colour = match arrivals.iter().find(|a| !a.stash) {
+                        Some(a) => a.colour,
+                        None => self.claim_colour(&[]),
+                    };
+                    (j, colour)
+                }
             }
         };
 
@@ -213,8 +254,8 @@ impl<K: Eq + Hash + Clone> GraphLayout<K> {
                 through.push(edge(EdgeKind::Through, j, j, state.colour));
             }
         }
-        for &c in &arrivals {
-            edges.push(edge(EdgeKind::CutIn, lane, lane, c));
+        for a in &arrivals {
+            edges.push(edge(EdgeKind::CutIn, lane, lane, a.colour));
         }
         for &j in &waiting {
             self.lanes[j] = None;
@@ -232,7 +273,10 @@ impl<K: Eq + Hash + Clone> GraphLayout<K> {
                     };
                     used.push(c);
                     edges.push(edge(EdgeKind::CutOut, lane, lane, c));
-                    self.arrivals.entry(parent).or_default().push(c);
+                    self.arrivals.entry(parent).or_default().push(Arrival {
+                        colour: c,
+                        stash: commit.stash,
+                    });
                 }
                 ParentAt::Near | ParentAt::Missing => {
                     if first {
@@ -243,6 +287,7 @@ impl<K: Eq + Hash + Clone> GraphLayout<K> {
                         self.lanes[lane] = Some(LaneState {
                             awaits: parent,
                             colour,
+                            stash: commit.stash,
                         });
                         edges.push(edge(EdgeKind::Out, lane, lane, colour));
                         continue;
@@ -250,7 +295,7 @@ impl<K: Eq + Hash + Clone> GraphLayout<K> {
                     let awaited = self
                         .lanes
                         .iter()
-                        .position(|l| l.as_ref().is_some_and(|l| l.awaits == parent));
+                        .position(|l| l.as_ref().is_some_and(|l| !l.stash && l.awaits == parent));
                     match awaited {
                         // A merge joins the lane that already goes to that
                         // parent, in its colour (neo's `traceMerge`).
@@ -265,6 +310,7 @@ impl<K: Eq + Hash + Clone> GraphLayout<K> {
                             self.lanes[s] = Some(LaneState {
                                 awaits: parent,
                                 colour: c,
+                                stash: false,
                             });
                             edges.push(edge(EdgeKind::Out, lane, s, c));
                         }
@@ -285,13 +331,39 @@ impl<K: Eq + Hash + Clone> GraphLayout<K> {
     }
 
     fn first_free(&mut self) -> usize {
-        match self.lanes.iter().position(Option::is_none) {
-            Some(j) => j,
-            None => {
-                self.lanes.push(None);
-                self.lanes.len() - 1
-            }
+        self.free_lane(0)
+    }
+
+    /// The free lane after skipping `skip` free ones, adding lanes if needed.
+    fn free_lane(&mut self, skip: usize) -> usize {
+        let lanes = &self.lanes;
+        let j = (0..)
+            .filter(|&j| lanes.get(j).is_none_or(Option::is_none))
+            .nth(skip)
+            .expect("lanes are unbounded");
+        while self.lanes.len() <= j {
+            self.lanes.push(None);
         }
+        j
+    }
+
+    /// The lane and colour of a stash. While no branch lane waits for its
+    /// base, the branch that reaches the base later will want the first free
+    /// lane and colour: the stash leaves them and takes the next ones, so a
+    /// new stash does not change the look of its branch.
+    fn stash_lane(&mut self, stash: &Pending<K>) -> (usize, Colour) {
+        let awaited = stash.parents.first().is_some_and(|base| {
+            self.lanes
+                .iter()
+                .flatten()
+                .any(|l| !l.stash && l.awaits == *base)
+        });
+        if awaited {
+            return (self.first_free(), self.claim_colour(&[]));
+        }
+        let lane = self.free_lane(1);
+        let first = self.claim_colour(&[]);
+        (lane, self.claim_colour(&[first]))
     }
 
     /// The lowest colour no active lane uses (nor `also`), like neo's

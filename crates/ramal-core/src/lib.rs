@@ -21,4 +21,4 @@ pub use discover::{Discovery, SEARCH_DEPTH, discover};
 pub use history::{History, ParentRef, memory_budget};
 pub use loader::{BranchFilter, HistoryConfig, LoadEvent};
 pub use refresh::{Anchor, Placement};
-pub use session::RepoSession;
+pub use session::{RepoSession, WorktreeState};

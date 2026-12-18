@@ -101,6 +101,8 @@ pub struct DialogChoices {
     pub force_delete: bool,
     /// "Create a new commit even if fast-forward is possible" in Merge.
     pub merge_no_ff: bool,
+    /// "Reinstate Index" in Apply and Pop of a stash (PRD 01, story 40).
+    pub reinstate_index: bool,
 }
 
 impl Default for DialogChoices {
@@ -108,6 +110,7 @@ impl Default for DialogChoices {
         Self {
             force_delete: false,
             merge_no_ff: true,
+            reinstate_index: false,
         }
     }
 }
