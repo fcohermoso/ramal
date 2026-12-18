@@ -55,7 +55,7 @@ _Avoid_: padre truncado, padre fuera de ventana
 ## Navegación
 
 **Buscador**:
-La barra que busca entre los commits del grafo por mensaje, fecha, autor, hash, ramas y tags, y salta de una coincidencia a otra.
+La barra que busca entre los commits del grafo por asunto, fecha, autor, hash, ramas, tags y stashes, y salta de una coincidencia a otra.
 _Avoid_: find widget, búsqueda
 
 **Paleta de comandos**:
