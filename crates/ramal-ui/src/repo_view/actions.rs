@@ -8,7 +8,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::radio::Radio;
 use ramal_core::ActionQueue;
 use ramal_core::state::DialogChoices;
-use ramal_git::{Action, ActionError, ResetMode};
+use ramal_git::{Action, ActionError, OperationKind, ResetMode};
 
 use std::rc::Rc;
 
@@ -63,6 +63,14 @@ pub(super) enum Ask {
     },
     Reset {
         commit: String,
+    },
+    /// Abort of the operation in progress (story 32).
+    AbortOperation {
+        kind: OperationKind,
+    },
+    /// A file that still has conflict markers (story 34).
+    MarkResolved {
+        path: String,
     },
 }
 
@@ -126,7 +134,7 @@ impl RepoView {
 
     /// Runs `action` on the queue; refused while another one runs (story
     /// 39). When it ends the view refreshes once.
-    fn run(&mut self, action: Action, cx: &mut Context<Self>) {
+    pub(super) fn run(&mut self, action: Action, cx: &mut Context<Self>) {
         self.run_all(vec![action], cx);
     }
 
@@ -162,7 +170,7 @@ impl RepoView {
         cx.notify();
     }
 
-    fn open_dialog(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_dialog(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
         // Writes wait for the action that runs (story 39).
         if self.is_busy() {
             return;
@@ -188,7 +196,9 @@ impl RepoView {
             | Ask::CheckoutCommit { .. }
             | Ask::CherryPick { .. }
             | Ask::Revert { .. }
-            | Ask::Reset { .. } => (None, None),
+            | Ask::Reset { .. }
+            | Ask::AbortOperation { .. }
+            | Ask::MarkResolved { .. } => (None, None),
         };
         // Annotated, the first parent and Mixed, as neo.
         let choice = match &ask {
@@ -369,6 +379,8 @@ impl RepoView {
                 commit,
                 mode: RESET_MODES[choice.min(RESET_MODES.len() - 1)].0,
             },
+            Ask::AbortOperation { kind } => Action::Abort { kind },
+            Ask::MarkResolved { path } => Action::MarkResolved { path },
         };
         window.focus(&self.focus, cx);
         self.run(action, cx);
@@ -384,7 +396,7 @@ impl RepoView {
 
     /// A double click on a label checks the branch out (story 26).
     fn label_double_clicked(&mut self, l: &RefLabel, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_busy() {
+        if self.is_busy() || self.blocked().is_some() {
             return;
         }
         match l.kind {
@@ -440,11 +452,16 @@ impl RepoView {
                 }
             }))
             .context_menu(move |menu, _, cx| {
-                let (busy, no_remotes) = view.upgrade().map_or((false, true), |v| {
+                let (busy, no_remotes, blocked) = view.upgrade().map_or((false, true, None), |v| {
                     let v = v.read(cx);
-                    (v.is_busy(), v.remotes.is_empty())
+                    (v.is_busy(), v.remotes.is_empty(), v.blocked())
                 });
-                label_menu(menu, &menu_label, busy, no_remotes, view.clone())
+                let state = MenuState {
+                    busy,
+                    no_remotes,
+                    blocked,
+                };
+                label_menu(menu, &menu_label, state, view.clone())
             })
             .into_any_element()
     }
@@ -585,6 +602,16 @@ impl RepoView {
                 tr!("dialog.reset.ask", commit = short(commit)),
                 None,
                 tr!("dialog.reset.ok"),
+            ),
+            Ask::AbortOperation { kind } => (
+                super::operation::abort_question(*kind),
+                None,
+                tr!("operation.abort_ok"),
+            ),
+            Ask::MarkResolved { path } => (
+                tr!("conflicts.markers_ask", path = path),
+                None,
+                tr!("conflicts.markers_ok"),
             ),
         };
         let tag = matches!(d.ask, Ask::AddTag { .. });
@@ -749,13 +776,26 @@ fn name(d: &Dialog, cx: &App) -> Option<String> {
 /// What a menu item does to the view.
 type MenuAction = Rc<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
 
+/// What the menu of a label needs to know of the view.
+#[derive(Clone, Copy)]
+struct MenuState {
+    busy: bool,
+    no_remotes: bool,
+    /// The operation in progress, which keeps some writes waiting.
+    blocked: Option<OperationKind>,
+}
+
 fn label_menu(
     menu: PopupMenu,
     l: &RefLabel,
-    busy: bool,
-    no_remotes: bool,
+    state: MenuState,
     view: WeakEntity<RepoView>,
 ) -> PopupMenu {
+    let MenuState {
+        busy,
+        no_remotes,
+        blocked,
+    } = state;
     let item = |label: SharedString, disabled: bool, f: MenuAction| {
         let view = view.clone();
         PopupMenuItem::new(label)
@@ -764,6 +804,11 @@ fn label_menu(
                 let f = f.clone();
                 let _ = view.update(cx, |v, cx| f(v, window, cx));
             })
+    };
+    // Writes that wait for the operation in progress (story 35).
+    let guarded = |label: SharedString, disabled: bool, f: MenuAction| match blocked {
+        Some(kind) => super::operation::blocked_item(label, kind),
+        None => item(label, disabled, f),
     };
     let name = l.text.clone();
     let copy = {
@@ -782,7 +827,7 @@ fn label_menu(
     match l.kind {
         LabelKind::Branch => {
             let (n1, n2, n3, n4) = (name.clone(), name.clone(), name.clone(), name.clone());
-            menu.item(item(
+            menu.item(guarded(
                 tr!("menu.branch.checkout"),
                 busy || l.current,
                 Rc::new(move |v, _, cx| v.run(Action::CheckoutBranch { name: n1.clone() }, cx)),
@@ -797,7 +842,7 @@ fn label_menu(
                 busy,
                 Rc::new(move |v, w, cx| v.open_dialog(Ask::Delete { name: n3.clone() }, w, cx)),
             ))
-            .item(item(
+            .item(guarded(
                 tr!("menu.branch.merge"),
                 busy || l.current,
                 Rc::new(move |v, w, cx| v.open_dialog(Ask::Merge { rev: n4.clone() }, w, cx)),
@@ -807,7 +852,7 @@ fn label_menu(
         }
         LabelKind::Remote => {
             let n1 = name.clone();
-            menu.item(item(
+            menu.item(guarded(
                 tr!("menu.branch.checkout_remote"),
                 busy,
                 Rc::new(move |v, w, cx| {
@@ -856,6 +901,7 @@ impl RepoView {
         menu: PopupMenu,
         c: &MenuCommit,
         busy: bool,
+        blocked: Option<OperationKind>,
         view: WeakEntity<RepoView>,
     ) -> PopupMenu {
         let item = |label: SharedString, disabled: bool, f: MenuAction| {
@@ -875,6 +921,11 @@ impl RepoView {
                 Rc::new(move |v, w, cx| v.open_dialog(make(&c), w, cx)),
             )
         };
+        // Writes that wait for the operation in progress (story 35).
+        let guarded = |label: SharedString, make: fn(&MenuCommit) -> Ask| match blocked {
+            Some(kind) => super::operation::blocked_item(label, kind),
+            None => ask(label, make),
+        };
         let copy = |label: SharedString, text: String| {
             item(
                 label,
@@ -893,22 +944,26 @@ impl RepoView {
             }
         }))
         .separator()
-        .item(ask(tr!("menu.commit.checkout"), |c| Ask::CheckoutCommit {
-            commit: c.hash.clone(),
+        .item(guarded(tr!("menu.commit.checkout"), |c| {
+            Ask::CheckoutCommit {
+                commit: c.hash.clone(),
+            }
         }))
-        .item(ask(tr!("menu.commit.cherry_pick"), |c| Ask::CherryPick {
-            commit: c.hash.clone(),
-            sides: c.sides.clone(),
+        .item(guarded(tr!("menu.commit.cherry_pick"), |c| {
+            Ask::CherryPick {
+                commit: c.hash.clone(),
+                sides: c.sides.clone(),
+            }
         }))
-        .item(ask(tr!("menu.commit.revert"), |c| Ask::Revert {
+        .item(guarded(tr!("menu.commit.revert"), |c| Ask::Revert {
             commit: c.hash.clone(),
             sides: c.sides.clone(),
         }))
         .separator()
-        .item(ask(tr!("menu.commit.merge"), |c| Ask::MergeCommit {
+        .item(guarded(tr!("menu.commit.merge"), |c| Ask::MergeCommit {
             commit: c.hash.clone(),
         }))
-        .item(ask(tr!("menu.commit.reset"), |c| Ask::Reset {
+        .item(guarded(tr!("menu.commit.reset"), |c| Ask::Reset {
             commit: c.hash.clone(),
         }))
         .separator()

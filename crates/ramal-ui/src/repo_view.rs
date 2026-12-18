@@ -7,6 +7,7 @@
 mod actions;
 mod detail;
 mod filters;
+mod operation;
 mod refresh;
 mod scrollbar;
 
@@ -229,6 +230,8 @@ pub struct RepoView {
     dialog_choices: DialogChoices,
     /// The remotes of the repo, as last loaded (story 44).
     remotes: Vec<String>,
+    /// The operation in progress and the files in conflict.
+    op: operation::OperationState,
     _tasks: Vec<Task<()>>,
 }
 
@@ -284,6 +287,7 @@ impl RepoView {
             dialog: None,
             dialog_choices: DialogChoices::default(),
             remotes: Vec::new(),
+            op: Default::default(),
             _tasks: Vec::new(),
         };
         match repo {
@@ -1064,8 +1068,11 @@ impl RepoView {
         row.id(("row", r))
             .test_support()
             .context_menu(move |menu, _, cx| {
-                let busy = view.upgrade().is_some_and(|v| v.read(cx).is_busy());
-                Self::commit_menu(menu, &commit, busy, view.clone())
+                let (busy, blocked) = view.upgrade().map_or((false, None), |v| {
+                    let v = v.read(cx);
+                    (v.is_busy(), v.blocked())
+                });
+                Self::commit_menu(menu, &commit, busy, blocked, view.clone())
             })
             .when(is_head, |d| d.bg(theme.accent.opacity(0.5)))
             .child(
@@ -1136,6 +1143,7 @@ impl Render for RepoView {
         let theme = cx.theme().clone();
         self.sync_branch_picker(window, cx);
         let filters = self.render_filters(cx);
+        let operation = self.render_operation(cx);
         let advice = self.render_advice(cx);
         let status = self.render_action_status(cx);
         let dialog = self.render_dialog(cx);
@@ -1189,6 +1197,7 @@ impl Render for RepoView {
                     None => {}
                 }),
             )
+            .children(operation)
             .children(advice)
             .children(status)
             .when(!opened, |d| {
