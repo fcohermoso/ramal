@@ -2,7 +2,7 @@
 //! each branch, the counters ↓n ↑n of the current one, read in local, and
 //! what Pull and Push run.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{Action, GitError, ObjectId, ParseError, Repo};
 
@@ -90,6 +90,8 @@ impl Upstream {
 pub struct SyncState {
     /// The branch HEAD is on; `None` when it is detached.
     pub branch: Option<String>,
+    /// Every local branch, by name.
+    pub branches: BTreeSet<String>,
     /// The upstream of each local branch that has one.
     pub upstreams: BTreeMap<String, Upstream>,
     /// Where each remote branch (`origin/main`) points, as Ramal sees it.
@@ -141,6 +143,52 @@ impl SyncState {
             mode: PushMode::Normal,
         })
     }
+}
+
+impl SyncState {
+    /// Pull into current branch… of a remote branch (PRD 01, story 23):
+    /// fetch of `branch` of `remote` and merge of it, with `--no-ff` if
+    /// `no_ff`. Like Pull, not `git pull`: `pull.rebase` is ignored.
+    pub fn pull_from(remote: &str, branch: &str, no_ff: bool) -> Vec<Action> {
+        vec![
+            Action::FetchUpstream {
+                remote: remote.to_string(),
+                branch: branch.to_string(),
+                tracking: format!("refs/remotes/{remote}/{branch}"),
+            },
+            Action::MergeUpstream {
+                upstream: format!("{remote}/{branch}"),
+                ff: if no_ff { PullFf::NoFf } else { PullFf::Default },
+            },
+        ]
+    }
+
+    /// The checkout of the local `branch` named as the remote branch
+    /// `remote_branch` (`origin/x`), and a fast-forward to it (story 24).
+    /// If they have diverged the merge fails and the checkout stays.
+    pub fn checkout_and_pull(branch: &str, remote_branch: &str) -> Vec<Action> {
+        vec![
+            Action::CheckoutBranch {
+                name: branch.to_string(),
+            },
+            Action::MergeUpstream {
+                upstream: remote_branch.to_string(),
+                ff: PullFf::Only,
+            },
+        ]
+    }
+}
+
+/// The remote and the branch of a remote branch as the graph names it
+/// (`origin/feature/x`): the longest of `remotes` that prefixes it.
+pub fn split_remote_branch<'a>(name: &'a str, remotes: &[String]) -> Option<(&'a str, &'a str)> {
+    remotes
+        .iter()
+        .filter_map(|r| {
+            let branch = name.strip_prefix(r.as_str())?.strip_prefix('/')?;
+            (!branch.is_empty()).then(|| (&name[..r.len()], branch))
+        })
+        .max_by_key(|(r, _)| r.len())
 }
 
 impl Repo {
@@ -230,6 +278,7 @@ fn parse_refs(out: &[u8]) -> Result<SyncState, ParseError> {
             return Err(err());
         };
         if let Some(branch) = name.strip_prefix("refs/heads/") {
+            state.branches.insert(branch.to_string());
             let merge = merge.strip_prefix("refs/heads/").unwrap_or(merge);
             if !tracking.is_empty() && !remote.is_empty() && !merge.is_empty() {
                 state.upstreams.insert(

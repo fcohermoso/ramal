@@ -148,6 +148,24 @@ dialog:
     branch_ok: "Crear rama"
     not_dropped: "El stash no se ha eliminado: sigue ahí después de resolver los conflictos."
 
+remote_branch:
+  delete: "Eliminar rama remota…"
+  fetch_into: "Fetch en la rama local…"
+  pull_into: "Pull en la rama actual…"
+  delete_ask: "¿Seguro que quieres eliminar la rama remota %{name}? Se borra en %{remote}."
+  delete_ok: "Sí, eliminar"
+  delete_too: "Borrar también %{name} en el remoto"
+  fetch_into_ask: "¿Seguro que quieres hacer fetch de la rama remota %{name} en la rama local %{local}?"
+  force_fetch: "Forzar el fetch (Force Fetch)"
+  fetch_into_ok: "Sí, hacer fetch"
+  pull_into_ask: "¿Seguro que quieres hacer pull de la rama remota %{name} en la rama actual %{branch}?"
+  pull_into_ok: "Sí, hacer pull"
+  checkout_exists: "Ya existe una rama local %{local}. ¿Qué quieres hacer con %{name}?"
+  checkout_and_pull: "Checkout de la rama existente y pull (solo fast-forward)"
+  checkout_new_name: "Checkout como una rama nueva con otro nombre"
+  name_taken: "Ya existe una rama con ese nombre."
+  not_pulled: "Se ha hecho checkout de %{branch}, pero no puede avanzar (fast-forward) hasta %{remote}: no se ha fusionado nada."
+
 column:
   graph: "Grafo"
   description: "Descripción"

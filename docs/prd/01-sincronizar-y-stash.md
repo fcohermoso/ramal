@@ -131,6 +131,12 @@ Según [Diálogos de fetch, pull y push](https://github.com/fcohermoso/ramal/iss
   - Stash con solo ficheros sin seguimiento: la entrada está activa, pero OK espera a que se marque Include Untracked.
   - Clean sigue disponible durante una operación en curso (la historia 35 no lo bloquea). Su recuento es el de `clean -nd`: una carpeta entera sin seguimiento cuenta una vez.
   - Reset… sobre HEAD no ofrece Soft, que no haría nada.
+- **Decidido en el corte 4 (#66):**
+  - Delete Remote Branch es `git push <remoto> --delete refs/heads/<rama>`: una acción de red de envío (cancelarla deja el aviso ámbar y cerrar la pestaña pide confirmación). No espera a la operación en curso.
+  - "Borrar también" sale solo si el upstream es de un remoto y Ramal aún ve su rama remota; borra en el remoto la rama del upstream (que puede tener otro nombre) y solo si la local se ha borrado.
+  - Fetch into local branch usa refs completas (`refs/heads/<rama>:refs/heads/<rama>`), no cuenta como fetch manual para reanudar el periódico y no espera a la operación en curso.
+  - Pull into current branch es como Pull (fetch con refspec explícito y merge), pero manda la casilla y no `pull.ff`: marcada, `--no-ff`; desmarcada, el merge por defecto. Desactivado con HEAD desenganchado y durante una operación en curso.
+  - Checkout y pull no hace fetch: fusiona con `--ff-only` la rama remota que se ve en el grafo. Elegir otro nombre empieza con el campo vacío y no acepta el de una rama local existente. Si el merge falla, el aviso va sobre la salida de git en la franja de error.
 
 ### Credenciales
 
