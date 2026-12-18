@@ -52,6 +52,16 @@ _Avoid_: prefix-stable, layout incremental
 Un padre de un commit visible que aún no está entre los commits cargados; se distingue de una raíz, que no tiene padres.
 _Avoid_: padre truncado, padre fuera de ventana
 
+## Navegación
+
+**Buscador**:
+La barra que busca entre los commits del grafo por mensaje, fecha, autor, hash, ramas y tags, y salta de una coincidencia a otra.
+_Avoid_: find widget, búsqueda
+
+**Paleta de comandos**:
+La lista filtrable con la que se lanza por su nombre cualquier comando de Ramal sin pasar por menús.
+_Avoid_: command palette, lanzador
+
 ## Operaciones
 
 **Acción**:
@@ -85,3 +95,7 @@ _Avoid_: estado de conflicto, rebase pendiente
 **Lista del rebase**:
 Los commits de un rebase interactivo con su orden y su acción (pick, reword, squash, fixup, drop, edit), preparada en Ramal antes de lanzar git.
 _Avoid_: todo, todo list, rebase plan
+
+**Squash**:
+Juntar los cambios de varios commits en un único commit nuevo.
+_Avoid_: aplastar, combinar
