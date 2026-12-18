@@ -131,3 +131,28 @@ fn uncommitted_changes_with_untracked_files() {
     );
     insta::assert_debug_snapshot!("uncommitted_files", files);
 }
+
+/// With `log.showSignature=true`, `git show` prints what gpg says before the
+/// format, unless asked not to. A signature git cannot verify is enough.
+#[test]
+fn commit_summary_ignores_log_show_signature() {
+    let mut r = TestRepo::new();
+    r.commit("root");
+    let tree = r.rev_parse("HEAD^{tree}");
+    r.write(
+        "signed.txt",
+        format!(
+            "tree {tree}\nauthor A <a@ex.com> 1 +0000\ncommitter A <a@ex.com> 1 +0000\n\
+             gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ==\n -----END PGP SIGNATURE-----\n\n\
+             Signed\n"
+        ),
+    );
+    let signed = r.git(&["hash-object", "-t", "commit", "-w", "signed.txt"]);
+    r.git(&["config", "log.showSignature", "true"]);
+    let git = r.git_exe();
+    let out = git
+        .run(commit_summary_command(git, r.path(), &id(signed.trim())))
+        .unwrap();
+    let summary = parse_commit_summary(&out.stdout).unwrap();
+    assert_eq!(summary.message, "Signed");
+}
