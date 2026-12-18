@@ -30,7 +30,7 @@ Investigaciones: [credenciales-sin-terminal](../research/credenciales-sin-termin
 
 ### Fetch
 
-10. Como usuario, quiero un botón **Fetch** en la barra de la pestaña que traiga todos los remotos (`fetch --all`) sin diálogo.
+10. Como usuario, quiero un botón **Fetch** en la barra de la pestaña que traiga todos los remotos sin diálogo (un `fetch --atomic <remoto>` por remoto, en orden; ver [Fetch, pull y push](#fetch-pull-y-push)).
 11. Como usuario, quiero un desplegable junto a Fetch con "Fetch de <remoto>" por remoto y las casillas **Prune** y **Prune tags**, recordadas por repo y desmarcadas al principio.
 12. Como usuario, quiero un *fetch periódico* en la pestaña activa con la ventana enfocada, cada 5 min por defecto y desactivable por repo, que nunca use la franja (solo un icono discreto en la pestaña).
 13. Como usuario, quiero que el fetch periódico ceda ante mí: si lanzo una acción mientras corre, se cancela y la mía empieza al momento; si le toca mientras corre otra acción, se salta ese ciclo.
@@ -97,7 +97,7 @@ Investigaciones: [credenciales-sin-terminal](../research/credenciales-sin-termin
 Según [Progreso y cancelación de procesos git de red](https://github.com/fcohermoso/ramal/issues/55) y [Progreso, cancelación y concurrencia en la UI](https://github.com/fcohermoso/ramal/issues/56).
 
 - **Procesos:** las acciones de red se lanzan con `process-wrap` 11.1: Job Object con kill-on-close en Windows y grupo de procesos propio (`process_group(0)`) en Unix, con la misma API y sin `unsafe` en Ramal. `Child::kill` no basta: `cmd\git.exe` es un lanzador y un push siguió enviando tras matarlo. Cancelar en Unix: SIGTERM al grupo, 1–2 s y SIGKILL. Ojo: arrastra `windows` 0.101 además del 0.62 de gpui; la alternativa era `win32job` más un módulo pequeño con `unsafe` permitido. **Decidido en el corte 1 (#63):** se acepta la copia de `windows` 0.101 (el lock ya tenía 0.57, 0.61 y 0.62); solo cuesta tiempo de compilación y mantiene `unsafe_code = "forbid"` sin excepciones.
-- **Órdenes:** `--progress`, `COLUMNS=1000`, `-c maintenance.autoDetach=false -c gc.autoDetach=false` (para que el mantenimiento automático corra dentro del job o grupo y se cancele con la acción) y `fetch --atomic`.
+- **Órdenes:** `--progress`, `COLUMNS=1000`, `-c maintenance.autoDetach=false -c gc.autoDetach=false` (para que el mantenimiento automático corra dentro del job o grupo y se cancele con la acción) y `fetch --atomic`. Git no acepta `--atomic` con `--all` ni con varios remotos ("--atomic can only be used when fetching from one remote"), así que el fetch de todos es un `fetch --atomic` por remoto.
 - **Progreso:** se parsea stderr partiendo por `\r` y `\n` (`Fase: NN% (n/total)[, tamaño | velocidad]`, `, done.` al acabar la fase; líneas `remote: ` aparte). Lo que no encaja va al log. No hay alternativa estable: `GIT_TRACE2` y `push --porcelain` no dan porcentajes.
 - **Cola de acciones:** `ActionQueue` gana una vía con `spawn` para las acciones de red, que emite eventos de progreso, devuelve un handle de cancelación y refresca siempre al final, también tras cancelar. Las acciones locales siguen como en el MVP, sin Cancelar.
 - **Pull** = fetch del upstream (cancelable) + `merge` del upstream (no cancelable), con `--ff-only` o `--no-ff` según `pull.ff`, y `--no-rebase` implícito al no usar `git pull`.
@@ -113,7 +113,24 @@ Según [Diálogos de fetch, pull y push](https://github.com/fcohermoso/ramal/iss
 - **Force With Lease** con valor esperado explícito: `--force-with-lease=<rama>:<hash de <remoto>/<rama> en el grafo>`.
 - **Fetch into local branch:** `git fetch <remoto> <rama>:<local>` (con `+` si Force Fetch).
 - **Checkout y pull:** checkout de la local y `merge --ff-only` de la remota; si falla por divergencia, el checkout se queda y se avisa.
-- **Estado de diálogos:** Prune, Prune tags (por repo), No fast-forward del pull, Reinstate Index e Include Untracked se recuerdan en `state.json`; Force Delete sale de `DialogChoices`.
+- **Estado de diálogos:** Prune, Prune tags y el fetch periódico (por repo), No fast-forward del pull, Reinstate Index e Include Untracked se recuerdan en `state.json`; Force Delete sale de `DialogChoices`.
+- **Decidido en el corte 2 (#64, PR #77):**
+  - **Fetch de todos:** un `fetch --atomic <remoto>` por remoto, en orden, parando en el primero que falle, como Push Tag a varios remotos. `fetch --all --atomic` no existe con dos o más remotos.
+  - Prune tags solo se puede marcar con Prune, como en git. El fetch periódico nunca hace prune.
+  - Prune, Prune tags y el fetch periódico activado se guardan por repo en `state.json` (`RepoState.fetch`), no en `DialogChoices`.
+  - El intervalo es fijo (5 min); solo se activa o desactiva por repo, desde el desplegable de Fetch. El primero llega 5 min después de abrir la pestaña; si al volver el foco ya toca, corre en menos de 10 s.
+  - El icono del fetch periódico va junto al botón Fetch, no en la etiqueta de la pestaña.
+  - El fetch de un pull trae solo la rama del upstream, así que no cuenta como fetch manual para reanudar el periódico.
+- **Decidido en el corte 3 (#65, PR #75):**
+  - El fetch del pull usa un refspec explícito (`+refs/heads/<rama>:refs/remotes/<remoto>/<rama>`), así el merge siempre usa lo recién traído. Si el upstream es otra rama local, Pull es solo el merge.
+  - Los contadores solo aparecen si no son cero. Sin remotos y sin upstream, Push está desactivado.
+  - Con varios remotos marcados, Set Upstream se aplica solo al primero. Al remoto del upstream se sube a la rama del upstream; a los demás, con el nombre de la rama local.
+  - Force With Lease usa el nombre completo (`--force-with-lease=refs/heads/<rama>:<hash>`). Si Ramal nunca vio la rama remota, exige que no exista.
+  - Durante el merge del pull la franja dice "Fusionando…" con Cancelar desactivado, y cerrar la pestaña sigue pidiendo confirmación.
+- **Decidido en el corte 8 (#70, PR #76):**
+  - Stash con solo ficheros sin seguimiento: la entrada está activa, pero OK espera a que se marque Include Untracked.
+  - Clean sigue disponible durante una operación en curso (la historia 35 no lo bloquea). Su recuento es el de `clean -nd`: una carpeta entera sin seguimiento cuenta una vez.
+  - Reset… sobre HEAD no ofrece Soft, que no haría nada.
 
 ### Credenciales
 
@@ -198,7 +215,7 @@ Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **
 | # | Corte | Historias | Depende de |
 |---|---|---|---|
 | 1 | **Vía de red:** `process-wrap`, cola con `spawn`, progreso y Cancelar, `COLUMNS` y `autoDetach=false`, franja con fase, porcentaje y Cancelar, confirmación al cerrar; Push Tag migra. | 1–9 | — |
-| 2 | **Fetch:** botón con desplegable (remotos, Prune, Prune tags), `--atomic`; fetch periódico. | 10–14 | 1 |
+| 2 | **Fetch:** botón con desplegable (remotos, Prune, Prune tags), `--atomic` por remoto; fetch periódico. | 10–14 | 1 |
 | 3 | **Pull y Push:** botones con ↓n ↑n, pull con `pull.ff`, Push sin upstream, Push Branch, Force With Lease explícito, regla de lo destructivo. | 15–19, 47 | 1 |
 | 4 | **Ramas remotas:** Delete Remote Branch, casilla en Delete Branch, Fetch into local branch, Pull into current branch, checkout y pull. | 20–24 | 3 |
 | 5 | **Askpass y errores:** `ramal --askpass` por el socket, diálogos, `GCM_MODAL_PARENTHWND`, fetch periódico sin preguntas, mensajes de error con acción. | 25–30, 14 (credenciales) | 2, 3, 8 |

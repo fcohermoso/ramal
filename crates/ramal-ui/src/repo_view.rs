@@ -6,6 +6,7 @@
 
 mod actions;
 mod detail;
+mod fetch;
 mod filters;
 mod network;
 mod operation;
@@ -30,7 +31,7 @@ use gpui_kit::*;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use ramal_core::settings::{DEFAULT_COLOURS, DateFormat, DateType, Settings, VisibleColumns};
-use ramal_core::state::{ColumnWidths, DialogChoices};
+use ramal_core::state::{ColumnWidths, DialogChoices, FetchChoices};
 use ramal_core::watch::RepoWatcher;
 use ramal_core::{
     ActionQueue, DetailReader, History, HistoryConfig, LoadEvent, ParentRef, RepoSession,
@@ -167,6 +168,8 @@ pub enum RepoViewEvent {
     HideRemotes(bool),
     /// An action started or ended: the tab bar shows it (PRD 01, story 6).
     Running(bool),
+    /// The fetch options of the repo changed (PRD 01, stories 11 and 12).
+    Fetch(FetchChoices),
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -178,6 +181,7 @@ pub struct Remembered {
     pub detail_height: Option<f32>,
     pub dialogs: DialogChoices,
     pub visible_columns: Option<VisibleColumns>,
+    pub fetch: FetchChoices,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -244,6 +248,11 @@ pub struct RepoView {
     sync: Option<ramal_git::SyncState>,
     /// The operation in progress and the files in conflict.
     op: operation::OperationState,
+    /// Prune, Prune tags and the periodic fetch of the repo.
+    fetch: FetchChoices,
+    periodic: fetch::Periodic,
+    /// The window has the focus: the periodic fetch only runs then.
+    window_focused: bool,
     _tasks: Vec<Task<()>>,
 }
 
@@ -303,6 +312,9 @@ impl RepoView {
             remotes: Vec::new(),
             sync: None,
             op: Default::default(),
+            fetch: FetchChoices::default(),
+            periodic: Default::default(),
+            window_focused: false,
             _tasks: Vec::new(),
         };
         match repo {
@@ -328,6 +340,7 @@ impl RepoView {
             self.detail_height = DetailHeight::new(h);
         }
         self.dialog_choices = r.dialogs;
+        self.fetch = r.fetch;
     }
 
     /// The diff layout chosen in another tab.
@@ -349,6 +362,7 @@ impl RepoView {
             self.watch(&repo, cx);
         }
         self.init_actions(&repo);
+        self.start_periodic_fetch(cx);
 
         // The skeleton shows the time spent while git walks the history.
         self._tasks.push(cx.spawn(async move |this, cx| {

@@ -247,7 +247,11 @@ impl RepoView {
                 self.action_error = Some(e);
                 self.action_note = note;
             }
-            Ok(_) => {}
+            Ok(_) => {
+                if let Some(r) = &running {
+                    self.fetched(&r.actions, cx);
+                }
+            }
         }
         cx.emit(RepoViewEvent::Running(false));
         self.refresh(cx);

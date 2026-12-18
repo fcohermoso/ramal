@@ -38,6 +38,14 @@ pub enum Action {
         name: String,
         remote: String,
     },
+    /// `git fetch --atomic <remote>` (PRD 01, stories 10 and 11): all the
+    /// refs it brings are updated, or none. Prune Tags only acts with Prune,
+    /// as in git.
+    Fetch {
+        remote: String,
+        prune: bool,
+        prune_tags: bool,
+    },
     /// A tag on `commit`: annotated when it has a message (it may be empty).
     AddTag {
         name: String,
@@ -195,6 +203,21 @@ impl Action {
             Self::PushTag { name, remote } => {
                 vec!["push".into(), remote.clone(), format!("refs/tags/{name}")]
             }
+            Self::Fetch {
+                remote,
+                prune,
+                prune_tags,
+            } => {
+                let mut a = v(&["fetch", "--atomic"]);
+                if *prune {
+                    a.push("--prune".into());
+                    if *prune_tags {
+                        a.push("--prune-tags".into());
+                    }
+                }
+                a.push(remote.clone());
+                a
+            }
             Self::AddTag {
                 name,
                 commit,
@@ -303,7 +326,7 @@ impl Action {
     pub fn network(&self) -> Option<Network> {
         match self {
             Self::PushTag { .. } | Self::Push { .. } => Some(Network::Push),
-            Self::FetchUpstream { .. } => Some(Network::Fetch),
+            Self::Fetch { .. } | Self::FetchUpstream { .. } => Some(Network::Fetch),
             _ => None,
         }
     }
@@ -313,6 +336,7 @@ impl Action {
         match self {
             Self::PushTag { remote, .. }
             | Self::Push { remote, .. }
+            | Self::Fetch { remote, .. }
             | Self::FetchUpstream { remote, .. } => Some(remote),
             _ => None,
         }
