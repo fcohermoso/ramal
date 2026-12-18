@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use crate::{Git, GitError, OperationKind, Repo};
+use crate::{Git, GitError, OperationKind, PullFf, PushMode, Repo};
 
 /// A write that Ramal can run on a repo.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +103,28 @@ pub enum Action {
     /// `git add` of a file whose conflict is resolved.
     MarkResolved {
         path: String,
+    },
+    /// The first half of Pull (PRD 01, story 16): brings `branch` of
+    /// `remote` into its remote-tracking ref `tracking`, and nothing else.
+    FetchUpstream {
+        remote: String,
+        branch: String,
+        tracking: String,
+    },
+    /// The second half of Pull: merges the upstream (`origin/main`) as
+    /// `pull.ff` says. Not `git pull`, so `pull.rebase` is ignored.
+    MergeUpstream {
+        upstream: String,
+        ff: PullFf,
+    },
+    /// Sends the local `branch` to `dst` of `remote` (stories 15 and 18).
+    /// Never tags: `--no-follow-tags` overrides `push.followTags`.
+    Push {
+        remote: String,
+        branch: String,
+        dst: String,
+        set_upstream: bool,
+        mode: PushMode,
     },
     /// Stashes the uncommitted changes (PRD 01, story 43), the untracked
     /// files too if `untracked`; without a message git writes its own.
@@ -208,6 +230,46 @@ impl Action {
             Self::Skip { kind } => v(&[kind.command(), "--skip"]),
             Self::Abort { kind } => v(&[kind.command(), "--abort"]),
             Self::MarkResolved { path } => v(&["add", "--", path]),
+            Self::FetchUpstream {
+                remote,
+                branch,
+                tracking,
+            } => vec![
+                "fetch".into(),
+                remote.clone(),
+                format!("+refs/heads/{branch}:{tracking}"),
+            ],
+            Self::MergeUpstream { upstream, ff } => {
+                let mut a = v(&["merge", "--no-edit"]);
+                a.extend(ff.flag().map(String::from));
+                a.push(upstream.clone());
+                a
+            }
+            Self::Push {
+                remote,
+                branch,
+                dst,
+                set_upstream,
+                mode,
+            } => {
+                let mut a = v(&["push", "--no-follow-tags"]);
+                if *set_upstream {
+                    a.push("--set-upstream".into());
+                }
+                match mode {
+                    PushMode::Normal => {}
+                    // The hash Ramal shows, not the one of the remote-tracking
+                    // ref, which a fetch may have moved meanwhile (story 19).
+                    PushMode::ForceWithLease { expected } => a.push(format!(
+                        "--force-with-lease=refs/heads/{dst}:{}",
+                        expected.map(|e| e.to_string()).unwrap_or_default()
+                    )),
+                    PushMode::Force => a.push("--force".into()),
+                }
+                a.push(remote.clone());
+                a.push(format!("refs/heads/{branch}:refs/heads/{dst}"));
+                a
+            }
             Self::StashPush { message, untracked } => {
                 let mut a = v(&["stash", "push"]);
                 if *untracked {
@@ -240,7 +302,8 @@ impl Action {
     /// progress and can be cancelled (PRD 01, stories 1-9).
     pub fn network(&self) -> Option<Network> {
         match self {
-            Self::PushTag { .. } => Some(Network::Push),
+            Self::PushTag { .. } | Self::Push { .. } => Some(Network::Push),
+            Self::FetchUpstream { .. } => Some(Network::Fetch),
             _ => None,
         }
     }
@@ -248,7 +311,9 @@ impl Action {
     /// The remote a network action talks to.
     pub fn remote(&self) -> Option<&str> {
         match self {
-            Self::PushTag { remote, .. } => Some(remote),
+            Self::PushTag { remote, .. }
+            | Self::Push { remote, .. }
+            | Self::FetchUpstream { remote, .. } => Some(remote),
             _ => None,
         }
     }

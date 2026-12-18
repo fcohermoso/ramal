@@ -83,7 +83,7 @@ fn rename_validates_the_name_and_enter_and_escape_work(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn a_failure_shows_the_command_and_force_delete_is_remembered(cx: &mut TestAppContext) {
+fn a_failure_shows_the_command_and_force_delete_is_not_remembered(cx: &mut TestAppContext) {
     let t = repo();
     t.git(&["branch", "other", "topic"]);
     let o = open(cx, t.path());
@@ -111,13 +111,11 @@ fn a_failure_shows_the_command_and_force_delete_is_remembered(cx: &mut TestAppCo
     wait_until(cx, &o, "the delete", |_, _| {
         branches(&t) == ["main", "other"]
     });
-    assert!(o.store.load().dialogs.force_delete);
-
-    // Next time the box is already ticked.
+    // Destructive: next time the box starts unticked (PRD 01, story 47).
     wait_for_label(cx, &o, "branch", "other");
     pick(cx, &o, label("branch", "other"), "Delete Branch…");
     act(cx, &o, |w, _| {
-        assert_eq!(w.find("dialog-check").checked(), Some(true))
+        assert_eq!(w.find("dialog-check").checked(), Some(false))
     });
 }
 

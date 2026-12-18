@@ -12,6 +12,7 @@ mod operation;
 mod refresh;
 mod scrollbar;
 mod stash;
+mod sync;
 mod uncommitted;
 
 use std::sync::Arc;
@@ -239,6 +240,8 @@ pub struct RepoView {
     dialog_choices: DialogChoices,
     /// The remotes of the repo, as last loaded (story 44).
     remotes: Vec<String>,
+    /// Upstreams and counters for Pull and Push (PRD 01, story 15).
+    sync: Option<ramal_git::SyncState>,
     /// The operation in progress and the files in conflict.
     op: operation::OperationState,
     _tasks: Vec<Task<()>>,
@@ -298,6 +301,7 @@ impl RepoView {
             dialog: None,
             dialog_choices: DialogChoices::default(),
             remotes: Vec::new(),
+            sync: None,
             op: Default::default(),
             _tasks: Vec::new(),
         };

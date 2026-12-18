@@ -57,6 +57,7 @@ menu:
     rename: "Rename Branch…"
     delete: "Delete Branch…"
     merge: "Merge into current branch…"
+    push: "Push Branch…"
     copy: "Copy Branch Name"
   tag:
     delete: "Delete Tag…"
@@ -105,6 +106,14 @@ dialog:
     ask: "Are you sure you want to push the tag %{name} to %{remote}?"
     ask_remotes: "Push the tag %{name} to the remotes ticked:"
     ok: "Yes, push"
+  push_branch:
+    ask: "Push the branch %{name} to %{remote}:"
+    ask_remotes: "Push the branch %{name} to the remotes ticked:"
+    set_upstream: "Set Upstream"
+    normal: "Normal"
+    lease: "Force With Lease: only if the remote branch is still where Ramal shows it"
+    force: "Force: overwrite the remote branch"
+    ok: "Push"
   add_tag:
     ask: "Add tag to commit %{commit}"
     annotated: "Annotated"
@@ -275,6 +284,8 @@ network:
   close_tab_ask: "A push or a pull is running in this tab. Cancel it and close?"
   close_app_ask: "A push or a pull is running. Cancel it and close?"
   close_confirm: "Cancel it and close"
+  # The merge of a pull, once its fetch is done.
+  merging: "Merging…"
   phase:
     enumerating: "Enumerating objects"
     counting: "Counting objects"
@@ -286,6 +297,20 @@ network:
     checking_objects: "Checking objects"
     checking_connectivity: "Checking connectivity"
     updating_files: "Updating files"
+
+# Pull and Push in the tab bar.
+sync:
+  pull: "Pull"
+  push: "Push"
+  detached: "HEAD is detached: check out a branch to pull or push"
+  no_upstream: "The branch does not track a remote branch"
+  no_remotes: "This repository has no remotes"
+  pull_hint:
+    default: "Fetches %{upstream} and merges it into %{branch}: a fast-forward when possible, a merge commit otherwise. pull.rebase is ignored and nothing is stashed."
+    only: "Fetches %{upstream} and merges it into %{branch} only if it is a fast-forward (pull.ff = only). pull.rebase is ignored and nothing is stashed."
+    no_ff: "Fetches %{upstream} and merges it into %{branch}, always with a merge commit (pull.ff = false). pull.rebase is ignored and nothing is stashed."
+  push_hint: "Pushes %{branch} to %{upstream}, without tags"
+  push_choose: "%{branch} does not track a remote branch: choose where to push it"
 
 window:
   about: "A desktop viewer of the history of git repositories."

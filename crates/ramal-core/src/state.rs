@@ -93,12 +93,12 @@ impl Default for DiffLayout {
     }
 }
 
-/// The options of the dialogs as they were last left (story 37).
+/// The options of the dialogs as they were last left (story 37). The
+/// destructive ones always start safe and are not here (PRD 01, story 47):
+/// Force Delete, which the MVP remembered, and the mode of Push Branch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DialogChoices {
-    /// "Force Delete" in Delete Branch.
-    pub force_delete: bool,
     /// "Create a new commit even if fast-forward is possible" in Merge.
     pub merge_no_ff: bool,
     /// "Reinstate Index" in Apply and Pop of a stash (PRD 01, story 40).
@@ -111,7 +111,6 @@ pub struct DialogChoices {
 impl Default for DialogChoices {
     fn default() -> Self {
         Self {
-            force_delete: false,
             merge_no_ff: true,
             reinstate_index: false,
             stash_untracked: true,
