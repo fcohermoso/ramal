@@ -1,9 +1,10 @@
-//! Write actions (PRD stories 41-44): each one is a single git command.
+//! Write actions (PRD stories 41-44, and 32-34 of PRD 01): each one is a
+//! single git command.
 //! The action queue in `ramal-core` runs them one at a time.
 
 use std::process::Command;
 
-use crate::{Git, GitError, Repo};
+use crate::{Git, GitError, OperationKind, Repo};
 
 /// A write that Ramal can run on a repo.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +86,23 @@ pub enum Action {
     StashBranch {
         name: String,
         stash: String,
+    },
+    /// Goes on with the operation in progress, with the message git
+    /// proposes: no editor opens (`GIT_EDITOR=true`).
+    Continue {
+        kind: OperationKind,
+    },
+    /// Leaves out the commit that stopped a cherry-pick or revert.
+    Skip {
+        kind: OperationKind,
+    },
+    /// Puts everything back as it was before the operation.
+    Abort {
+        kind: OperationKind,
+    },
+    /// `git add` of a file whose conflict is resolved.
+    MarkResolved {
+        path: String,
     },
 }
 
@@ -168,6 +186,10 @@ impl Action {
             Self::StashPop { stash, index } => stash_args("pop", stash, *index),
             Self::StashDrop { stash } => v(&["stash", "drop", stash]),
             Self::StashBranch { name, stash } => v(&["stash", "branch", name, stash]),
+            Self::Continue { kind } => v(&[kind.command(), "--continue"]),
+            Self::Skip { kind } => v(&[kind.command(), "--skip"]),
+            Self::Abort { kind } => v(&[kind.command(), "--abort"]),
+            Self::MarkResolved { path } => v(&["add", "--", path]),
         }
     }
 
@@ -188,6 +210,9 @@ impl Action {
     fn command(&self, git: &Git, repo: &Repo) -> Command {
         let mut cmd = git.command(Some(repo.root()));
         cmd.args(self.args());
+        if matches!(self, Self::Continue { .. }) {
+            cmd.env("GIT_EDITOR", "true");
+        }
         cmd
     }
 }

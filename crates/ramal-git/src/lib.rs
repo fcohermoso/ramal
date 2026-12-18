@@ -9,6 +9,7 @@ mod git;
 mod locate;
 mod log;
 mod object_id;
+mod operation;
 mod parse;
 mod refs;
 mod repo;
@@ -31,6 +32,10 @@ pub use git::Git;
 pub use locate::{Candidate, LocateEnv, Platform};
 pub use log::{LOG_FORMAT, LogReader, LogRecord, LogScope, log_command, parse_log_record};
 pub use object_id::ObjectId;
+pub use operation::{
+    Operation, OperationKind, Step, has_conflict_markers, mergetool_command, parse_conflicts,
+    parse_merge_msg,
+};
 pub use parse::ParseError;
 pub use refs::{GitRef, RefKind, Refs, parse_show_ref, show_ref_command};
 pub use repo::{CommitGraph, Fingerprint, Repo};

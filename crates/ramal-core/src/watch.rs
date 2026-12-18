@@ -17,7 +17,8 @@ pub enum Change {
     /// HEAD, a branch, a tag, the stash or the config moved: reload the
     /// history.
     Refs,
-    /// A file or the index changed: recount the uncommitted changes.
+    /// A file, the index or an operation in progress changed: recount the
+    /// uncommitted changes and read the operation again.
     WorkTree,
 }
 
@@ -41,7 +42,9 @@ pub fn classify(paths: &GitPaths, path: &Path) -> Option<Change> {
         if rel == Path::new("HEAD") {
             return Some(Change::Refs);
         }
-        if rel == Path::new("index") {
+        // The index, and an operation in progress starting, stopping or
+        // moving on (PRD story 31).
+        if rel == Path::new("index") || is_operation_file(rel) {
             return Some(Change::WorkTree);
         }
         if paths.git_dir != paths.common_dir {
@@ -61,6 +64,14 @@ pub fn classify(paths: &GitPaths, path: &Path) -> Option<Change> {
         .next()
         .is_none_or(|c| c.as_os_str() == ".git");
     (!in_git).then_some(Change::WorkTree)
+}
+
+/// The files of the git dir that say an operation is in progress.
+fn is_operation_file(rel: &Path) -> bool {
+    ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]
+        .iter()
+        .any(|f| rel == Path::new(f))
+        || rel.starts_with("sequencer")
 }
 
 /// Quiet time after the last change to refs before the graph reloads.

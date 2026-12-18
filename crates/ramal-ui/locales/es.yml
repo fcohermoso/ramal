@@ -182,6 +182,44 @@ detail:
   untracked: "Sin seguimiento"
   not_loaded: "sin cargar"
 
+# La operación en curso: un merge, cherry-pick o revert que git ha detenido.
+operation:
+  merge: "Merge de %{source} en %{target}"
+  merge_source: "Merge de %{source}"
+  merge_unknown: "Merge en curso"
+  cherry_pick: "Cherry-pick de %{commit}"
+  cherry_pick_unknown: "Cherry-pick en curso"
+  revert: "Revert de %{commit}"
+  revert_unknown: "Revert en curso"
+  # Por dónde va una secuencia de commits.
+  step: "%{current} de %{total}"
+  conflicts: { one: "%{count} fichero en conflicto", other: "%{count} ficheros en conflicto" }
+  no_conflicts: "Sin conflictos"
+  continue: "Continuar"
+  skip: "Saltar"
+  abort: "Abortar"
+  resolve_first:
+    one: "Resuelve %{count} conflicto para continuar"
+    other: "Resuelve %{count} conflictos para continuar"
+  abort_ok: "Sí, abortar"
+  abort_ask:
+    merge: "Se descartarán los cambios del merge."
+    cherry_pick: "Se descartarán los cambios del cherry-pick."
+    revert: "Se descartarán los cambios del revert."
+  # Por qué una entrada del menú está desactivada.
+  blocked:
+    merge: "Hay un merge en curso"
+    cherry_pick: "Hay un cherry-pick en curso"
+    revert: "Hay un revert en curso"
+
+conflicts:
+  title: "En conflicto"
+  open: "Abrir"
+  mergetool: "Abrir mergetool"
+  resolve: "Marcar resuelto"
+  markers_ask: "%{path} aún tiene marcas de conflicto (<<<<<<<, =======, >>>>>>>). ¿Marcarlo como resuelto de todos modos?"
+  markers_ok: "Sí, marcar resuelto"
+
 diff:
   back: "← Grafo"
   back_hint: "Volver al grafo (Esc)"

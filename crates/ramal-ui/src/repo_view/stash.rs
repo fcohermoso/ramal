@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use ramal_core::CommitDetail;
-use ramal_git::Stash;
+use ramal_git::{OperationKind, Stash};
 
 use super::actions::Ask;
 use super::detail::Target;
@@ -24,11 +24,13 @@ pub(super) struct MenuStash {
 type MenuAction = Rc<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
 
 impl RepoView {
-    /// The menu of a stash row (story 40).
+    /// The menu of a stash row (story 40). Apply, Pop and the new branch
+    /// wait for the operation in progress (story 35); Drop doesn't.
     pub(super) fn stash_menu(
         menu: PopupMenu,
         s: &MenuStash,
         busy: bool,
+        blocked: Option<OperationKind>,
         view: WeakEntity<RepoView>,
     ) -> PopupMenu {
         let item = |label: SharedString, disabled: bool, f: MenuAction| {
@@ -48,6 +50,10 @@ impl RepoView {
                 Rc::new(move |v, w, cx| v.open_dialog(make(name.clone()), w, cx)),
             )
         };
+        let guarded = |label: SharedString, make: fn(String) -> Ask| match blocked {
+            Some(kind) => super::operation::blocked_item(label, kind),
+            None => ask(label, make),
+        };
         let copy = |label: SharedString, text: String| {
             item(
                 label,
@@ -57,14 +63,14 @@ impl RepoView {
                 }),
             )
         };
-        menu.item(ask(tr!("menu.stash.apply"), |stash| Ask::StashApply {
+        menu.item(guarded(tr!("menu.stash.apply"), |stash| Ask::StashApply {
             stash,
             pop: false,
         }))
-        .item(ask(tr!("menu.stash.create_branch"), |stash| {
+        .item(guarded(tr!("menu.stash.create_branch"), |stash| {
             Ask::StashBranch { stash }
         }))
-        .item(ask(tr!("menu.stash.pop"), |stash| Ask::StashApply {
+        .item(guarded(tr!("menu.stash.pop"), |stash| Ask::StashApply {
             stash,
             pop: true,
         }))
