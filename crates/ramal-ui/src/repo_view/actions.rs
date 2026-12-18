@@ -219,6 +219,8 @@ impl RepoView {
         self.running = Some(Running::new(actions, cancel));
         self.action_error = None;
         self.action_note = None;
+        self.failed = None;
+        self.credentials.notice = false;
         cx.emit(RepoViewEvent::Running(true));
         self._tasks.push(cx.spawn(async move |this, cx| {
             while let Ok(msg) = rx.recv().await {
@@ -252,7 +254,10 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         let running = self.running.take();
+        let by_question = self.credentials_done(cx);
         match result {
+            // Cancelled from a question of git: nothing was sent (story 27).
+            Err(e) if e.cancelled && by_question => self.credentials.notice = true,
             Err(e) if e.cancelled => {
                 // A cancelled fetch needs nothing; a push may have arrived.
                 if running.as_ref().is_some_and(Running::is_push) {
@@ -260,6 +265,8 @@ impl RepoView {
                 }
             }
             Err(e) => {
+                let actions = running.as_ref().map(|r| r.actions.clone());
+                self.note_failure(actions.unwrap_or_default(), &e);
                 self.action_error = Some(e);
                 // The note speaks of the last action of the sequence: the
                 // pull of a checkout and pull, not its checkout.
@@ -799,56 +806,7 @@ impl RepoView {
             );
         }
         let e = self.action_error.as_ref()?;
-        Some(
-            v_flex()
-                .id("action-error")
-                .test_support()
-                .w_full()
-                .max_h(px(240.))
-                .px_4()
-                .py_2()
-                .gap_1()
-                .bg(theme.danger.opacity(0.12))
-                .border_b_1()
-                .border_color(theme.danger)
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .font_family("monospace")
-                                .text_color(theme.danger)
-                                .child(e.command.clone()),
-                        )
-                        .child(
-                            Button::new("action-error-close")
-                                .xsmall()
-                                .ghost()
-                                .label("×")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.action_error = None;
-                                    this.action_note = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .children(
-                    self.action_note
-                        .clone()
-                        .map(|note| div().id("action-note").test_support().text_sm().child(note)),
-                )
-                .child(
-                    div()
-                        .id("action-error-output")
-                        .overflow_y_scroll()
-                        .font_family("monospace")
-                        .text_xs()
-                        .whitespace_normal()
-                        .child(e.output.clone()),
-                )
-                .into_any_element(),
-        )
+        Some(self.render_action_error(e, cx))
     }
 
     pub(super) fn render_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

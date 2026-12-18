@@ -407,6 +407,37 @@ prefs:
     not_a_table: "must be a table; the defaults are used"
     unreadable: "%{file} cannot be read, so the defaults are used. %{error}"
 
+# What git and ssh ask through Ramal's askpass (PRD 01, stories 25-29).
+credentials:
+  username: "Username for %{url}"
+  password: "Password for %{url}"
+  passphrase: "Passphrase of the key %{key}"
+  host_key: "The authenticity of %{host} can't be established. Connect anyway? Its fingerprint is:"
+  accept: "Accept"
+  not_saved: "Ramal does not save it."
+  attention: "Needs your attention"
+  cancelled: "Cancelled"
+  periodic: "The periodic fetch needs credentials: do a manual fetch."
+
+# Network failures, with what to do (story 30).
+net_error:
+  auth: "Could not authenticate with %{host}, or the repository does not exist"
+  ssh_key: "%{host} rejected the SSH key"
+  ssh_key_hint: "Load the key into the agent with ssh-add, or check that the server has its public key."
+  host_changed: "The identity of %{host} has changed!"
+  host_changed_hint: "Ramal never accepts a changed host key. Check it with whoever runs the server before you change known_hosts."
+  offline: "No connection to %{host}"
+  tls: "Invalid certificate from %{host}"
+  non_fast_forward: "The remote has commits you don't have"
+  stale_lease: "The remote changed since what you see"
+  upstream_gone: "The remote branch no longer exists"
+  local_changes: "Your local changes clash with what is coming"
+  retry: "Retry"
+  push: "Push…"
+  stash: "Stash…"
+  details: "Details"
+  hide_details: "Hide details"
+
 # What git says is shown as it is, always in English.
 error:
   no_git: "Git is not installed. Install it from https://git-scm.com/downloads and open Ramal again"

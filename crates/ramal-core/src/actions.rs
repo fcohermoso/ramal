@@ -9,8 +9,9 @@
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-use ramal_git::{Action, ActionError, CancelToken, Progress, Repo};
+use ramal_git::{Action, ActionError, CancelToken, Progress, Prompting, Repo};
 
+use crate::askpass::{Askpass, OnQuestion, Question, Ticket};
 use crate::watch::Muter;
 
 /// Another action is still running.
@@ -60,6 +61,14 @@ pub struct ActionQueue {
     repo: Repo,
     shared: Arc<Shared>,
     muter: Option<Muter>,
+    credentials: Option<Credentials>,
+}
+
+/// Where the questions of git go (PRD 01, "Credenciales").
+struct Credentials {
+    askpass: Option<Askpass>,
+    on_question: OnQuestion,
+    parent_window: Option<String>,
 }
 
 impl ActionQueue {
@@ -68,12 +77,54 @@ impl ActionQueue {
             repo,
             shared: Arc::default(),
             muter: None,
+            credentials: None,
         }
     }
 
     /// Mutes this watcher while an action runs.
     pub fn mute(&mut self, muter: Muter) {
         self.muter = Some(muter);
+    }
+
+    /// Sends the questions git asks during the network actions of this
+    /// queue to `on_question`, through `askpass` when there is one; GCM puts
+    /// its dialog over `parent_window` (an HWND, Windows).
+    pub fn ask_with(
+        &mut self,
+        askpass: Option<Askpass>,
+        parent_window: Option<String>,
+        on_question: impl Fn(Question) + Send + Sync + 'static,
+    ) {
+        self.credentials = Some(Credentials {
+            askpass,
+            on_question: Arc::new(on_question),
+            parent_window,
+        });
+    }
+
+    /// How the actions about to start may ask, and the ticket that lets
+    /// them while it lives. The periodic fetch never asks (story 14).
+    fn prompting(&self, interactive: bool) -> (Prompting, Option<Ticket>) {
+        let Some(c) = &self.credentials else {
+            let prompting = Prompting {
+                interactive,
+                ..Prompting::default()
+            };
+            return (prompting, None);
+        };
+        let ticket = c.askpass.as_ref().map(|a| {
+            if interactive {
+                a.ask(c.on_question.clone())
+            } else {
+                a.refuse()
+            }
+        });
+        let prompting = Prompting {
+            askpass: ticket.as_ref().map(Ticket::program),
+            parent_window: c.parent_window.clone(),
+            interactive,
+        };
+        (prompting, ticket)
     }
 
     /// Whether a write or a periodic fetch runs.
@@ -130,6 +181,7 @@ impl ActionQueue {
         let muter = self.muter.clone();
         let cancel = CancelToken::new();
         let token = cancel.clone();
+        let (prompting, ticket) = self.prompting(true);
         std::thread::Builder::new()
             .name("ramal-action".into())
             .spawn(move || {
@@ -139,7 +191,15 @@ impl ActionQueue {
                         s = shared.freed.wait(s).unwrap_or_else(|e| e.into_inner());
                     }
                 }
-                let result = run_muted(&repo, muter.as_ref(), &actions, &cancel, &mut events);
+                let result = run_muted(
+                    &repo,
+                    muter.as_ref(),
+                    &actions,
+                    &cancel,
+                    &prompting,
+                    &mut events,
+                );
+                drop(ticket);
                 shared.lock().foreground = false;
                 done(result);
             })
@@ -170,10 +230,19 @@ impl ActionQueue {
         let shared = self.shared.clone();
         let muter = self.muter.clone();
         let token = cancel.clone();
+        let (prompting, ticket) = self.prompting(false);
         std::thread::Builder::new()
             .name("ramal-periodic-fetch".into())
             .spawn(move || {
-                let result = run_muted(&repo, muter.as_ref(), &actions, &cancel, &mut |_| {});
+                let result = run_muted(
+                    &repo,
+                    muter.as_ref(),
+                    &actions,
+                    &cancel,
+                    &prompting,
+                    &mut |_| {},
+                );
+                drop(ticket);
                 shared.lock().background = None;
                 shared.freed.notify_all();
                 done(result);
@@ -193,6 +262,7 @@ fn run_muted(
     muter: Option<&Muter>,
     actions: &[Action],
     cancel: &CancelToken,
+    prompting: &Prompting,
     events: &mut dyn FnMut(ActionEvent),
 ) -> Result<String, ActionError> {
     if let Some(m) = muter {
@@ -210,7 +280,9 @@ fn run_muted(
         }
         events(ActionEvent::Started(i));
         result = if action.network().is_some() {
-            repo.run_network_action(action, cancel, |p| events(ActionEvent::Progress(p.clone())))
+            repo.run_network_action_with(action, cancel, prompting, |p| {
+                events(ActionEvent::Progress(p.clone()))
+            })
         } else {
             repo.run_action(action)
         };

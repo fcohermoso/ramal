@@ -30,6 +30,8 @@ pub(super) struct Periodic {
     /// Why the last one failed: none runs until a manual fetch succeeds
     /// (story 14).
     failed: Option<SharedString>,
+    /// It failed for want of credentials, which it may not ask for.
+    needs_credentials: bool,
 }
 
 impl RepoView {
@@ -51,6 +53,12 @@ impl RepoView {
     /// Why the periodic fetch stopped, until a manual fetch succeeds.
     pub fn periodic_fetch_failure(&self) -> Option<&SharedString> {
         self.periodic.failed.as_ref()
+    }
+
+    /// Whether the periodic fetch stopped for want of credentials, which
+    /// it may not ask for (story 14).
+    pub fn periodic_fetch_needs_credentials(&self) -> bool {
+        self.periodic.failed.is_some() && self.periodic.needs_credentials
     }
 
     /// One `fetch --atomic` per remote, in order: git refuses `--atomic`
@@ -153,7 +161,12 @@ impl RepoView {
             Ok(_) => self.check_for_changes(cx),
             // It yielded to the user, whose action refreshes.
             Err(e) if e.cancelled => {}
-            Err(e) => self.periodic.failed = Some(failure_reason(&e.output)),
+            // Its askpass cancels every question (story 14).
+            Err(e) => {
+                self.periodic.needs_credentials =
+                    ramal_git::NetworkFailure::needs_credentials(&e.output);
+                self.periodic.failed = Some(failure_reason(&e.output));
+            }
         }
         cx.notify();
     }
@@ -185,7 +198,11 @@ impl RepoView {
         };
         let view = cx.entity().downgrade();
         let icon = if let Some(reason) = &self.periodic.failed {
-            let text = tr!("fetch.periodic_failed", reason = reason);
+            let text = if self.periodic.needs_credentials {
+                tr!("credentials.periodic")
+            } else {
+                tr!("fetch.periodic_failed", reason = reason)
+            };
             Some(
                 div()
                     .id("periodic-fetch-failed")

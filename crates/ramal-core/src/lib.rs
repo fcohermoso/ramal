@@ -2,6 +2,7 @@
 //! columns, loaded in streaming on system threads.
 
 mod actions;
+pub mod askpass;
 mod detail;
 mod diff;
 mod discover;

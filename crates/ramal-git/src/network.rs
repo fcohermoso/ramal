@@ -11,7 +11,10 @@ use std::time::{Duration, Instant};
 
 use process_wrap::std::{ChildWrapper, CommandWrap, KillOnDrop};
 
-use crate::{Action, ActionError, Progress, ProgressEvent, ProgressParser, Repo};
+use crate::{
+    Action, ActionError, Progress, ProgressEvent, ProgressParser, Prompting, Repo, UserAskpass,
+    prompting_env,
+};
 
 /// How often the runner looks at the process while stderr is quiet.
 const POLL: Duration = Duration::from_millis(50);
@@ -109,6 +112,18 @@ impl Repo {
         &self,
         action: &Action,
         cancel: &CancelToken,
+        on: impl FnMut(&Progress),
+    ) -> Result<String, ActionError> {
+        self.run_network_action_with(action, cancel, &Prompting::default(), on)
+    }
+
+    /// Like [`Self::run_network_action`], with `prompting` saying how git may
+    /// ask for credentials (PRD 01, "Credenciales").
+    pub fn run_network_action_with(
+        &self,
+        action: &Action,
+        cancel: &CancelToken,
+        prompting: &Prompting,
         mut on: impl FnMut(&Progress),
     ) -> Result<String, ActionError> {
         let fail = |output: String, cancelled: bool| ActionError {
@@ -127,6 +142,9 @@ impl Repo {
         cmd.args(action.run_args());
         // Wide enough that git never splits a progress line.
         cmd.env("COLUMNS", "1000");
+        for (k, v) in self.prompting_env(prompting) {
+            cmd.env(k, v);
+        }
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
         let (stdout, stderr) = {
@@ -210,5 +228,24 @@ fn wait(cancel: &CancelToken) -> std::io::Result<ExitStatus> {
             escalate(&mut s);
         }
         std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+impl Repo {
+    /// The variables of [`prompting_env`] for this repo, which reads
+    /// `core.askPass` only when Ramal has an askpass to offer.
+    fn prompting_env(&self, prompting: &Prompting) -> Vec<(String, std::ffi::OsString)> {
+        let user = if prompting.askpass.is_some() && prompting.interactive {
+            let mut cmd = self.git().command(Some(self.root()));
+            cmd.args(["config", "--get", "core.askPass"]);
+            let config = self
+                .git()
+                .run(cmd)
+                .is_ok_and(|out| !out.stdout.trim_ascii().is_empty());
+            UserAskpass::from_env(config)
+        } else {
+            UserAskpass::default()
+        };
+        prompting_env(prompting, &user)
     }
 }

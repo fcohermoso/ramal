@@ -48,8 +48,28 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] "Pull en la rama actual…" de otra rama remota: trae y fusiona en la rama actual (avanza si puede); con "Crear un commit nuevo aunque el fast-forward sea posible" marcada crea siempre un commit de merge; la casilla empieza desmarcada en un Ramal nuevo y se recuerda (también al reabrir). Con HEAD desenganchado está desactivada; con un merge parado, desactivada con "Hay un merge en curso" (eliminar la rama remota y el fetch en la local siguen disponibles).
   - [ ] Checkout (menú o doble clic) de `origin/<rama>` con una local `<rama>`: el diálogo ofrece "Checkout de la rama existente y pull (solo fast-forward)", elegida al abrir, u "otro nombre", que enseña el campo con el foco y avisa si el nombre ya existe. Con la remota por delante, hace checkout y avanza; con ramas divergentes, hace el checkout, no fusiona nada y avisa con el mensaje sobre la salida de git.
   - [ ] Textos en español completos en el menú, los diálogos y el aviso.
-- [ ] **Credenciales:** HTTPS con GCM (ventana encima de Ramal); SSH con la OpenSSH de Windows y clave con passphrase (diálogo en Ramal, sin cuelgue); host desconocido con huella; cancelar el diálogo; pestaña de fondo marcada "necesita atención"; el fetch periódico no pregunta.
-- [ ] **Errores:** sin conexión, repo inexistente, push rechazado, lease caducado, upstream borrado y cambios locales que chocan: mensaje, botón y "Detalles".
+- [ ] **Credenciales:**
+  - [ ] HTTPS con GCM y sin credencial guardada: la ventana de Git Credential Manager sale encima de Ramal, no detrás (`GCM_MODAL_PARENTHWND`).
+  - [ ] HTTPS sin GCM (`git config credential.helper ""` en el repo): Ramal pregunta el usuario (visible) y la contraseña (oculta, con puntos) en un diálogo dentro de la pestaña; con datos buenos el fetch termina; Ramal no guarda nada (el siguiente fetch vuelve a preguntar si el helper no guarda).
+  - [ ] SSH con la OpenSSH de Windows (`core.sshCommand=C:/Windows/System32/OpenSSH/ssh.exe`) y una clave con passphrase fuera del agente: el diálogo pide la passphrase oculta y el fetch sigue, sin cuelgue; lo mismo con la ssh de Git for Windows.
+  - [ ] Host desconocido (quitar la línea de `known_hosts`): el diálogo enseña el host y su huella con Aceptar y Cancelar; Aceptar continúa y ssh lo añade a `known_hosts`.
+  - [ ] Cancelar (botón o Esc) en cualquiera de esos diálogos: la acción termina con la franja neutra "Cancelado", sin franja roja ni procesos `git`/`ssh` vivos en el Administrador de tareas; en un push tampoco sale el aviso ámbar.
+  - [ ] Lanzar un fetch en una pestaña y pasar a otra antes de que pregunte: la primera se marca con el triángulo "Necesita atención", la ventana parpadea en la barra de tareas si no tiene el foco y Ramal no cambia de pestaña; al volver, el diálogo está allí y la marca se va al responder.
+  - [ ] Con un `GIT_ASKPASS` o `core.askPass` propio (p. ej. un script que escribe en un fichero), git usa el del usuario y no el diálogo de Ramal; con un `SSH_ASKPASS` propio, ssh también.
+  - [ ] El fetch periódico de un remoto que necesita credenciales no abre ningún diálogo ni la ventana de GCM; el icono ámbar dice "El fetch periódico necesita credenciales: haz un fetch manual" y no vuelve a intentarlo hasta un fetch manual correcto.
+  - [ ] `ramal.exe --askpass "Password for 'x': "` desde una terminal sin Ramal abierto sale con código 1 y sin escribir nada.
+- [ ] **Errores:** cada caso enseña su mensaje y su botón en la franja roja, con la salida de git plegada en "Detalles" (que la despliega y la vuelve a plegar):
+  - [ ] Sin conexión (cable o Wi-Fi fuera, o un host inventado): "No hay conexión con <host>" y Reintentar, que repite la acción.
+  - [ ] Repo inexistente o credenciales malas por HTTPS: "No se pudo autenticar en <host>, o el repositorio no existe" y Reintentar, que vuelve a preguntar.
+  - [ ] SSH con una clave que el servidor no acepta: "<host> rechazó la clave SSH" con la pista de `ssh-add`, sin botón.
+  - [ ] Host cambiado (cambiar la clave de `known_hosts`): "¡La identidad de <host> ha cambiado!" sin botón y sin ofrecer aceptarla.
+  - [ ] Certificado no válido (p. ej. `https://self-signed.badssl.com/`): "Certificado no válido de <host>", sin botón.
+  - [ ] Push rechazado porque otro clon subió antes: "El remoto tiene commits que no tienes" y Pull, que lo trae y fusiona.
+  - [ ] Lease caducado (Force With Lease tras un push de otro clon): "El remoto cambió desde lo que ves" y Fetch.
+  - [ ] Hook que rechaza el push (`pre-receive` con `exit 1` en un remoto local) o rama protegida de GitHub: las líneas `remote:` tal cual.
+  - [ ] Upstream borrado en el remoto: Pull dice "La rama remota ya no existe" y Push… abre el diálogo de Push de la rama.
+  - [ ] Cambios locales que chocan con el pull: "Tus cambios locales chocan con lo que llega" y Stash…, que abre el diálogo de Stash.
+  - [ ] Un error que Ramal no conoce sale como antes: la orden y la salida de git, sin botón.
 - [ ] **Operación en curso:** merge, cherry-pick (y secuencia de varios desde la terminal) y revert con conflictos; Abrir, mergetool, Marcar resuelto con marcas pendientes; Continuar, Saltar y Abortar; acciones bloqueadas con su tooltip.
 - [ ] **Stashes:** vértice y carril, base lejano sin cargar, rama filtrada, detalle con no seguidos, Apply/Pop con y sin Reinstate Index, Pop con conflicto, Drop, Create Branch, Ctrl+S y Ctrl+Shift+S.
 - [ ] **Cambios sin confirmar:** clic derecho en la fila: Stash… con mensaje y sin él, con y sin "Include Untracked" (marcada la primera vez y recordada al reabrir Ramal; sin marcar y solo con no seguidos, el botón se desactiva con su aviso); Reset… empieza en Mixed cada vez (quita lo preparado y deja los ficheros) y Hard pide otra confirmación antes de descartar; Clean Untracked… dice cuántos ficheros o carpetas borrará (una carpeta cuenta una vez) y deja los ignorados; sin cambios con seguimiento Reset está desactivado y sin no seguidos Clean también; con un merge parado, Stash y Reset desactivados con su tooltip y Clean disponible; textos en español completos.

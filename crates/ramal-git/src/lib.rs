@@ -2,9 +2,11 @@
 //! over bytes; every process is started through [`Git::command`].
 
 mod action;
+mod credentials;
 mod detail;
 mod diff;
 mod error;
+mod failure;
 mod git;
 mod locate;
 mod log;
@@ -21,6 +23,7 @@ mod sync;
 mod version;
 
 pub use action::{Action, ActionError, Network, ResetMode};
+pub use credentials::{AskpassProgram, Prompting, UserAskpass, prompting_env};
 pub use detail::{
     ChangeKind, ChangedFile, CommitSummary, FileChange, Lines, NumStat, commit_summary_command,
     merge_changes, name_status_command, numstat_command, parse_commit_summary, parse_name_status,
@@ -31,6 +34,7 @@ pub use diff::{
     uncommitted_patch_command, untracked_files_command, untracked_patch,
 };
 pub use error::GitError;
+pub use failure::NetworkFailure;
 pub use git::Git;
 pub use locate::{Candidate, LocateEnv, Platform};
 pub use log::{LOG_FORMAT, LogReader, LogRecord, LogScope, log_command, parse_log_record};

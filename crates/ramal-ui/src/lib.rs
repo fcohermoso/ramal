@@ -52,8 +52,13 @@ pub fn init(cx: &mut App) {
 
 /// Opens the Ramal window: the tabs of the last session, plus `paths`.
 /// `incoming` brings the paths that other `ramal` launches hand over
-/// (single instance, story 4).
-pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>) {
+/// (single instance, story 4). `askpass` answers the questions of git
+/// in the tab that started the action (PRD 01, "Credenciales").
+pub fn run(
+    paths: Vec<PathBuf>,
+    incoming: async_channel::Receiver<Vec<PathBuf>>,
+    askpass: Option<ramal_core::askpass::Askpass>,
+) {
     let store = ramal_core::state::StateFile::default_location();
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     // macOS: folders dropped on the Dock icon arrive as file URLs.
@@ -70,6 +75,9 @@ pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>)
     });
     app.run(move |cx| {
         gpui_kit::init(cx);
+        if let Some(a) = askpass {
+            use_askpass(a, cx);
+        }
 
         cx.activate(true);
         cx.on_action(|_: &Quit, cx| cx.quit());
@@ -115,6 +123,12 @@ pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>)
         });
         window.detach();
     });
+}
+
+/// Sends the questions of git to the tabs through `askpass`. Without it,
+/// git asks with GCM's window or not at all.
+pub fn use_askpass(askpass: ramal_core::askpass::Askpass, cx: &mut App) {
+    cx.set_global(repo_view::AskpassGlobal(askpass));
 }
 
 /// `%20` and friends in a file URL.
