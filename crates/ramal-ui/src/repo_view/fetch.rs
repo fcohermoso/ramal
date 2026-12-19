@@ -245,7 +245,9 @@ impl RepoView {
                                 .label(tr!("fetch.button"))
                                 .tooltip(hint)
                                 .disabled(self.is_busy() || no_remotes)
-                                .on_click(cx.listener(|this, _, _, cx| this.fetch_all(cx))),
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.command(crate::commands::Command::Fetch, window, cx)
+                                })),
                         )
                         .menu_accessibility_label(tr!("fetch.menu"))
                         .dropdown_menu(move |menu, _, cx| {

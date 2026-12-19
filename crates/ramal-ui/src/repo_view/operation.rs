@@ -6,12 +6,13 @@
 //! as it is for the rebase of Phase 2.
 
 use gpui_kit::base::Disableable as _;
-use gpui_kit::component::menu::PopupMenuItem;
+
 use ramal_core::WorktreeState;
 use ramal_git::{Action, ActionError, Operation, OperationKind, has_conflict_markers};
 
 use super::actions::Ask;
 use super::*;
+use crate::commands::{self, Availability, Command};
 use crate::i18n::tr;
 
 /// What the view knows of the working tree besides its count.
@@ -70,7 +71,6 @@ impl RepoView {
     pub(super) fn render_operation(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let op = self.op.operation.as_ref()?;
         let theme = cx.theme().clone();
-        let busy = self.is_busy();
         let n = self.op.conflicts.len();
         let kind = op.kind;
         let count = if n == 0 {
@@ -115,40 +115,39 @@ impl RepoView {
                         .child(count),
                 )
                 .child(
-                    Button::new("operation-continue")
-                        .small()
-                        .primary()
-                        .label(tr!("operation.continue"))
-                        .disabled(busy || n > 0)
-                        .when(n > 0, |b| b.tooltip(t_count!("operation.resolve_first", n)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.run(Action::Continue { kind }, cx)
-                        })),
+                    self.command_button("operation-continue", Command::ContinueOperation, cx)
+                        .primary(),
                 )
                 .when(kind.can_skip(), |d| {
                     d.child(
-                        Button::new("operation-skip")
-                            .small()
-                            .outline()
-                            .label(tr!("operation.skip"))
-                            .disabled(busy)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.run(Action::Skip { kind }, cx)
-                            })),
+                        self.command_button("operation-skip", Command::SkipOperation, cx)
+                            .outline(),
                     )
                 })
                 .child(
-                    Button::new("operation-abort")
-                        .small()
-                        .ghost()
-                        .label(tr!("operation.abort"))
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_dialog(Ask::AbortOperation { kind }, window, cx)
-                        })),
+                    self.command_button("operation-abort", Command::AbortOperation, cx)
+                        .ghost(),
                 )
                 .into_any_element(),
         )
+    }
+
+    /// The button of a command of the bar: off when the table says it
+    /// cannot run, with the reason in its tooltip when it waits.
+    fn command_button(&self, id: &'static str, command: Command, cx: &mut Context<Self>) -> Button {
+        let availability = commands::availability(command, &self.command_facts());
+        Button::new(id)
+            .small()
+            .label(command.label())
+            .disabled(availability != Availability::Available)
+            .when_some(
+                match availability {
+                    Availability::Blocked(b) => Some(b.reason()),
+                    _ => None,
+                },
+                |b, reason| b.tooltip(reason),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| this.command(command, window, cx)))
     }
 
     /// The group "In conflict", first in the detail of the uncommitted
@@ -275,15 +274,6 @@ fn operation_title(op: &Operation) -> SharedString {
     }
 }
 
-/// "Hay un merge en curso": why a write waits (story 35).
-pub(super) fn blocked_reason(kind: OperationKind) -> SharedString {
-    match kind {
-        OperationKind::Merge => tr!("operation.blocked.merge"),
-        OperationKind::CherryPick => tr!("operation.blocked.cherry_pick"),
-        OperationKind::Revert => tr!("operation.blocked.revert"),
-    }
-}
-
 /// What Abort discards, to confirm it.
 pub(super) fn abort_question(kind: OperationKind) -> SharedString {
     match kind {
@@ -291,21 +281,4 @@ pub(super) fn abort_question(kind: OperationKind) -> SharedString {
         OperationKind::CherryPick => tr!("operation.abort_ask.cherry_pick"),
         OperationKind::Revert => tr!("operation.abort_ask.revert"),
     }
-}
-
-/// A menu entry that waits for the operation in progress: disabled, with
-/// the reason in its tooltip.
-pub(super) fn blocked_item(label: SharedString, kind: OperationKind) -> PopupMenuItem {
-    let reason = blocked_reason(kind);
-    let id = SharedString::from(format!("blocked:{label}"));
-    let text = label.clone();
-    PopupMenuItem::element(move |_, _| {
-        let reason = reason.clone();
-        div()
-            .id(id.clone())
-            .child(text.clone())
-            .tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))
-    })
-    .accessibility_label(label)
-    .disabled(true)
 }

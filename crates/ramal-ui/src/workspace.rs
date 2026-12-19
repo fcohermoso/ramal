@@ -18,16 +18,11 @@ use ramal_core::state::{AppState, StateFile, WindowState, repo_key};
 use ramal_core::{BranchFilter, Discovery, discover};
 use ramal_git::{Git, GitError, Repo};
 
+use crate::commands::{self, Command, Facts};
 use crate::i18n::{error_text, format_number, tr, warning_text};
 use crate::menus;
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
-use crate::{
-    About, NextStash, OpenPreferences, OpenWebsite, PreviousStash, Quit, Refresh, ToggleGraphStyle,
-    ToggleRemotes,
-};
-
-actions!(ramal, [OpenFolder, CloseTab]);
 
 /// How long the window must stay put before its bounds are saved.
 const BOUNDS_SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -420,16 +415,61 @@ impl Workspace {
         }
     }
 
-    /// Ctrl/Cmd+S and Ctrl/Cmd+Shift+S in the tab shown (PRD 01, story 42).
-    fn go_to_stash(&self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(t) = self.active.and_then(|i| self.tabs.get(i)) {
-            t.view.update(cx, |v, cx| v.go_to_stash(next, window, cx));
+    fn active_view(&self) -> Option<Entity<RepoView>> {
+        self.active
+            .and_then(|i| self.tabs.get(i))
+            .map(|t| t.view.clone())
+    }
+
+    /// What the commands need to know (ADR 0005): of the active tab, if
+    /// there is one.
+    pub fn command_facts(&self, cx: &App) -> Facts {
+        match self.active_view() {
+            Some(v) => v.read(cx).command_facts(),
+            None => Facts {
+                tabs: !self.tabs.is_empty(),
+                ..Facts::default()
+            },
         }
     }
 
-    fn refresh_active(&self, cx: &mut Context<Self>) {
-        if let Some(t) = self.active.and_then(|i| self.tabs.get(i)) {
-            t.view.update(cx, |v, cx| v.refresh(cx));
+    /// A command, from a menu, a shortcut or a button: the global ones run
+    /// here, the others in the active tab, which knows its selection.
+    pub(crate) fn command(
+        &mut self,
+        command: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let global =
+            command.group() == commands::Group::Global || command == Command::ToggleGraphStyle;
+        if !global {
+            if let Some(v) = self.active_view() {
+                v.update(cx, |v, cx| v.command(command, window, cx));
+            }
+            return;
+        }
+        let facts = self.command_facts(cx);
+        if !commands::may_run(command, &facts, window, cx) {
+            return;
+        }
+        match command {
+            Command::OpenFolder => self.prompt_open(window, cx),
+            Command::CloseTab => {
+                if let Some(i) = self.active {
+                    self.close_tab(i, window, cx);
+                }
+            }
+            Command::OpenPreferences => self.open_preferences(cx),
+            Command::Quit => {
+                if self.close_window(true, window, cx) {
+                    cx.quit();
+                }
+            }
+            Command::About => Self::show_about(window, cx),
+            Command::OpenWebsite => cx.open_url(menus::WEBSITE),
+            Command::ToggleGraphStyle => self.toggle_graph_style(window, cx),
+            _ => {}
         }
     }
 
@@ -717,7 +757,9 @@ impl Workspace {
                             "Ctrl+R"
                         }
                     ))
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh_active(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.command(Command::Refresh, window, cx)
+                    })),
             )
             .into_any_element()
     }
@@ -983,44 +1025,17 @@ impl Render for Workspace {
         let picker = self.picker.as_ref().map(|p| self.render_picker(p, cx));
         let menu_bar = self.render_menu_bar(cx);
         let warnings = self.render_settings_warnings(cx);
-        v_flex()
+        // Every command passes through here, wherever the focus is in the
+        // window (ADR 0005).
+        let root = v_flex()
             .id("workspace")
             .key_context("Workspace")
-            .track_focus(&self.focus)
+            .track_focus(&self.focus);
+        commands::on_commands(root, cx, Self::command)
             .relative()
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_active(cx)))
-            .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.prompt_open(window, cx)))
-            .on_action(cx.listener(|this, _: &OpenPreferences, _, cx| this.open_preferences(cx)))
-            .on_action(cx.listener(|this, _: &ToggleGraphStyle, window, cx| {
-                this.toggle_graph_style(window, cx);
-            }))
-            // Also when the list does not have the focus.
-            .on_action(cx.listener(|this, _: &ToggleRemotes, _, cx| {
-                if let Some(t) = this.active.and_then(|i| this.tabs.get(i)) {
-                    t.view.update(cx, |v, cx| v.toggle_remotes(cx));
-                }
-            }))
-            .on_action(cx.listener(|this, _: &NextStash, window, cx| {
-                this.go_to_stash(true, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &PreviousStash, window, cx| {
-                this.go_to_stash(false, window, cx);
-            }))
-            .on_action(|_: &About, window, cx| Self::show_about(window, cx))
-            .on_action(|_: &OpenWebsite, _, cx| cx.open_url(menus::WEBSITE))
-            .on_action(cx.listener(|this, _: &Quit, window, cx| {
-                if this.close_window(true, window, cx) {
-                    cx.quit();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                if let Some(i) = this.active {
-                    this.close_tab(i, window, cx);
-                }
-            }))
             .drag_over::<ExternalPaths>(|s, _, _, cx| s.bg(cx.theme().drop_target))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.open_paths(paths.paths().to_vec(), window, cx);

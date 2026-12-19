@@ -71,7 +71,7 @@ impl RepoView {
             return off(tr!("sync.no_upstream"));
         };
         if let Some(kind) = self.blocked() {
-            return off(super::operation::blocked_reason(kind));
+            return off(crate::commands::Blocked::Operation(kind).reason());
         }
         let upstream = up.name();
         let tooltip = match sync.pull_ff {
@@ -179,7 +179,9 @@ impl RepoView {
                     .label(count(tr!("sync.pull"), "↓", behind))
                     .disabled(!pull.enabled)
                     .tooltip(pull.tooltip)
-                    .on_click(cx.listener(|this, _, _, cx| this.pull(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.command(crate::commands::Command::Pull, window, cx)
+                    })),
             )
             .child(
                 Button::new("push")
@@ -188,7 +190,9 @@ impl RepoView {
                     .label(count(tr!("sync.push"), "↑", ahead))
                     .disabled(!push.enabled)
                     .tooltip(push.tooltip)
-                    .on_click(cx.listener(|this, _, window, cx| this.push(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.command(crate::commands::Command::Push, window, cx)
+                    })),
             )
             .into_any_element()
     }

@@ -251,6 +251,13 @@ operation:
     cherry_pick: "Hay un cherry-pick en curso"
     revert: "Hay un revert en curso"
 
+# Los comandos de la tabla (ADR 0005) que no nombra ningún menú.
+command:
+  next_stash: "Ir al stash siguiente"
+  previous_stash: "Ir al stash anterior"
+  # Por qué espera un comando, en su entrada de menú y al pulsar su atajo.
+  busy: "Espera a que termine la acción en marcha"
+
 conflicts:
   title: "En conflicto"
   open: "Abrir"
