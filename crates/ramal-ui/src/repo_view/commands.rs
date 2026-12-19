@@ -3,6 +3,7 @@
 //! the rows, which select their row and then dispatch the command's action.
 
 use gpui_kit::component::menu::PopupMenu;
+use ramal_core::LogOrder;
 use ramal_git::{Action, SyncState};
 
 use super::actions::{Ask, MenuCommit};
@@ -44,6 +45,7 @@ impl Selection {
                     }),
                 },
                 LabelKind::Tag => Selected::Tag,
+                LabelKind::RemoteHead => Selected::RemoteHead,
             },
         }
     }
@@ -59,6 +61,7 @@ impl Selection {
                     known: remote.is_some(),
                 },
                 LabelKind::Tag => RowMenu::Tag,
+                LabelKind::RemoteHead => RowMenu::RemoteHead,
             },
         }
     }
@@ -135,6 +138,35 @@ impl RepoView {
             }
             (Command::ToggleRemotes, _) => {
                 self.toggle_remotes(cx);
+                None
+            }
+            // What it loads (PRD 02, stories 18-23).
+            (Command::ToggleTags, _) => {
+                self.toggle_tags(cx);
+                None
+            }
+            (Command::ToggleStashes, _) => {
+                self.toggle_stashes(cx);
+                None
+            }
+            (Command::ToggleRemoteHead, _) => {
+                self.toggle_remote_head(cx);
+                None
+            }
+            (Command::OrderByCommitDate, _) => {
+                self.set_order(LogOrder::Date, cx);
+                None
+            }
+            (Command::OrderByAuthorDate, _) => {
+                self.set_order(LogOrder::AuthorDate, cx);
+                None
+            }
+            (Command::OrderTopologically, _) => {
+                self.set_order(LogOrder::Topo, cx);
+                None
+            }
+            (Command::ToggleFirstParent, _) => {
+                self.toggle_first_parent(cx);
                 None
             }
             (Command::NextStash, _) => {

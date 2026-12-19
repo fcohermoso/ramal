@@ -708,7 +708,7 @@ impl RepoView {
         let command = match l.kind {
             LabelKind::Branch => Command::CheckoutBranch,
             LabelKind::Remote => Command::CheckoutRemoteBranch,
-            LabelKind::Tag => return,
+            LabelKind::Tag | LabelKind::RemoteHead => return,
         };
         self.selection = Some(Selection::Ref {
             label: l.clone(),
@@ -724,13 +724,14 @@ impl RepoView {
         let theme = cx.theme().clone();
         let (fg, bd) = match l.kind {
             LabelKind::Branch => (theme.foreground, theme.primary),
-            LabelKind::Remote => (theme.muted_foreground, theme.border),
+            LabelKind::Remote | LabelKind::RemoteHead => (theme.muted_foreground, theme.border),
             LabelKind::Tag => (theme.foreground, theme.warning),
         };
         let kind = match l.kind {
             LabelKind::Branch => "branch",
             LabelKind::Remote => "remote",
             LabelKind::Tag => "tag",
+            LabelKind::RemoteHead => "remote-head",
         };
         let view = cx.entity().downgrade();
         let menu_label = l.clone();

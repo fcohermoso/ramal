@@ -7,7 +7,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use ramal_core::{
-    ActionQueue, BranchFilter, History, HistoryConfig, LoadEvent, ParentRef, RepoSession,
+    ActionQueue, BranchFilter, FilterItem, History, HistoryConfig, LoadEvent, LogOrder, ParentRef,
+    RepoSession,
 };
 use ramal_git::{Action, ChangeKind, Repo};
 use ramal_graph::render_ascii;
@@ -135,7 +136,7 @@ fn with_one_branch_only_the_stashes_on_its_history_show() {
         let h = load(
             &t,
             HistoryConfig {
-                branch: BranchFilter::One(format!("refs/heads/{branch}")),
+                branch: BranchFilter::branch(format!("refs/heads/{branch}")),
                 ..HistoryConfig::default()
             },
         );
@@ -148,6 +149,134 @@ fn with_one_branch_only_the_stashes_on_its_history_show() {
     assert_eq!(only("main"), both);
     assert_eq!(only("topic"), [on_first]);
     assert_eq!(load(&t, HistoryConfig::default()).stash_rows().count(), 2);
+}
+
+#[test]
+fn with_several_branches_only_the_stashes_on_any_of_them_show() {
+    let mut t = TestRepo::new();
+    t.write("a.txt", "a\n");
+    t.commit_all("first");
+    t.branch("topic");
+    t.branch("release/1");
+    let stash_on = |t: &mut TestRepo, branch: &str| {
+        t.checkout(branch);
+        t.write("a.txt", format!("on {branch}\n"));
+        t.commit_all(&format!("{branch} work"));
+        t.write("a.txt", format!("dirty {branch}\n"));
+        t.stash(&format!("on {branch}"), false)
+    };
+    let on_main = stash_on(&mut t, "main");
+    let on_topic = stash_on(&mut t, "topic");
+    let on_release = stash_on(&mut t, "release/1");
+    t.checkout("main");
+
+    let shown = |filter: BranchFilter| {
+        let h = load(
+            &t,
+            HistoryConfig {
+                branch: filter,
+                ..HistoryConfig::default()
+            },
+        );
+        let mut stashes: Vec<String> = h.stash_rows().map(|r| h.hash(r).to_string()).collect();
+        stashes.sort();
+        stashes
+    };
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+    assert_eq!(
+        shown(BranchFilter::new([
+            FilterItem::Branch("refs/heads/topic".into()),
+            FilterItem::Pattern("release/*".into()),
+        ])),
+        sorted(vec![on_topic.clone(), on_release.clone()])
+    );
+    assert_eq!(
+        shown(BranchFilter::current()),
+        std::slice::from_ref(&on_main)
+    );
+    assert_eq!(
+        shown(BranchFilter::all()),
+        sorted(vec![on_main, on_topic, on_release])
+    );
+}
+
+/// `first`; `side 1`, `side 2` on a branch; `main 1` with a stash on it
+/// made after everything else; `main 2` and the merge of side.
+fn stash_in_a_merged_history() -> TestRepo {
+    let mut t = TestRepo::new();
+    t.write("a.txt", "a\n");
+    t.commit_all("first");
+    t.branch("side");
+    t.write("a.txt", "main 1\n");
+    t.commit_all("main 1");
+    t.checkout("side");
+    t.commit("side 1");
+    t.commit("side 2");
+    t.checkout("main");
+    t.commit("main 2");
+    let merge = t.merge(&["side"], "merge side");
+    t.git(&["reset", "-q", "--hard", "HEAD~2"]);
+    t.write("a.txt", "dirty\n");
+    t.set_clock(EPOCH + 100_000);
+    t.stash("late", false);
+    t.git(&["reset", "-q", "--hard", &merge]);
+    t
+}
+
+#[test]
+fn in_topo_order_a_stash_goes_right_above_its_base() {
+    let t = stash_in_a_merged_history();
+    let by_date = load(&t, HistoryConfig::default());
+    assert_eq!(by_date.stash(0), Some(0), "by date it is the newest");
+
+    let h = load(
+        &t,
+        HistoryConfig {
+            order: LogOrder::Topo,
+            ..HistoryConfig::default()
+        },
+    );
+    let subjects: Vec<&str> = (0..h.len()).map(|r| h.subject(r)).collect();
+    let stash = subjects.iter().position(|s| s.ends_with("late")).unwrap();
+    assert_eq!(subjects[stash + 1], "main 1");
+    let rows: Vec<_> = (0..h.len()).map(|r| h.graph_row(r)).collect();
+    insta::assert_snapshot!(render_ascii(&rows, &subjects));
+}
+
+#[test]
+fn by_author_date_a_stash_is_placed_by_its_author_date() {
+    let mut t = TestRepo::new();
+    t.write("a.txt", "a\n");
+    t.commit_all("a");
+    t.write("a.txt", "dirty\n");
+    t.set_author_clock(Some(EPOCH + 100_000));
+    t.stash("authored late", false);
+    t.set_author_clock(None);
+    t.commit("b");
+    t.commit("c");
+    let subjects = |order| {
+        let h = load(
+            &t,
+            HistoryConfig {
+                order,
+                ..HistoryConfig::default()
+            },
+        );
+        (0..h.len())
+            .map(|r| h.subject(r).to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        subjects(LogOrder::Date),
+        ["c", "b", "On main: authored late", "a"]
+    );
+    assert_eq!(
+        subjects(LogOrder::AuthorDate),
+        ["On main: authored late", "c", "b", "a"]
+    );
 }
 
 #[test]

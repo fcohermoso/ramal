@@ -340,9 +340,17 @@ impl Workspace {
         let repo_state = self.state.repo(&root).cloned().unwrap_or_default();
         let mut config = self.config.view.clone().with_settings(&self.settings);
         config.history.remotes = !repo_state.hide_remotes;
-        if self.settings.only_current_branch {
-            config.history.branch = BranchFilter::Current;
-        }
+        // PRD 02, story 25: what the repo loaded last time; a repo without
+        // a filter of its own opens as `only_current_branch` says.
+        config.history.branch = match &repo_state.filter {
+            Some(f) => f.clone(),
+            None if self.settings.only_current_branch => BranchFilter::current(),
+            None => BranchFilter::all(),
+        };
+        config.history.tags = !repo_state.hide_tags;
+        config.history.stashes = !repo_state.hide_stashes;
+        config.history.order = repo_state.order;
+        config.history.first_parent = repo_state.first_parent;
         let remembered = Remembered {
             columns: repo_state.columns,
             advice_dismissed: repo_state.commit_graph_advice_dismissed,
@@ -351,6 +359,9 @@ impl Workspace {
             dialogs: self.state.dialogs,
             visible_columns: repo_state.visible_columns,
             fetch: repo_state.fetch,
+            patterns: repo_state.patterns.clone(),
+            filter_chosen: repo_state.filter.is_some(),
+            hide_remote_head: repo_state.hide_remote_head,
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
@@ -397,6 +408,19 @@ impl Workspace {
                 self.state.repo_mut(root).visible_columns = Some(v);
             }
             RepoViewEvent::HideRemotes(hide) => self.state.repo_mut(root).hide_remotes = hide,
+            RepoViewEvent::Loads => {
+                let v = from.read(cx);
+                let h = &v.config().history;
+                let s = self.state.repo_mut(root);
+                s.filter = v.filter_chosen().then(|| v.filter().clone());
+                s.patterns = v.patterns().to_vec();
+                s.hide_tags = !h.tags;
+                s.hide_stashes = !h.stashes;
+                s.hide_remote_head = v.hides_remote_head();
+                s.order = h.order;
+                s.first_parent = h.first_parent;
+                cx.notify();
+            }
             RepoViewEvent::Fetch(c) => self.state.repo_mut(root).fetch = c,
             // Shown in the tab bar; nothing to remember.
             RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) | RepoViewEvent::Attention(_) => {
@@ -1023,6 +1047,10 @@ impl Render for Workspace {
         let tab_bar = (!self.tabs.is_empty()).then(|| self.render_tab_bar(cx));
         let welcome = active.is_none().then(|| self.render_welcome(cx));
         let picker = self.picker.as_ref().map(|p| self.render_picker(p, cx));
+        if let Some(v) = &active {
+            let checks = v.read(cx).view_checks();
+            menus::set_view_checks(checks, cx);
+        }
         let menu_bar = self.render_menu_bar(cx);
         let warnings = self.render_settings_warnings(cx);
         // Every command passes through here, wherever the focus is in the

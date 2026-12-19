@@ -30,8 +30,9 @@ pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfi
 pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 
 pub use commands::{
-    About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, PreviousStash, Quit,
-    Refresh, ToggleGraphStyle, ToggleRemotes,
+    About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, OrderByAuthorDate,
+    OrderByCommitDate, OrderTopologically, PreviousStash, Quit, Refresh, ToggleFirstParent,
+    ToggleGraphStyle, ToggleRemoteHead, ToggleRemotes, ToggleStashes, ToggleTags,
 };
 pub use menus::menus;
 

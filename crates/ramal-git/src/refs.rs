@@ -10,6 +10,9 @@ pub enum RefKind {
     Branch,
     Remote,
     Tag,
+    /// `origin/HEAD`: which branch a remote calls its default. Only a label,
+    /// never a branch to pick or act on (PRD 02, story 19).
+    RemoteHead,
 }
 
 /// A ref, by its short name (`main`, `origin/main`, `v1.0`), pointing at a
@@ -27,7 +30,7 @@ impl GitRef {
         match self.kind {
             RefKind::Branch => Some(format!("refs/heads/{}", self.name)),
             RefKind::Remote => Some(format!("refs/remotes/{}", self.name)),
-            RefKind::Tag => None,
+            RefKind::Tag | RefKind::RemoteHead => None,
         }
     }
 }
@@ -50,8 +53,8 @@ pub fn show_ref_command(git: &Git, repo: &Path) -> Command {
 }
 
 /// Parses the output of [`show_ref_command`]. Refs outside `refs/heads`,
-/// `refs/remotes` and `refs/tags` (stash, notes…) and the symbolic
-/// `refs/remotes/*/HEAD` are left out.
+/// `refs/remotes` and `refs/tags` (stash, notes…) are left out; the symbolic
+/// `refs/remotes/*/HEAD` is a [`RefKind::RemoteHead`].
 pub fn parse_show_ref(out: &[u8]) -> Result<Refs, ParseError> {
     let mut refs = Refs::default();
     for line in out.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
@@ -78,9 +81,10 @@ pub fn parse_show_ref(out: &[u8]) -> Result<Refs, ParseError> {
             (RefKind::Branch, s)
         } else if let Some(s) = name.strip_prefix("refs/remotes/") {
             if s.ends_with("/HEAD") {
-                continue;
+                (RefKind::RemoteHead, s)
+            } else {
+                (RefKind::Remote, s)
             }
-            (RefKind::Remote, s)
         } else if let Some(s) = name.strip_prefix("refs/tags/") {
             (RefKind::Tag, s)
         } else {

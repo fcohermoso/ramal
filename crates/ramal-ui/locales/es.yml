@@ -43,6 +43,14 @@ menu:
   view: "Ver"
   toggle_remotes: "Mostrar u ocultar las ramas remotas"
   toggle_graph_style: "Estilo del grafo: redondeado o angular"
+  toggle_tags: "Mostrar u ocultar los tags"
+  toggle_stashes: "Mostrar u ocultar los stashes"
+  toggle_remote_head: "Mostrar u ocultar origin/HEAD"
+  order: "Orden"
+  order_date: "Fecha de commit"
+  order_author_date: "Fecha de autor"
+  order_topo: "Topológico"
+  first_parent: "First parent"
   repository: "Repositorio"
   refresh: "Actualizar"
   help: "Ayuda"
@@ -178,6 +186,10 @@ filter:
   all: "Todas"
   search: "Filtrar ramas"
   remotes: "Mostrar ramas remotas"
+  current: "Rama actual"
+  add_pattern: "Añadir patrón «%{pattern}»"
+  remove_pattern: "Quitar el patrón"
+  more: "+%{count}"
 
 fetch:
   button: "Fetch"
@@ -251,8 +263,12 @@ operation:
     cherry_pick: "Hay un cherry-pick en curso"
     revert: "Hay un revert en curso"
 
-# Los comandos de la tabla (ADR 0005) que no nombra ningún menú.
+# Los comandos de la tabla (ADR 0005) que no nombra ningún menú, o que un
+# menú solo nombra dentro de un submenú (Ver → Orden).
 command:
+  order_date: "Ordenar por fecha de commit"
+  order_author_date: "Ordenar por fecha de autor"
+  order_topo: "Ordenar topológicamente"
   next_stash: "Ir al stash siguiente"
   previous_stash: "Ir al stash anterior"
   # Por qué espera un comando, en su entrada de menú y al pulsar su atajo.

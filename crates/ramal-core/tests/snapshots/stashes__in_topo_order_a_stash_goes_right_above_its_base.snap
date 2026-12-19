@@ -1,0 +1,17 @@
+---
+source: crates/ramal-core/tests/stashes.rs
+expression: "render_ascii(&rows, &subjects)"
+---
+*        merge side c0  out 0>1 c1
+|\
+| *      side 2 c1
+| |
+| *      side 1 c1
+| |
+* |      main 2 c0
+| |
+| | *    On main: late c2
+|_|/|
+* |      main 1 c0  in 2>0 c2
+|/|
+*        first c0  in 1>0 c1

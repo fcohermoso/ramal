@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use ramal_git::{GitRef, ObjectId, Refs};
 use ramal_graph::{Colour, Edge, Lane, Row as GraphRow};
 
+use crate::filter::BranchFilter;
+
 /// Marks a parent slot whose parent has not been loaded yet.
 pub(crate) const NOT_LOADED: u32 = u32::MAX;
 
@@ -101,6 +103,9 @@ pub(crate) struct Block {
     pub(crate) author_base: u32,
     pub(crate) author_end: Vec<u32>,
     pub(crate) author_text: String,
+    /// In first parent mode, the rows that have more parents than their
+    /// slots, by offset in the block, with how many they really have.
+    pub(crate) parent_count: Vec<(u32, u32)>,
 }
 
 impl Block {
@@ -132,6 +137,7 @@ impl Block {
             + v(&self.edges)
             + v(&self.author_end)
             + self.author_text.capacity()
+            + v(&self.parent_count)
     }
 }
 
@@ -141,7 +147,10 @@ pub struct History {
     pub(crate) generation: u64,
     pub(crate) blocks: Arc<[Arc<Block>]>,
     pub(crate) refs: Arc<RefIndex>,
-    pub(crate) branch: Option<Arc<str>>,
+    /// The branch filter as it loaded, and the refs it came to (empty for
+    /// all of them).
+    pub(crate) filter: Arc<BranchFilter>,
+    pub(crate) tips: Arc<[String]>,
     /// Rows of the stashes, in order, with the `n` of `stash@{n}`.
     pub(crate) stashes: Arc<[(u32, u32)]>,
     pub(crate) len: usize,
@@ -187,6 +196,20 @@ impl History {
             p if p != NOT_LOADED && (p as usize) < self.len => ParentRef::Loaded(p),
             _ => ParentRef::NotLoaded,
         })
+    }
+
+    /// How many parents the commit has. In first parent mode
+    /// [`Self::parents`] only gives the first one, the one the graph
+    /// follows (PRD 02, story 23); this still counts them all.
+    pub fn parent_count(&self, row: usize) -> usize {
+        let (b, i) = self.locate(row);
+        match b
+            .parent_count
+            .binary_search_by_key(&(i as u32), |&(r, _)| r)
+        {
+            Ok(k) => b.parent_count[k].1 as usize,
+            Err(_) => (b.parent_start[i + 1] - b.parent_start[i]) as usize,
+        }
     }
 
     /// Author name and email.
@@ -274,9 +297,16 @@ impl History {
         self.stashes.iter().map(|&(r, _)| r as usize)
     }
 
-    /// The only branch shown, by its full name; `None` when all are.
-    pub fn branch(&self) -> Option<&str> {
-        self.branch.as_deref()
+    /// The branch filter this history loaded with, without the branches
+    /// that were gone; all of them when nothing it named was there.
+    pub fn filter(&self) -> &BranchFilter {
+        &self.filter
+    }
+
+    /// The refs the history starts from, by their full names (or `HEAD`);
+    /// empty when it shows all of them.
+    pub fn tips(&self) -> &[String] {
+        &self.tips
     }
 
     /// The branch HEAD is on; `None` when HEAD is detached.

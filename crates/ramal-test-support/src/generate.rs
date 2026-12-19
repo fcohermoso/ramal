@@ -15,6 +15,9 @@ pub struct GeneratedHistory {
     pub merges: usize,
     pub branches: usize,
     pub tags: usize,
+    /// Commits whose author date is older than their commit date, as after
+    /// a rebase or a cherry-pick (PRD 02, "Decisiones de tests").
+    pub author_dated: usize,
 }
 
 /// Small deterministic generator (xorshift64*), so the same seed always
@@ -47,6 +50,9 @@ struct Branch {
 /// Writes `commits` commits into the (empty) `repo`.
 pub fn generate_history(repo: &TestRepo, commits: usize, seed: u64) -> GeneratedHistory {
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    // Author dates come from their own stream, so a seed keeps the shape of
+    // the history it had before they were added.
+    let mut author_rng = Rng(seed.wrapping_mul(0xD1B5_4A32_D192_ED03) | 1);
     let mut out = String::with_capacity(commits * 160);
     let mut stats = GeneratedHistory::default();
     let mut main_tip: Option<usize> = None;
@@ -59,6 +65,12 @@ pub fn generate_history(repo: &TestRepo, commits: usize, seed: u64) -> Generated
         let roll = rng.below(100);
         let author = rng.below(400);
         let time = EPOCH + mark as i64 * 60;
+        let author_time = if author_rng.below(4) == 0 {
+            stats.author_dated += 1;
+            time - (1 + author_rng.below(3_000)) as i64 * 60
+        } else {
+            time
+        };
         let mut subject = String::new();
         for i in 0..2 + rng.below(6) {
             if i > 0 {
@@ -115,7 +127,7 @@ pub fn generate_history(repo: &TestRepo, commits: usize, seed: u64) -> Generated
         let _ = writeln!(out, "commit {refname}\nmark :{mark}");
         let _ = writeln!(
             out,
-            "author Dev {author} <dev{author}@example.com> {time} +0000"
+            "author Dev {author} <dev{author}@example.com> {author_time} +0000"
         );
         let _ = writeln!(
             out,

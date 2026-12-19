@@ -95,6 +95,13 @@ impl RepoView {
     /// the same commits, and recounts the uncommitted changes (stories 45
     /// and 47).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.reload(false, cx);
+    }
+
+    /// Loads again. With `selection`, what loads changed (PRD 02, story
+    /// 26): the view goes back to the selected commit, or to HEAD, or to
+    /// the top; otherwise to the commits it showed.
+    pub(super) fn reload(&mut self, selection: bool, cx: &mut Context<Self>) {
         if self.session.is_none() {
             return;
         }
@@ -117,7 +124,11 @@ impl RepoView {
                 // screen still shows the history it was taken from.
                 if self.reload.is_none() {
                     self.reload = Some(Reload {
-                        anchor: Anchor::capture(h, top_row..top_row + rows, open_row),
+                        anchor: if selection {
+                            Anchor::selection(h, top_row..top_row + rows, open_row)
+                        } else {
+                            Anchor::capture(h, top_row..top_row + rows, open_row)
+                        },
                         keep: h.len(),
                         offset_in_item: top.offset_in_item,
                     });

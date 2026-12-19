@@ -86,6 +86,17 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] Botones Fetch, Pull y Push, y Continuar, Saltar y Abortar de la barra de operación en curso: igual que en la v0.2; Continuar con conflictos dice cuántos quedan.
   - [ ] Textos en español completos en los tooltips y en el aviso.
 
+- [ ] **Qué se carga:**
+  - [ ] El combobox de ramas marca varias a la vez: "Todas" desmarca las demás, y desmarcarlo todo vuelve a "Todas". El resumen dice p. ej. "main, release/* +2". El filtro se aplica al cerrar la lista.
+  - [ ] "Rama actual" sigue a HEAD: tras un checkout desde la terminal, la historia es la de la rama nueva; con HEAD desenganchado, la de HEAD.
+  - [ ] Escribir `release/*` enseña las ramas que casan y "Añadir patrón «release/*»"; añadido, una rama nueva que case sale al refrescar; la ✕ lo borra. Probar `**` y `?`.
+  - [ ] Ver → mostrar u ocultar tags, stashes y ramas remotas quita lo que solo ellos alcanzan y recarga; mostrar u ocultar `origin/HEAD` quita la etiqueta sin recargar.
+  - [ ] Ver → Order: Commit Date, Author Date (en un repo grande sin commit-graph sale el esqueleto la primera vez) y Topological; un error de git enseña la orden con el orden elegido.
+  - [ ] First Parent: sin flechas ↓ huérfanas; el detalle de un merge enseña todos sus padres y Cherry Pick/Revert de un merge siguen pidiendo el padre.
+  - [ ] Stashes con filtro (solo los de las ramas elegidas), con Author Date y con Topological (justo encima de su base).
+  - [ ] Cambiar el filtro, el orden o first parent deja a la vista el commit abierto; sin commit abierto, HEAD.
+  - [ ] Todo se recuerda por repo al reabrir Ramal; una rama borrada sale del filtro; "Show only the current branch" solo vale para un repo sin filtro guardado.
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

@@ -123,6 +123,15 @@ commands! {
     Push: Repository, "sync.push", ["push"];
     ToggleRemotes: Repository, "menu.toggle_remotes", ["remote", "branches"];
     ToggleGraphStyle: Repository, "menu.toggle_graph_style", ["graph", "style"];
+    // What the tab loads (PRD 02, stories 18-23): the options of View. The
+    // order is one command per value, as the table has no parameters.
+    ToggleTags: Repository, "menu.toggle_tags", ["tags", "show", "hide", "view"];
+    ToggleStashes: Repository, "menu.toggle_stashes", ["stash", "stashes", "show", "hide"];
+    ToggleRemoteHead: Repository, "menu.toggle_remote_head", ["origin/HEAD", "remote", "head"];
+    OrderByCommitDate: Repository, "command.order_date", ["order", "sort", "date", "--date-order"];
+    OrderByAuthorDate: Repository, "command.order_author_date", ["order", "sort", "author", "--author-date-order"];
+    OrderTopologically: Repository, "command.order_topo", ["order", "sort", "topological", "--topo-order"];
+    ToggleFirstParent: Repository, "menu.first_parent", ["first-parent", "--first-parent", "mainline", "merges"];
     NextStash: Repository, "command.next_stash", ["stash", "next"];
     PreviousStash: Repository, "command.previous_stash", ["stash", "previous"];
     // The commit selected.
@@ -207,6 +216,26 @@ impl Command {
         )
     }
 
+    /// Commands that change what the tab shows or loads, not the repo:
+    /// they never wait.
+    fn views(self) -> bool {
+        use Command::*;
+        matches!(
+            self,
+            Refresh
+                | ToggleRemotes
+                | NextStash
+                | PreviousStash
+                | ToggleTags
+                | ToggleStashes
+                | ToggleRemoteHead
+                | OrderByCommitDate
+                | OrderByAuthorDate
+                | OrderTopologically
+                | ToggleFirstParent
+        )
+    }
+
     /// Commands that only read: they never wait.
     fn reads(self) -> bool {
         use Command::*;
@@ -272,6 +301,8 @@ pub enum Selected {
         remote: Option<RemoteFacts>,
     },
     Tag,
+    /// `origin/HEAD`: only its name (PRD 02, story 19).
+    RemoteHead,
     Uncommitted,
 }
 
@@ -318,6 +349,8 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         }
         CloseTab => facts.tabs,
         Refresh | ToggleRemotes | NextStash | PreviousStash => facts.repo,
+        ToggleTags | ToggleStashes | ToggleRemoteHead | OrderByCommitDate | OrderByAuthorDate
+        | OrderTopologically | ToggleFirstParent => facts.repo,
         Fetch => facts.repo && facts.remotes,
         Pull => facts.repo && facts.pull,
         Push => facts.repo && facts.push,
@@ -326,7 +359,10 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         CheckoutBranch | MergeBranch => sel == Some(Selected::Branch { current: false }),
         RenameBranch | DeleteBranch => matches!(sel, Some(Selected::Branch { .. })),
         PushBranch => matches!(sel, Some(Selected::Branch { .. })) && facts.remotes,
-        CopyBranchName => matches!(sel, Some(Selected::Branch { .. } | Selected::Remote { .. })),
+        CopyBranchName => matches!(
+            sel,
+            Some(Selected::Branch { .. } | Selected::Remote { .. } | Selected::RemoteHead)
+        ),
         CheckoutRemoteBranch => matches!(sel, Some(Selected::Remote { .. })),
         DeleteRemoteBranch => matches!(sel, Some(Selected::Remote { remote: Some(_) })),
         FetchIntoBranch => {
@@ -349,7 +385,7 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     if !applies {
         return NotApplicable;
     }
-    if command.reads() || matches!(command, Refresh | ToggleRemotes | NextStash | PreviousStash) {
+    if command.reads() || command.views() {
         return Available;
     }
     if command.waits_for_operation()
@@ -415,17 +451,20 @@ pub enum RowMenu {
         known: bool,
     },
     Tag,
+    /// `origin/HEAD` (PRD 02, story 19).
+    RemoteHead,
     Stash,
     Uncommitted,
 }
 
 impl RowMenu {
-    pub const ALL: [RowMenu; 7] = [
+    pub const ALL: [RowMenu; 8] = [
         RowMenu::Commit,
         RowMenu::Branch,
         RowMenu::Remote { known: true },
         RowMenu::Remote { known: false },
         RowMenu::Tag,
+        RowMenu::RemoteHead,
         RowMenu::Stash,
         RowMenu::Uncommitted,
     ];
@@ -469,6 +508,7 @@ impl RowMenu {
                 &[C(CheckoutRemoteBranch), Separator, C(CopyBranchName)]
             }
             RowMenu::Tag => &[C(DeleteTag), C(PushTag), Separator, C(CopyTagName)],
+            RowMenu::RemoteHead => &[C(CopyBranchName)],
             RowMenu::Stash => &[
                 C(ApplyStash),
                 C(BranchFromStash),

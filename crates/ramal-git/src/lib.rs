@@ -37,7 +37,10 @@ pub use error::GitError;
 pub use failure::NetworkFailure;
 pub use git::Git;
 pub use locate::{Candidate, LocateEnv, Platform};
-pub use log::{LOG_FORMAT, LogReader, LogRecord, LogScope, log_command, parse_log_record};
+pub use log::{
+    LOG_FORMAT, LogOptions, LogOrder, LogReader, LogRecord, LogScope, log_command,
+    log_command_line, parse_log_record, spawn_log,
+};
 pub use network::CancelToken;
 pub use object_id::ObjectId;
 pub use operation::{

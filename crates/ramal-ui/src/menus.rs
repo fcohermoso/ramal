@@ -6,18 +6,50 @@ use gpui_kit::*;
 
 use crate::i18n::tr;
 use crate::{
-    About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, PreviousStash, Quit,
-    Refresh, ToggleGraphStyle, ToggleRemotes,
+    About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, OrderByAuthorDate,
+    OrderByCommitDate, OrderTopologically, PreviousStash, Quit, Refresh, ToggleFirstParent,
+    ToggleGraphStyle, ToggleRemoteHead, ToggleRemotes, ToggleStashes, ToggleTags,
 };
+use ramal_core::LogOrder;
 
 pub(crate) const WEBSITE: &str = "https://github.com/fcohermoso/ramal";
 
 /// Whether the system shows the menus, so the window must not.
 pub(crate) const SYSTEM_BAR: bool = cfg!(target_os = "macos");
 
+/// What View shows ticked: the options of what the active tab loads
+/// (PRD 02, stories 18-23).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewChecks {
+    pub remotes: bool,
+    pub tags: bool,
+    pub stashes: bool,
+    pub remote_head: bool,
+    pub order: LogOrder,
+    pub first_parent: bool,
+}
+
+impl Default for ViewChecks {
+    fn default() -> Self {
+        Self {
+            remotes: true,
+            tags: true,
+            stashes: true,
+            remote_head: true,
+            order: LogOrder::Date,
+            first_parent: false,
+        }
+    }
+}
+
 /// The menus of this platform: on macOS the preferences, "About" and "Quit"
 /// go in the menu of the app.
 pub fn menus() -> Vec<Menu> {
+    menus_with(ViewChecks::default())
+}
+
+/// The menus, with View ticked as `v` says.
+pub fn menus_with(v: ViewChecks) -> Vec<Menu> {
     let preferences = || MenuItem::action(tr!("menu.preferences"), OpenPreferences);
     let about = || MenuItem::action(tr!("menu.about"), About);
     let quit = |label: SharedString| MenuItem::action(label, Quit);
@@ -48,7 +80,24 @@ pub fn menus() -> Vec<Menu> {
     all.extend([
         Menu::new(tr!("menu.file")).items(file),
         Menu::new(tr!("menu.view")).items([
-            MenuItem::action(tr!("menu.toggle_remotes"), ToggleRemotes),
+            MenuItem::action(tr!("menu.toggle_remotes"), ToggleRemotes).checked(v.remotes),
+            MenuItem::action(tr!("menu.toggle_tags"), ToggleTags).checked(v.tags),
+            MenuItem::action(tr!("menu.toggle_stashes"), ToggleStashes).checked(v.stashes),
+            MenuItem::action(tr!("menu.toggle_remote_head"), ToggleRemoteHead)
+                .checked(v.remote_head),
+            MenuItem::separator(),
+            MenuItem::submenu(
+                Menu::new(tr!("menu.order")).items([
+                    MenuItem::action(tr!("menu.order_date"), OrderByCommitDate)
+                        .checked(v.order == LogOrder::Date),
+                    MenuItem::action(tr!("menu.order_author_date"), OrderByAuthorDate)
+                        .checked(v.order == LogOrder::AuthorDate),
+                    MenuItem::action(tr!("menu.order_topo"), OrderTopologically)
+                        .checked(v.order == LogOrder::Topo),
+                ]),
+            ),
+            MenuItem::action(tr!("menu.first_parent"), ToggleFirstParent).checked(v.first_parent),
+            MenuItem::separator(),
             MenuItem::action(tr!("menu.toggle_graph_style"), ToggleGraphStyle),
         ]),
         Menu::new(tr!("menu.repository")).items([MenuItem::action(tr!("menu.refresh"), Refresh)]),
@@ -73,3 +122,18 @@ pub(crate) fn init(cx: &mut App) {
     cx.set_menus(menus());
     GlobalState::global_mut(cx).set_app_menus(menus().into_iter().map(Menu::owned).collect());
 }
+
+/// Ticks View for the active tab. The menus are built again only when
+/// what they tick changed.
+pub(crate) fn set_view_checks(v: ViewChecks, cx: &mut App) {
+    if cx.try_global::<Checked>().is_some_and(|c| c.0 == v) {
+        return;
+    }
+    cx.set_global(Checked(v));
+    cx.set_menus(menus_with(v));
+    GlobalState::global_mut(cx).set_app_menus(menus_with(v).into_iter().map(Menu::owned).collect());
+}
+
+struct Checked(ViewChecks);
+
+impl Global for Checked {}
