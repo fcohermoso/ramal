@@ -451,8 +451,8 @@ Según [Rebase, Drop y la barra con rebase](https://github.com/fcohermoso/ramal/
   - **El diálogo** usa el `Textarea` del Kit, de 10 filas: Intro es un salto de línea y Ctrl+Intro continúa. Continuar se desactiva con el mensaje vacío.
   - **Títulos:**
     - la rama sale de `head-name` ("Rebase sobre X" con HEAD separado);
-    - lo que va debajo, del reflog de HEAD ("rebase (start): checkout origin/main", igual en los dos backends), o el hash corto de `onto` si no está;
-    - "Parado para editar «asunto»" cuando la última línea de `done` es `edit` y existe `rebase-merge/amend` (un `edit` que choca para antes, sin `amend`, y sale como rebase normal);
+    - lo que va debajo, del reflog de HEAD: la última línea que empieza por "rebase", dice ": checkout <nombre>" y deja HEAD en `onto` ("rebase (start): checkout origin/main" en git reciente con los dos backends; "rebase: checkout origin/main" con el backend antiguo en git 2.31). Si no hay ninguna, el hash corto de `onto`;
+    - "Parado para editar «asunto»" cuando la última línea de `done` es `edit` y existe `rebase-merge/amend` (un `edit` que choca para antes, sin `amend`, y sale como rebase normal). El asunto sale de HEAD, que en esa parada es el commit a editar, y no de `done`: el git reciente escribe ahí `edit <hash> # <asunto>` y el antiguo `edit <hash> <asunto>`;
     - el squash usa la primera línea de `SQUASH_MSG` salvo la de git ("Squashed commit of the following:"), que da "Squash sin confirmar". El corte 9 escribirá ahí "Squash de topic en main", y la barra lo enseñará tal cual;
     - el paso va tras el título con " · " en todas las operaciones.
   - **Índice distinto de HEAD:** `git diff --cached --quiet --ignore-submodules` (sale con 1 también con conflictos). Se mira solo si hay `SQUASH_MSG` o `MERGE_MSG` sueltos, o un rebase.

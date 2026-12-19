@@ -548,3 +548,54 @@ fn the_editor_command_quotes_for_sh() {
         r"'C:\Program Files\Ramal'\''s á\ramal.exe' '--rebase-todo' '--message' 'C:\r\.git\RAMAL_EDITMSG'"
     );
 }
+
+/// Replaces `from` with `to` in a file of the git dir.
+fn rewrite(t: &TestRepo, file: &str, from: &str, to: &str) {
+    let path = t.path().join(".git").join(file);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains(from), "{file} has {from:?}: {text}");
+    std::fs::write(&path, text.replace(from, to)).unwrap();
+}
+
+#[test]
+fn the_commit_to_edit_is_named_by_head_whatever_the_format_of_done() {
+    let t = rebase_repo();
+    t.git(&["checkout", "-q", "-b", "clean", "topic"]);
+    let mut cmd = t.git_exe().command(Some(t.path()));
+    cmd.args(["rebase", "-i", "HEAD~2"])
+        .env("GIT_SEQUENCE_EDITOR", "sed -i -e '1s/^pick/edit/'")
+        .env("GIT_EDITOR", ":");
+    t.git_exe().run(cmd).unwrap();
+    let done = t.path().join(".git/rebase-merge/done");
+    let head = t.rev_parse("HEAD");
+    // Older git writes `edit <hash> <subject>`, newer `edit <hash> # <subject>`.
+    for line in [
+        format!("edit {head} topic 2\n"),
+        format!("e {head} # topic 2\n"),
+    ] {
+        std::fs::write(&done, line).unwrap();
+        let op = open(&t).operation().unwrap().unwrap();
+        assert_eq!(op.editing.as_deref(), Some("topic 2"));
+    }
+    std::fs::write(&done, format!("pick {head} # topic 2\n")).unwrap();
+    assert_eq!(open(&t).operation().unwrap().unwrap().editing, None);
+}
+
+#[test]
+fn the_target_comes_from_the_reflog_of_the_old_backend_of_git_2_31() {
+    let t = rebase_repo();
+    stops(&t, &["-c", "rebase.backend=apply", "rebase", "origin/main"]);
+    // git 2.31 writes `rebase: checkout <name>` with this backend.
+    if !std::fs::read_to_string(t.path().join(".git/logs/HEAD"))
+        .unwrap()
+        .contains("rebase: checkout origin/main")
+    {
+        rewrite(&t, "logs/HEAD", "(start): checkout", ": checkout");
+    }
+    let op = open(&t).operation().unwrap().unwrap();
+    assert_eq!(op.target.as_deref(), Some("origin/main"));
+    // Without the line, the short hash.
+    rewrite(&t, "logs/HEAD", ": checkout origin/main", ": moved");
+    let op = open(&t).operation().unwrap().unwrap();
+    assert_eq!(op.target, Some(t.rev_parse("origin/main")[..7].to_string()));
+}

@@ -209,10 +209,14 @@ impl Repo {
         let target = read("onto").map(|onto| onto_name(git_dir, &onto));
         // Stopped by `edit`: the commit is made and `amend` says so. An
         // `edit` that conflicts stops before, without `amend`.
-        let editing = if merge && state.join("amend").is_file() {
-            read("done")
-                .and_then(|d| d.lines().last().map(str::to_string))
-                .and_then(|l| parse_edit(&l))
+        // The subject comes from HEAD, the commit just made: the line of
+        // `done` is `edit <hash> <subject>` in older git and
+        // `edit <hash> # <subject>` in newer.
+        let stopped_by_edit = merge
+            && state.join("amend").is_file()
+            && read("done").is_some_and(|d| d.lines().last().is_some_and(is_edit));
+        let editing = if stopped_by_edit {
+            Some(first_line(self.message_of("HEAD")?.as_bytes()).unwrap_or_default())
         } else {
             None
         };
@@ -446,8 +450,9 @@ pub fn has_conflict_markers(contents: &[u8]) -> bool {
 }
 
 /// What a rebase goes onto, as the user typed it: the reflog of HEAD
-/// says `rebase (start): checkout <name>` (`rebase -i (start)` before git
-/// 2.26) when it starts. Its short hash if the reflog does not say.
+/// says `rebase (start): checkout <name>` when it starts (`rebase -i (start)`
+/// in older git, and `rebase: checkout <name>` with the old backend in
+/// git 2.31). Its short hash if the reflog does not say.
 fn onto_name(git_dir: &Path, onto: &str) -> String {
     let log = std::fs::read(git_dir.join("logs").join("HEAD")).unwrap_or_default();
     String::from_utf8_lossy(&log)
@@ -456,21 +461,18 @@ fn onto_name(git_dir: &Path, onto: &str) -> String {
         .find_map(|line| {
             let (head, message) = line.split_once('\t')?;
             let new = head.split(' ').nth(1)?;
-            let (_, name) = message.split_once("(start): checkout ")?;
+            let (action, name) = message.split_once(": checkout ")?;
+            if !action.starts_with("rebase") {
+                return None;
+            }
             (new == onto && !name.trim().is_empty()).then(|| short_hash(name))
         })
         .unwrap_or_else(|| short_hash(onto))
 }
 
-/// The subject of the commit of an `edit` line of `rebase-merge/done`
-/// (`edit <hash> <subject>`), or `None` for another command.
-fn parse_edit(line: &str) -> Option<String> {
-    let mut words = line.trim().splitn(3, ' ');
-    if !matches!(words.next()?, "edit" | "e") {
-        return None;
-    }
-    words.next()?;
-    Some(words.next().unwrap_or_default().trim().to_string())
+/// Whether a line of `rebase-merge/done` is an `edit`.
+fn is_edit(line: &str) -> bool {
+    matches!(line.split_whitespace().next(), Some("edit" | "e"))
 }
 
 /// The first line of a message, if it has text.
