@@ -5877,6 +5877,7 @@ dependencies = [
  "ramal-git",
  "ramal-graph",
  "ramal-test-support",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

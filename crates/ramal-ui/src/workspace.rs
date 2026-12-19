@@ -400,6 +400,7 @@ impl Workspace {
             patterns: repo_state.patterns.clone(),
             filter_chosen: repo_state.filter.is_some(),
             hide_remote_head: repo_state.hide_remote_head,
+            find: self.state.find,
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
@@ -460,6 +461,10 @@ impl Workspace {
                 cx.notify();
             }
             RepoViewEvent::Fetch(c) => self.state.repo_mut(root).fetch = c,
+            RepoViewEvent::Find(c) => {
+                self.state.find = c;
+                self.for_other_tabs(from, cx, |v, _| v.set_find_choices(c));
+            }
             // Shown in the tab bar; nothing to remember.
             RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) | RepoViewEvent::Attention(_) => {
                 cx.notify();

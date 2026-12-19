@@ -7,8 +7,9 @@ use gpui_kit::*;
 use ramal_core::settings::{DetailPosition, MessageSettings, Presentation};
 
 use crate::commands::{
-    DetailBottom, DetailInline, GoToChild, GoToOtherChild, GoToParent, GoToSecondParent,
-    SelectNextRow, SelectPreviousRow, ToggleCombineLabels, ToggleDimMerges, ToggleDimNotHead,
+    DetailBottom, DetailInline, Find, GoToChild, GoToHead, GoToOtherChild, GoToParent,
+    GoToSecondParent, SelectNextRow, SelectPreviousRow, ToggleCombineLabels, ToggleDimMerges,
+    ToggleDimNotHead,
 };
 use crate::i18n::tr;
 use crate::{
@@ -97,6 +98,8 @@ pub fn menus_with(v: ViewChecks, messages: MessageSettings, p: Presentation) -> 
         Menu::new(tr!("menu.file")).items(file),
         Menu::new(tr!("menu.view")).items([
             MenuItem::action(tr!("palette.open"), OpenCommandPalette),
+            MenuItem::action(tr!("find.open"), Find),
+            MenuItem::action(tr!("find.go_to_head"), GoToHead),
             MenuItem::separator(),
             MenuItem::action(tr!("menu.toggle_remotes"), ToggleRemotes).checked(v.remotes),
             MenuItem::action(tr!("menu.toggle_tags"), ToggleTags).checked(v.tags),
@@ -169,6 +172,9 @@ pub(crate) fn init(cx: &mut App) {
             GoToSecondParent,
             Some(GRAPH),
         ),
+        // PRD 02, stories 1 and 8. On macOS Cmd+H is the system's.
+        KeyBinding::new(key("cmd-f", "ctrl-f"), Find, None),
+        KeyBinding::new(key("cmd-shift-h", "ctrl-h"), GoToHead, None),
         // PRD 02, stories 9 and 10.
         KeyBinding::new(key("cmd-shift-p", "ctrl-shift-p"), OpenCommandPalette, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
