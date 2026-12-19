@@ -52,6 +52,18 @@ _Avoid_: prefix-stable, layout incremental
 Un padre de un commit visible que aún no está entre los commits cargados; se distingue de una raíz, que no tiene padres.
 _Avoid_: padre truncado, padre fuera de ventana
 
+**Filtro de ramas**:
+Las ramas y patrones cuyos commits muestra el grafo; sin ninguno, todas.
+_Avoid_: branch filter, selector de rama
+
+**Patrón de ramas**:
+Un glob guardado en el repo (`release/*`) que el filtro de ramas resuelve, en cada carga, contra los nombres cortos de las ramas locales y remotas.
+_Avoid_: glob, máscara
+
+**First parent**:
+Modo del grafo que de cada merge sigue solo el primer padre, de modo que solo se ve la línea principal de cada rama.
+_Avoid_: primer padre (como nombre del modo), línea principal
+
 ## Navegación
 
 **Buscador**:
