@@ -16,6 +16,10 @@ _Avoid_: working copy, uncommitted commit
 El panel que muestra los metadatos y los ficheros cambiados de un commit (o de la fila de cambios sin confirmar). Se abre en línea, bajo su fila, o anclado abajo, siguiendo a la fila seleccionada. El diff de un fichero se abre en la vista de diff.
 _Avoid_: commit view, inspector
 
+**Estado de firma**:
+Lo que el detalle de commit dice de la firma GPG, X.509 o SSH de un commit: verificada, caducada, revocada, no válida o firmado sin verificar (con el motivo).
+_Avoid_: firma (por el resultado de verificarla), signature status
+
 **Vista de diff**:
 La vista que sustituye el contenido de la pestaña para mostrar los diffs de un commit, de la fila de cambios sin confirmar o de una comparación: lista de ficheros a la izquierda y diffs a la derecha. Esc vuelve al grafo.
 _Avoid_: diff viewer, editor de diffs
