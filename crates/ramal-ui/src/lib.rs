@@ -14,6 +14,7 @@ pub mod labels;
 mod menus;
 pub mod message_text;
 pub mod pager;
+pub mod palette;
 mod preferences;
 mod repo_view;
 mod workspace;
@@ -31,10 +32,10 @@ pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfi
 pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 
 pub use commands::{
-    About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, OrderByAuthorDate,
-    OrderByCommitDate, OrderTopologically, PreviousStash, Quit, Refresh, ToggleFirstParent,
-    ToggleGraphStyle, ToggleMarkdown, ToggleRemoteHead, ToggleRemotes, ToggleShortcodes,
-    ToggleStashes, ToggleTags,
+    About, CloseTab, NextStash, NextTab, OpenCommandPalette, OpenFolder, OpenPreferences,
+    OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically, PreviousStash,
+    PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
+    ToggleRemoteHead, ToggleRemotes, ToggleShortcodes, ToggleStashes, ToggleTags,
 };
 pub use menus::menus;
 

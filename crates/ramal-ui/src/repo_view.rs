@@ -286,8 +286,10 @@ pub struct RepoView {
     /// The last action that failed, for its message and its button (story 30).
     failed: Option<errors::Failed>,
     /// What the commands of a row act on (ADR 0005): the row or label
-    /// whose menu was opened last.
+    /// whose menu was opened last, or whose detail was opened.
     selection: Option<commands::Selection>,
+    /// A ref chosen in the palette whose commit is still loading.
+    seeking: Option<commands::Seek>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -356,6 +358,7 @@ impl RepoView {
             credentials: credentials::Credentials::new(window, cx),
             failed: None,
             selection: None,
+            seeking: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -482,6 +485,10 @@ impl RepoView {
         let Some(reader) = self.details.clone() else {
             return;
         };
+        // Opening the detail selects its row (PRD 02, story 10).
+        if let Some(s) = self.selection_of(target) {
+            self.selection = Some(s);
+        }
         let previous = self.open.replace(OpenDetail::new(target));
         if let Some(ix) = previous.and_then(|p| self.item_of(p.target)) {
             self.list.remeasure_items(ix..ix + 1);
@@ -652,6 +659,7 @@ impl RepoView {
             }
             LoadEvent::Failed(e) => self.error = Some(error_text(&e)),
         }
+        self.seek();
         cx.notify();
     }
 
@@ -1153,29 +1161,7 @@ impl RepoView {
             (None, true) => Vertex::Head,
             (None, false) => Vertex::Commit,
         };
-        // In first parent mode a merge only has its first parent loaded;
-        // the others are still sides to pick.
-        let mut parents: Vec<_> = h.parents(r).collect();
-        parents.resize(h.parent_count(r).max(parents.len()), ParentRef::NotLoaded);
-        let commit = actions::MenuCommit {
-            hash: hash.clone(),
-            subject: h.subject(r).to_string(),
-            sides: if parents.len() > 1 {
-                parents
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| match p {
-                        ParentRef::Loaded(p) => {
-                            let p = *p as usize;
-                            format!("{}: {}", &h.hash(p).to_string()[..8], h.subject(p))
-                        }
-                        ParentRef::NotLoaded => tr!("dialog.parent", number = i + 1).to_string(),
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            },
-        };
+        let commit = commands::menu_commit(h, r);
         let view = cx.entity().downgrade();
         let secs = match self.config.date_type {
             DateType::Author => h.author_time(r),

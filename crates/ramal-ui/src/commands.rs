@@ -1,9 +1,9 @@
 //! The commands of Ramal (ADR 0005, PRD 02 story 15): each one is a gpui
 //! action without parameters that acts on the active tab and its
 //! selection, and one table gives its label, its group, its keywords and
-//! whether it can run now. Menus, shortcuts and (in the next cut) the
-//! palette ask the same table, so a blocked command gives the same reason
-//! everywhere.
+//! whether it can run now. Menus, shortcuts and the palette
+//! ([`crate::palette`]) ask the same table, so a blocked command gives the
+//! same reason everywhere.
 //!
 //! Whether a command can run is decided on [`Facts`], a plain snapshot of
 //! the window, so it is tested without one.
@@ -116,6 +116,11 @@ commands! {
     Quit: Global, "menu.quit", ["exit", "quit"];
     About: Global, "menu.about", ["about", "version"];
     OpenWebsite: Global, "menu.website", ["github", "website", "help"];
+    // The palette (PRD 02, stories 9-11): it opens itself, never lists
+    // itself, and goes to another tab or to a ref.
+    OpenCommandPalette: Global, "palette.open", ["command", "palette"];
+    NextTab: Global, "palette.next_tab", ["tab", "next", "switch"];
+    PreviousTab: Global, "palette.previous_tab", ["tab", "previous", "switch"];
     // Repository.
     Refresh: Repository, "menu.refresh", ["refresh", "reload"];
     Fetch: Repository, "fetch.button", ["fetch"];
@@ -136,6 +141,7 @@ commands! {
     OrderByAuthorDate: Repository, "command.order_author_date", ["order", "sort", "author", "--author-date-order"];
     OrderTopologically: Repository, "command.order_topo", ["order", "sort", "topological", "--topo-order"];
     ToggleFirstParent: Repository, "menu.first_parent", ["first-parent", "--first-parent", "mainline", "merges"];
+    GoToRef: Repository, "palette.go_to_ref", ["go", "branch", "tag", "ref", "checkout"];
     NextStash: Repository, "command.next_stash", ["stash", "next"];
     PreviousStash: Repository, "command.previous_stash", ["stash", "previous"];
     // The commit selected.
@@ -204,7 +210,10 @@ impl Command {
         self.group() == Group::Global
             || matches!(
                 self,
-                Command::ToggleGraphStyle | Command::ToggleShortcodes | Command::ToggleMarkdown
+                Command::ToggleGraphStyle
+                    | Command::ToggleShortcodes
+                    | Command::ToggleMarkdown
+                    | Command::GoToRef
             )
     }
 
@@ -237,6 +246,9 @@ impl Command {
         matches!(
             self,
             Refresh
+                | NextTab
+                | PreviousTab
+                | GoToRef
                 | ToggleRemotes
                 | NextStash
                 | PreviousStash
@@ -334,6 +346,8 @@ pub struct RemoteFacts {
 pub struct Facts {
     /// There is a tab.
     pub tabs: bool,
+    /// There is a tab besides the active one.
+    pub other_tabs: bool,
     /// The active tab has a repo open.
     pub repo: bool,
     pub busy: bool,
@@ -358,11 +372,13 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     use Command::*;
     let sel = facts.selected;
     let applies = match command {
-        OpenFolder | OpenPreferences | Quit | About | OpenWebsite | ToggleGraphStyle
-        | ToggleShortcodes | ToggleMarkdown => {
+        OpenFolder | OpenPreferences | Quit | About | OpenWebsite | OpenCommandPalette
+        | ToggleGraphStyle | ToggleShortcodes | ToggleMarkdown => {
             return Available;
         }
         CloseTab => facts.tabs,
+        NextTab | PreviousTab => facts.other_tabs,
+        GoToRef => facts.repo,
         Refresh | ToggleRemotes | NextStash | PreviousStash => facts.repo,
         ToggleTags | ToggleStashes | ToggleRemoteHead | OrderByCommitDate | OrderByAuthorDate
         | OrderTopologically | ToggleFirstParent => facts.repo,
