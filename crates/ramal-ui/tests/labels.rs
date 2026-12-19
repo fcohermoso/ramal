@@ -7,7 +7,7 @@ use ramal_core::settings::DateFormat;
 use ramal_core::{History, HistoryConfig, LoadEvent, RepoSession};
 use ramal_git::Repo;
 use ramal_test_support::{EPOCH, TestRepo};
-use ramal_ui::labels::{LabelKind, RefLabel, format_date, row_labels};
+use ramal_ui::labels::{LabelKind, RefLabel, filter_summary, format_date, row_labels};
 
 fn load(repo: &TestRepo) -> History {
     let mut s = RepoSession::new(Repo::open(repo.git_exe(), repo.path()).unwrap());
@@ -42,7 +42,7 @@ fn the_current_branch_comes_first_then_branches_remotes_and_tags() {
     r.remote_branch("main", "HEAD");
     let h = load(&r);
     assert_eq!(
-        row_labels(&h, 0),
+        row_labels(&h, 0, true),
         vec![
             label(LabelKind::Branch, "main", true),
             label(LabelKind::Branch, "alpha", false),
@@ -60,7 +60,7 @@ fn a_detached_head_has_no_current_branch() {
     r.git(&["checkout", "-q", "--detach"]);
     let h = load(&r);
     assert_eq!(
-        row_labels(&h, 0),
+        row_labels(&h, 0, true),
         vec![label(LabelKind::Branch, "main", false)]
     );
 }
@@ -105,4 +105,19 @@ fn relative_dates_use_the_largest_unit_that_fits() {
     assert_eq!(ago(90 * DAY), "3 months ago");
     assert_eq!(ago(800 * DAY), "2 years ago");
     assert_eq!(ago(-120), "in 2 minutes", "a clock ahead of ours");
+}
+
+#[test]
+fn the_filter_summary_names_two_and_counts_the_rest() {
+    let more = |n: usize| format!("+{n}");
+    assert_eq!(filter_summary(&[], "All", more), "All");
+    assert_eq!(filter_summary(&["main"], "All", more), "main");
+    assert_eq!(
+        filter_summary(&["main", "release/*"], "All", more),
+        "main, release/*"
+    );
+    assert_eq!(
+        filter_summary(&["main", "release/*", "a", "b"], "All", more),
+        "main, release/* +2"
+    );
 }

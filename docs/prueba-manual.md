@@ -76,6 +76,27 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 
 ## Fase 2 (v0.3), solo Windows
 
+- [ ] **Registro de acciones (corte 1):**
+  - [ ] "Menús y diálogos" y "Menú de commit" de arriba siguen pasando igual: mismas entradas, en el mismo orden, con los mismos diálogos.
+  - [ ] Menús de stash, de cambios sin confirmar y de rama remota: mismas entradas que en la v0.2, también "Fetch en la rama local…" solo cuando hay una rama local con ese nombre que no es la actual.
+  - [ ] Con un merge parado, las entradas bloqueadas de los menús de commit, rama, rama remota, stash y cambios sin confirmar dicen "Hay un merge en curso" en su tooltip, y Pull, en el suyo.
+  - [ ] Con una acción en marcha (un fetch lento), las entradas de escritura de los menús salen desactivadas con "Espera a que termine la acción en marcha" en su tooltip; las de copiar siguen activas.
+  - [ ] Durante un merge, doble clic en una rama: no hace checkout y sale un aviso con "Hay un merge en curso".
+  - [ ] Atajos: Ctrl+R, Ctrl+O, Ctrl+W, Ctrl+, , Ctrl+S y Ctrl+Shift+S, y las entradas de File, View, Repository y Help, siguen funcionando con el foco en la lista, en el detalle y en la vista de diff.
+  - [ ] Botones Fetch, Pull y Push, y Continuar, Saltar y Abortar de la barra de operación en curso: igual que en la v0.2; Continuar con conflictos dice cuántos quedan.
+  - [ ] Textos en español completos en los tooltips y en el aviso.
+
+- [ ] **Qué se carga:**
+  - [ ] El combobox de ramas marca varias a la vez: "Todas" desmarca las demás, y desmarcarlo todo vuelve a "Todas". El resumen dice p. ej. "main, release/* +2". El filtro se aplica al cerrar la lista.
+  - [ ] "Rama actual" sigue a HEAD: tras un checkout desde la terminal, la historia es la de la rama nueva; con HEAD desenganchado, la de HEAD.
+  - [ ] Escribir `release/*` enseña las ramas que casan y "Añadir patrón «release/*»"; añadido, una rama nueva que case sale al refrescar; la ✕ lo borra. Probar `**` y `?`.
+  - [ ] Ver → mostrar u ocultar tags, stashes y ramas remotas quita lo que solo ellos alcanzan y recarga; mostrar u ocultar `origin/HEAD` quita la etiqueta sin recargar.
+  - [ ] Ver → Order: Commit Date, Author Date (en un repo grande sin commit-graph sale el esqueleto la primera vez) y Topological; un error de git enseña la orden con el orden elegido.
+  - [ ] First Parent: sin flechas ↓ huérfanas; el detalle de un merge enseña todos sus padres y Cherry Pick/Revert de un merge siguen pidiendo el padre.
+  - [ ] Stashes con filtro (solo los de las ramas elegidas), con Author Date y con Topological (justo encima de su base).
+  - [ ] Cambiar el filtro, el orden o first parent deja a la vista el commit abierto; sin commit abierto, HEAD.
+  - [ ] Todo se recuerda por repo al reabrir Ramal; una rama borrada sale del filtro; "Show only the current branch" solo vale para un repo sin filtro guardado.
+
 - [ ] **Mensajes** (corte 7, [#105](https://github.com/fcohermoso/ramal/issues/105)). Prepara un repo con commits firmados: GPG con la clave en el anillo, GPG con la clave borrada (`gpg --delete-keys`), con una clave caducada o revocada, un commit firmado y luego modificado con `git hash-object` (firma mala), y SSH (`gpg.format=ssh`) con y sin `gpg.ssh.allowedSignersFile`.
   - [ ] **Firma:** el detalle de un commit firmado enseña la fila "Firma" justo después de Committer, **un instante después** que el resto (autor, mensaje y ficheros no esperan a gpg). Verificada: "✔ Verificada: <firmante>" en verde; clave sin confianza o SSH fuera de `allowedSignersFile`: "✔ Válida, confianza desconocida" en verde atenuado; caducada: ámbar; revocada y firma mala: rojo.
   - [ ] Sin la clave: "Firmado, sin verificar: falta la clave" en gris. SSH sin `allowedSignersFile`: "…: falta gpg.ssh.allowedSignersFile". Con `git config gpg.program C:/no/existe.exe`: "…: no se puede lanzar C:/no/existe.exe"; con `gpg.ssh.program` inexistente, lo mismo y **nunca** "Firma no válida". En ningún caso dice "sin firma".

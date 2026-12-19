@@ -5,6 +5,7 @@
 //! are not all equally tall and the list is a gpui `list`.
 
 mod actions;
+mod commands;
 mod credentials;
 mod detail;
 mod errors;
@@ -49,7 +50,6 @@ use self::detail::{Loaded, OpenDetail, Target};
 use self::filters::{BranchPicker, columns_menu};
 use self::refresh::{Pending, Reload};
 use self::scrollbar::CommitsScroll;
-use crate::Refresh;
 use crate::columns::{Column, Columns, Separator};
 use crate::detail_layout::{DetailHeight, centre_top};
 use crate::diff_options::DiffPrefs;
@@ -176,6 +176,9 @@ pub enum RepoViewEvent {
     VisibleColumns(VisibleColumns),
     /// The remote branches were hidden or shown (story 22).
     HideRemotes(bool),
+    /// What the repo loads changed: the branch filter, its patterns, what
+    /// View hides, the order or first parent (PRD 02, story 25).
+    Loads,
     /// An action started or ended: the tab bar shows it (PRD 01, story 6).
     Running(bool),
     /// The fetch options of the repo changed (PRD 01, stories 11 and 12).
@@ -186,7 +189,7 @@ pub enum RepoViewEvent {
 }
 
 /// What a new view starts from: the state of its repo and of the app.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Remembered {
     pub columns: Option<ColumnWidths>,
     pub advice_dismissed: bool,
@@ -195,6 +198,11 @@ pub struct Remembered {
     pub dialogs: DialogChoices,
     pub visible_columns: Option<VisibleColumns>,
     pub fetch: FetchChoices,
+    /// The branch patterns of the repo (PRD 02, story 17).
+    pub patterns: Vec<String>,
+    /// The repo has a filter of its own (PRD 02, story 25).
+    pub filter_chosen: bool,
+    pub hide_remote_head: bool,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -211,6 +219,13 @@ pub struct RepoView {
     /// The columns chosen for this repo; `None` follows the preferences.
     visible_columns: Option<VisibleColumns>,
     filter: BranchPicker,
+    /// The branch patterns of the repo, ticked or not.
+    patterns: Vec<String>,
+    /// The repo has a filter of its own; until then it opens as the
+    /// preferences say.
+    filter_chosen: bool,
+    /// View → `origin/HEAD` unticked.
+    hide_remote_head: bool,
     /// The load whose snapshots are shown; older ones are late.
     generation: u64,
     list: ListState,
@@ -270,6 +285,9 @@ pub struct RepoView {
     credentials: credentials::Credentials,
     /// The last action that failed, for its message and its button (story 30).
     failed: Option<errors::Failed>,
+    /// What the commands of a row act on (ADR 0005): the row or label
+    /// whose menu was opened last.
+    selection: Option<commands::Selection>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -294,6 +312,9 @@ impl RepoView {
             pager: Pager::default(),
             visible_columns: None,
             filter,
+            patterns: Vec::new(),
+            filter_chosen: false,
+            hide_remote_head: false,
             generation: 0,
             list: ListState::new(0, ListAlignment::Top, px(ROW_HEIGHT * 10.0))
                 .with_uniform_item_height(px(ROW_HEIGHT)),
@@ -334,6 +355,7 @@ impl RepoView {
             window_focused: false,
             credentials: credentials::Credentials::new(window, cx),
             failed: None,
+            selection: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -360,6 +382,9 @@ impl RepoView {
         }
         self.dialog_choices = r.dialogs;
         self.fetch = r.fetch;
+        self.patterns = r.patterns;
+        self.filter_chosen = r.filter_chosen;
+        self.hide_remote_head = r.hide_remote_head;
     }
 
     /// The diff layout chosen in another tab.
@@ -607,7 +632,7 @@ impl RepoView {
             if h.generation() < self.generation {
                 return;
             }
-            self.filter_loaded(h);
+            self.filter_loaded(h, cx);
         }
         match event {
             LoadEvent::Snapshot(h) if self.reload.is_some() => self.reloaded(h, cx),
@@ -1075,12 +1100,8 @@ impl RepoView {
             return row
                 .id("uncommitted")
                 .test_support()
-                .context_menu(move |menu, _, cx| match view.upgrade() {
-                    Some(v) => {
-                        let m = v.read(cx).menu_changes();
-                        Self::uncommitted_menu(menu, m, view.clone())
-                    }
-                    None => menu,
+                .context_menu(move |menu, _, cx| {
+                    Self::select_for_menu(&view, commands::Selection::Uncommitted, menu, cx)
                 })
                 .text_color(theme.muted_foreground)
                 .child(
@@ -1120,7 +1141,7 @@ impl RepoView {
         let lanes = h.graph_width(r) as f32;
         let bg = theme.background;
         let (author, _) = h.author(r);
-        let labels = row_labels(h, r);
+        let labels = row_labels(h, r, !self.hide_remote_head);
         let hash = h.hash(r).to_string();
         let stash = h.stash(r);
         let menu_stash = stash.map(|n| stash::MenuStash {
@@ -1132,7 +1153,10 @@ impl RepoView {
             (None, true) => Vertex::Head,
             (None, false) => Vertex::Commit,
         };
-        let parents: Vec<_> = h.parents(r).collect();
+        // In first parent mode a merge only has its first parent loaded;
+        // the others are still sides to pick.
+        let mut parents: Vec<_> = h.parents(r).collect();
+        parents.resize(h.parent_count(r).max(parents.len()), ParentRef::NotLoaded);
         let commit = actions::MenuCommit {
             hash: hash.clone(),
             subject: h.subject(r).to_string(),
@@ -1165,14 +1189,11 @@ impl RepoView {
         row.id(("row", r))
             .test_support()
             .context_menu(move |menu, _, cx| {
-                let (busy, blocked) = view.upgrade().map_or((false, None), |v| {
-                    let v = v.read(cx);
-                    (v.is_busy(), v.blocked())
-                });
-                match &menu_stash {
-                    Some(s) => Self::stash_menu(menu, s, busy, blocked, view.clone()),
-                    None => Self::commit_menu(menu, &commit, busy, blocked, view.clone()),
-                }
+                let selection = match &menu_stash {
+                    Some(s) => commands::Selection::Stash(s.clone()),
+                    None => commands::Selection::Commit(commit.clone()),
+                };
+                Self::select_for_menu(&view, selection, menu, cx)
             })
             .when(is_head, |d| d.bg(theme.accent.opacity(0.5)))
             .child(
@@ -1272,7 +1293,6 @@ impl Render for RepoView {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 let Some(drag) = &mut this.drag else { return };
                 if e.pressed_button != Some(MouseButton::Left) {

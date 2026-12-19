@@ -88,4 +88,26 @@ impl Repo {
             Err(e) => Err(e),
         }
     }
+
+    /// Whether any of `refs` (full names, or `HEAD`) has `commit` in its
+    /// history: one `git for-each-ref --contains <commit> --count=1` for
+    /// all the refs (PRD 02, story 24), plus `merge-base --is-ancestor`
+    /// for `HEAD`, which for-each-ref does not list.
+    pub fn any_contains(&self, commit: &ObjectId, refs: &[String]) -> Result<bool, GitError> {
+        let (head, named): (Vec<&String>, Vec<&String>) = refs.iter().partition(|r| *r == "HEAD");
+        if !named.is_empty() {
+            let mut cmd = self.git().command(Some(self.root()));
+            cmd.args(["for-each-ref", "--count=1", "--format=%(refname)"])
+                .arg(format!("--contains={commit}"))
+                .args(named);
+            let out = self.git().run(cmd)?;
+            if !out.stdout.trim_ascii().is_empty() {
+                return Ok(true);
+            }
+        }
+        if !head.is_empty() {
+            return self.is_ancestor(commit, "HEAD");
+        }
+        Ok(false)
+    }
 }

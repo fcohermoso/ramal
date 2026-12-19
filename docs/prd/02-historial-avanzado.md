@@ -287,6 +287,19 @@ Según [Paleta de comandos y registro de acciones](https://github.com/fcohermoso
   - Recientes: 5, globales, en `state.json`.
 - **Atajos:** Ctrl+Shift+P no choca con los actuales (Ctrl+O/W/R/S/Shift+S/coma, Ctrl+F, Ctrl+H) ni con el Shift+F10 del Kit.
 
+**Decidido en el corte 1 ([#99](https://github.com/fcohermoso/ramal/issues/99)):**
+- **Dónde vive:** `ramal-ui/src/commands.rs`. Una macro declara a la vez las acciones de gpui (`ramal::CheckoutCommit`…), el enum `Command` y la tabla `TABLE`, así que no puede haber una acción sin fila ni una fila sin acción. Las acciones que ya existían (`Refresh`, `OpenFolder`, `Quit`…) se mueven ahí y se reexportan con el mismo nombre.
+- **Predicado sin ventana:** `availability(comando, &Facts)`, sobre una foto plana de la pestaña (hay repo, acción en marcha, operación en curso, conflictos, remotos, upstream, cambios, selección). Se prueba con tests de tabla, sin gpui.
+- **Orden del predicado:** primero si aplica (`NoAplica`), luego la operación en curso y luego la acción en marcha (`Bloqueado`). Así, Checkout de la rama actual durante un merge sale desactivado sin tooltip, porque no aplica, en vez de con "Hay un merge en curso".
+- **La acción en marcha es un motivo:** `Bloqueado(AcciónEnMarcha)`, con el texto "Espera a que termine la acción en marcha". Hasta ahora esas entradas salían desactivadas sin tooltip; ahora lo llevan, como pide la historia 12. Continuar con conflictos es `Bloqueado(Conflictos(n))`, con el texto de siempre.
+- **Selección:** la pestaña guarda qué fila o etiqueta abrió su último menú (y la que recibe un doble clic), con lo que el menú mostraba (hash, asunto, nombre, padres de un merge), no el número de fila, para que un refresco no cambie el objetivo. El corte 2 decidirá si abrir el detalle también selecciona.
+- **Menús de fila:** su contenido es una lista de entradas de la tabla por tipo de fila (`RowMenu`). Una entrada que no aplica sale desactivada, salvo "Fetch en la rama local…", que no sale (como hasta ahora). Cada entrada despacha su acción desde el foco de la pestaña (`PopupMenu::action_context`).
+- **Despacho:** todas las acciones llegan al `Workspace`, que ejecuta las globales y pasa las demás a la pestaña activa. La pestaña vuelve a consultar la tabla antes de ejecutar, así que un atajo, un botón y un menú se comportan igual.
+- **Motivo al pulsar el atajo:** una notificación de aviso del Kit con el mismo texto que el tooltip, una a la vez.
+- **Botones:** Fetch, Pull, Push, Refresh y los de la barra de operación en curso lanzan su comando. Los de la barra toman su etiqueta, su estado y su tooltip de la tabla.
+- **Fuera de la tabla, por ahora:** el desplegable de Fetch (un remoto concreto y casillas de opciones), el menú de columnas de la cabecera, Marcar resuelto y Abrir de cada fichero en conflicto, y los botones de los errores. Llevan un parámetro (remoto, columna o fichero) o son opciones, no comandos.
+- **Grupos:** Global, Repositorio, Commit, Rama, Rama remota, Tag, Stash, Cambios sin confirmar y Operación en curso. La paleta solo lista Global, Repositorio, Commit y Operación en curso. Cambiar de pestaña aún no es un comando: lo añade el corte 2 con la paleta.
+
 ### Buscador e ir a HEAD
 
 Según [Buscador e ir a HEAD](https://github.com/fcohermoso/ramal/issues/88).
@@ -323,6 +336,18 @@ Según [Qué commits se cargan](https://github.com/fcohermoso/ramal/issues/90) y
   - en `Topo`, se colocan solo por la regla forzada (justo antes de su base).
 - **Persistencia:** en `RepoState`, junto a `hide_remotes`, que se integra. Se guardan el filtro, los patrones, ocultar tags y stashes, el orden y first parent. Nada en `settings.toml`.
 - **`only_current_branch`** (preferencia del MVP) sigue valiendo para un repo sin estado guardado: empieza con "Rama actual".
+- **Decidido en el corte 4 (#102):**
+  - `origin/HEAD` pasa a ser `RefKind::RemoteHead` y se oculta al pintar las etiquetas, no en el `RefIndex`: así no vuelve con las instantáneas siguientes de la misma carga y no hace falta recargar. Su menú solo ofrece Copy Name.
+  - El filtro se aplica al cerrar el combobox, no con cada casilla. La fila "Añadir patrón" solo sale si el texto lleva `*` o `?`; mientras se escribe un patrón, la lista enseña las ramas que casan.
+  - Un patrón casa con ramas locales y remotas, no con tags. Rama actual con HEAD desenganchado carga desde `HEAD`.
+  - Si el filtro no deja ninguna punta (ramas borradas, patrones que no casan), carga todo y el filtro vuelve a "Todas"; los patrones guardados siguen en la lista. Una rama remota elegida desaparece del filtro al ocultar las remotas.
+  - Esqueleto: solo en la primera carga de la pestaña. Al cambiar el filtro, el orden o first parent, la historia anterior se queda en pantalla hasta que llega la nueva, anclada en el commit abierto (o en HEAD, o arriba). Con Author Date el aviso del commit-graph no cambia: sale solo cuando falta.
+  - First parent guarda por fila el número real de padres (`History::parent_count`), para que Cherry Pick y Revert de un merge sigan pidiendo el padre; el detalle los enseña todos.
+  - Stashes en `Topo`: van solo justo encima de su base; en los otros órdenes siguen la regla de antes con la fecha del orden (de autor en `AuthorDate`).
+  - Persistencia en `RepoState`: `filter` es `None` hasta que el usuario elige uno (y entonces manda `only_current_branch`); el orden se guarda por nombre (`date`, `author_date`, `topo`) y uno desconocido vuelve a `date`.
+  - Las marcas del menú Ver salen de la pestaña activa y el menú solo se rehace cuando cambian.
+  - Las opciones de Ver son comandos de la tabla del corte 1, en el grupo Repositorio: mostrar u ocultar tags, stashes y `origin/HEAD`, first parent y el orden, que es un comando por valor (Ordenar por fecha de commit, por fecha de autor, topológicamente) porque la tabla no lleva parámetros; en el submenú Orden siguen con su nombre corto. Aplican con un repo abierto y nunca esperan: cambian lo que carga la pestaña, no el repo. La etiqueta `origin/HEAD` tiene su menú de fila (`RowMenu::RemoteHead`), con solo Copiar nombre.
+  - El generador de historias saca las fechas de autor de una secuencia aparte, así cada semilla conserva su forma. Los stashes con `Topo` y con filtro se prueban con `TestRepo` y una instantánea ASCII; el proptest del layout ya cubre stashes en cualquier posición por encima de su base.
 
 ### Presentación
 
