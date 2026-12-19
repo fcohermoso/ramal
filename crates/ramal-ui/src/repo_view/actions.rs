@@ -728,13 +728,14 @@ impl RepoView {
         let theme = cx.theme().clone();
         let (fg, bd) = match l.kind {
             LabelKind::Branch => (theme.foreground, theme.primary),
-            LabelKind::Remote => (theme.muted_foreground, theme.border),
+            LabelKind::Remote | LabelKind::RemoteHead => (theme.muted_foreground, theme.border),
             LabelKind::Tag => (theme.foreground, theme.warning),
         };
         let kind = match l.kind {
             LabelKind::Branch => "branch",
             LabelKind::Remote => "remote",
             LabelKind::Tag => "tag",
+            LabelKind::RemoteHead => "remote-head",
         };
         let view = cx.entity().downgrade();
         let menu_label = l.clone();
@@ -1223,6 +1224,8 @@ fn label_menu(
         }
     };
     match l.kind {
+        // Only a label (PRD 02, story 19).
+        LabelKind::RemoteHead => menu.item(copy(tr!("menu.branch.copy"))),
         LabelKind::Branch => {
             let (n1, n2, n3, n4, n5) = (
                 name.clone(),

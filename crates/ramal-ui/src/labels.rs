@@ -14,6 +14,8 @@ pub enum LabelKind {
     Branch,
     Remote,
     Tag,
+    /// `origin/HEAD`: a label without a menu (PRD 02, story 19).
+    RemoteHead,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,17 +27,20 @@ pub struct RefLabel {
 }
 
 /// Labels of `row`: the current branch first, then the other branches,
-/// the remote branches and the tags, each group in git's order.
-pub fn row_labels(h: &History, row: usize) -> Vec<RefLabel> {
+/// the remote branches and the tags, each group in git's order. The
+/// `origin/HEAD` labels go unless `remote_heads` (PRD 02, story 19).
+pub fn row_labels(h: &History, row: usize, remote_heads: bool) -> Vec<RefLabel> {
     let current = h.current_branch();
     let mut labels: Vec<RefLabel> = h
         .refs_at(row)
         .iter()
+        .filter(|r| remote_heads || r.kind != RefKind::RemoteHead)
         .map(|r| RefLabel {
             kind: match r.kind {
                 RefKind::Branch => LabelKind::Branch,
                 RefKind::Remote => LabelKind::Remote,
                 RefKind::Tag => LabelKind::Tag,
+                RefKind::RemoteHead => LabelKind::RemoteHead,
             },
             current: r.kind == RefKind::Branch && current == Some(r.name.as_str()),
             text: r.name.clone(),
@@ -86,4 +91,16 @@ fn relative_date(secs: i64, now: i64) -> String {
         .unwrap_or(UNITS[UNITS.len() - 1]);
     let n = (diff.abs() as f64 / length as f64).round() as usize;
     t_count!(if diff < 0 { within } else { ago }, n)
+}
+
+/// What the branch filter says when closed (PRD 02, story 16): the first
+/// two ticked, and how many more, as in "main, release/* +2". `all` when
+/// nothing is.
+pub fn filter_summary(titles: &[&str], all: &str, more: impl Fn(usize) -> String) -> String {
+    match titles {
+        [] => all.to_string(),
+        [a] => a.to_string(),
+        [a, b] => format!("{a}, {b}"),
+        [a, b, rest @ ..] => format!("{a}, {b} {}", more(rest.len())),
+    }
 }

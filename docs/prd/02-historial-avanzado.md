@@ -323,6 +323,17 @@ Según [Qué commits se cargan](https://github.com/fcohermoso/ramal/issues/90) y
   - en `Topo`, se colocan solo por la regla forzada (justo antes de su base).
 - **Persistencia:** en `RepoState`, junto a `hide_remotes`, que se integra. Se guardan el filtro, los patrones, ocultar tags y stashes, el orden y first parent. Nada en `settings.toml`.
 - **`only_current_branch`** (preferencia del MVP) sigue valiendo para un repo sin estado guardado: empieza con "Rama actual".
+- **Decidido en el corte 4 (#102):**
+  - `origin/HEAD` pasa a ser `RefKind::RemoteHead` y se oculta al pintar las etiquetas, no en el `RefIndex`: así no vuelve con las instantáneas siguientes de la misma carga y no hace falta recargar. Su menú solo ofrece Copy Name.
+  - El filtro se aplica al cerrar el combobox, no con cada casilla. La fila "Añadir patrón" solo sale si el texto lleva `*` o `?`; mientras se escribe un patrón, la lista enseña las ramas que casan.
+  - Un patrón casa con ramas locales y remotas, no con tags. Rama actual con HEAD desenganchado carga desde `HEAD`.
+  - Si el filtro no deja ninguna punta (ramas borradas, patrones que no casan), carga todo y el filtro vuelve a "Todas"; los patrones guardados siguen en la lista. Una rama remota elegida desaparece del filtro al ocultar las remotas.
+  - Esqueleto: solo en la primera carga de la pestaña. Al cambiar el filtro, el orden o first parent, la historia anterior se queda en pantalla hasta que llega la nueva, anclada en el commit abierto (o en HEAD, o arriba). Con Author Date el aviso del commit-graph no cambia: sale solo cuando falta.
+  - First parent guarda por fila el número real de padres (`History::parent_count`), para que Cherry Pick y Revert de un merge sigan pidiendo el padre; el detalle los enseña todos.
+  - Stashes en `Topo`: van solo justo encima de su base; en los otros órdenes siguen la regla de antes con la fecha del orden (de autor en `AuthorDate`).
+  - Persistencia en `RepoState`: `filter` es `None` hasta que el usuario elige uno (y entonces manda `only_current_branch`); el orden se guarda por nombre (`date`, `author_date`, `topo`) y uno desconocido vuelve a `date`.
+  - Las marcas del menú Ver salen de la pestaña activa y el menú solo se rehace cuando cambian.
+  - El generador de historias saca las fechas de autor de una secuencia aparte, así cada semilla conserva su forma. Los stashes con `Topo` y con filtro se prueban con `TestRepo` y una instantánea ASCII; el proptest del layout ya cubre stashes en cualquier posición por encima de su base.
 
 ### Presentación
 

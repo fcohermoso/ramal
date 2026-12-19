@@ -193,7 +193,10 @@ fn with_several_branches_only_the_stashes_on_any_of_them_show() {
         ])),
         sorted(vec![on_topic.clone(), on_release.clone()])
     );
-    assert_eq!(shown(BranchFilter::current()), [on_main.clone()]);
+    assert_eq!(
+        shown(BranchFilter::current()),
+        std::slice::from_ref(&on_main)
+    );
     assert_eq!(
         shown(BranchFilter::all()),
         sorted(vec![on_main, on_topic, on_release])

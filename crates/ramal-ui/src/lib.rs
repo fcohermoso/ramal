@@ -41,7 +41,14 @@ actions!(
         OpenWebsite,
         About,
         NextStash,
-        PreviousStash
+        PreviousStash,
+        ToggleTags,
+        ToggleStashes,
+        ToggleRemoteHead,
+        OrderByCommitDate,
+        OrderByAuthorDate,
+        OrderTopologically,
+        ToggleFirstParent
     ]
 );
 
