@@ -1,28 +1,515 @@
-# PRD 02 — Fase 2: historial avanzado
+# PRD 02 — Fase 2 (v0.3): historial avanzado
 
-> PRD corto: alcance y decisiones ya tomadas. Se detalla al empezar la fase.
+Mapa de planificación: [Mapa: Ramal v0.3, historial avanzado](https://github.com/fcohermoso/ramal/issues/80). Parte del [PRD del MVP](00-mvp.md) y del [PRD 01](01-sincronizar-y-stash.md), cuyas decisiones siguen vigentes. Términos en cursiva o en negrita salen del [glosario](../../GLOSSARY.md).
 
 ## Problema
 
-En repos grandes hace falta encontrar commits, comparar puntos del historial, reescribirlo y ajustar qué se ve.
+En repos grandes, la v0.2 se queda corta para trabajar con el historial:
+- No hay forma de encontrar un commit salvo haciendo scroll.
+- Solo se puede filtrar por una rama.
+- No se puede comparar dos puntos del historial.
+- No se puede reescribir una rama: ni rebase, ni quitar un commit, ni squash.
 
-## Alcance
+La barra de *operación en curso* de la v0.2 tampoco conoce el rebase ni deja cambiar el mensaje al continuar. Además, los menús son closures sueltas, así que no hay un sitio común desde el que lanzar cualquier comando por su nombre.
 
-- **Find Widget** (Ctrl/Cmd+F): mensaje, fecha, autor, hash, ramas y tags; Enter / Shift+Enter; modo que abre el detalle de cada coincidencia. Ctrl/Cmd+H ir a HEAD.
-- **Paleta de comandos** ([#9](https://github.com/fcohermoso/ramal/issues/9)).
-- **Filtro de ramas múltiple** y patrones glob propios.
-- **Comparación** de dos commits (Ctrl/Cmd+clic con el detalle abierto) y con los cambios sin confirmar, reutilizando la vista de diff ([ADR 0003](../adr/0003-visor-de-diff-con-el-componente-de-gpui-kit.md)).
-- **Menú de fichero:** ver el fichero en esa revisión, diff con el fichero de trabajo, abrir, reset del fichero a esa revisión, copiar ruta absoluta/relativa.
-- **Rebase** normal e interactivo y **Drop** ([#15](https://github.com/fcohermoso/ramal/issues/15)):
-  - editor propio de la *lista del rebase* (pick, reword, squash, fixup, drop, edit, reordenar), con mensajes escritos antes de lanzar;
-  - git guiado por el modo auxiliar `ramal --rebase-todo` como `GIT_SEQUENCE_EDITOR` / `GIT_EDITOR`;
-  - rebase interactivo desactivado si el rango tiene merges; sin `exec`, `break`, `label`;
-  - diálogo con Ignore Date (marcada) y Launch Interactive Rebase.
-- **Operación en curso:** la barra llega en la v0.2 para merge, cherry-pick y revert ([PRD 01](01-sincronizar-y-stash.md), [#59](https://github.com/fcohermoso/ramal/issues/59)); esta fase le añade el **rebase** y **"Editar mensaje"** al continuar, con el modo editor de `ramal` (la v0.2 continúa siempre con el mensaje que propone git).
-- **Squash:** Merge y cherry-pick añaden Squash / No Commit / Record Origin, y Pull into current branch añade Squash (salió de la v0.2 porque `merge --squash` deja el índice lleno sin commit, [#57](https://github.com/fcohermoso/ramal/issues/57)). Cómo se crea el commit del squash se decide al detallar esta fase.
-- **Vista:** orden configurable (date, author-date, topo); ocultar tags, stashes, remotas y `origin/HEAD`; first parent; atenuar merges y no ancestros de HEAD; detalle anclado abajo como opción; lista además de árbol y carpetas compactadas; padres como enlaces; ↑/↓ y Ctrl/Cmd(+Shift)+↑/↓ en el detalle; tooltip de vértice; etiquetas local/remota combinadas.
-- **Mensajes:** estado de firmas GPG/X.509, `.mailmap`, shortcodes gitmoji estándar, Markdown en línea, URLs clicables.
+## Solución
+
+La **v0.3.0** trae lo siguiente:
+- **Navegación:** el *buscador* (Ctrl+F), ir a HEAD (Ctrl+H) y la *paleta de comandos* (Ctrl+Shift+P), sobre un registro de acciones que comparten menús, atajos y paleta.
+- **Qué se carga:** el *filtro de ramas* múltiple con *patrones de ramas*; ocultar tags, stashes, remotas y `origin/HEAD`; tres órdenes y *first parent*.
+- **Presentación:** opciones de presentación del grafo y del detalle, entre ellas el detalle anclado abajo.
+- **Comparación y ficheros:** la *comparación* de dos commits (o de un commit con los cambios sin confirmar) y un menú de fichero.
+- **Mensajes:** *estado de firma*, `.mailmap`, gitmoji, Markdown en línea y URLs.
+- **Reescribir la historia:** rebase normal e interactivo con un editor propio de la *lista del rebase*, *Drop*, y *Squash*, No Commit y Record Origin en merge, cherry-pick y pull. La barra de operación en curso aprende el rebase, `git am` y "Continuar con otro mensaje…".
+
+Sale **solo para Windows** (macOS y Linux en pausa), como la v0.2. Toda la fase sale junta como v0.3.0; entretanto solo hay parches 0.2.x.
+
+Investigaciones:
+- [rebase-guiado](../research/rebase-guiado.md);
+- [squash-y-no-commit](../research/squash-y-no-commit.md);
+- [componentes-gpui-kit](../research/componentes-gpui-kit.md);
+- [orden-y-filtros](../research/orden-y-filtros.md);
+- [firmas-mailmap-gitmoji](../research/firmas-mailmap-gitmoji.md).
+
+Prototipo: rama `prototype/editor-lista-rebase` ([#94](https://github.com/fcohermoso/ramal/issues/94)).
+
+## Historias de usuario
+
+### Buscador e ir a HEAD
+
+1. Como usuario, quiero abrir con Ctrl+F una barra de búsqueda bajo la barra de la pestaña. Debe tener:
+   - campo;
+   - contador "3 de 27";
+   - ↑ ↓;
+   - botones Aa y .*;
+   - casilla "Abrir detalle";
+   - ✕.
+
+   Si ya está abierta, Ctrl+F la enfoca y selecciona su texto.
+2. Como usuario, quiero que busque al instante, mientras escribo (con unos 150 ms de espera), entre los commits y stashes que muestra el grafo con el filtro actual, por estos campos:
+   - asunto;
+   - nombre y email del autor;
+   - hash (un prefijo de 4 o más caracteres);
+   - fecha tal como se ve;
+   - nombres de rama, tag y stash.
+3. Como usuario, quiero que por defecto busque texto contenido sin distinguir mayúsculas. Aa distingue mayúsculas y .* busca por expresión regular; las dos se recuerdan. Una regex inválida pone el campo en rojo y no busca.
+4. Como usuario, quiero ir a la siguiente coincidencia (más antigua) con Enter y a la anterior con Shift+Enter. Al llegar al final, vuelve al principio con un aviso discreto. Las filas con coincidencia llevan un fondo tenue, la actual uno más fuerte, y el texto encontrado sale resaltado.
+5. Como usuario, quiero que, si se acaban las coincidencias y el historial no está cargado entero, se me ofrezca "Buscar en todo el historial", que carga el resto y sigue. Nunca se carga todo sin pedirlo.
+6. Como usuario, quiero que con "Abrir detalle" marcada (y recordada) cada salto abra el detalle. Sin marcar, solo selecciona y centra.
+7. Como usuario, quiero que un refresco conserve la búsqueda y la coincidencia actual, que se identifica por hash. Esc con el foco en la barra la cierra.
+8. Como usuario, quiero ir a HEAD con Ctrl+H (y desde el menú Ver):
+   - selecciona y centra HEAD, y pasa a su detalle si el detalle estaba abierto;
+   - si HEAD no está cargado, carga hasta encontrarlo;
+   - si el filtro lo excluye, avisa "HEAD no está en el filtro actual".
+
+### Paleta de comandos
+
+9. Como usuario, quiero abrir con Ctrl+Shift+P (y desde Ver → "Paleta de comandos…") una lista filtrable de comandos en un diálogo centrado que se cierra con Esc.
+10. Como usuario, quiero los comandos en estos grupos:
+    - **Recientes:** los 5 últimos.
+    - **Global:** abrir carpeta, cerrar pestaña, preferencias, cambiar de pestaña.
+    - **Repositorio:** refrescar, Fetch, Pull, Push, mostrar remotas, buscar, ir a HEAD, stash siguiente y anterior, opciones de vista.
+    - **Commit seleccionado «asunto»:** las acciones de su menú, que abren el mismo diálogo.
+    - **Operación en curso**, si la hay: Continuar, Continuar con otro mensaje…, Saltar, Abortar.
+11. Como usuario, quiero un comando "Ir a rama o tag…" que abra un segundo paso con las refs y, al elegir una, la seleccione en el grafo. Las acciones sobre una rama concreta siguen solo en los menús.
+12. Como usuario, quiero que los comandos que no aplican no salgan, y que los bloqueados (por una operación en curso o una acción en marcha) salgan atenuados con su motivo y no se puedan lanzar.
+13. Como usuario, quiero que el filtro busque en la etiqueta y en palabras clave, también en los nombres en inglés y de git ("cherry-pick", "stash", "reset"…), y que cada fila muestre su atajo.
+14. Como usuario, quiero que sin ningún repo abierto la paleta solo ofrezca el grupo Global.
+15. Como usuario, quiero que un comando bloqueado diga el mismo motivo en el menú, en la paleta y al pulsar su atajo.
+
+### Qué commits se cargan
+
+16. Como usuario, quiero que el filtro de ramas sea un combobox de selección múltiple con casillas:
+    - Todas;
+    - Rama actual, que sigue a HEAD al hacer checkout;
+    - las ramas locales;
+    - las remotas;
+    - mis patrones.
+
+    Marcar una rama desmarca Todas, y sin nada marcado vuelve a Todas. El campo resume lo elegido, por ejemplo "main, release/* +2".
+17. Como usuario, quiero escribir un patrón en el campo (`release/*`) y añadirlo con "Añadir patrón «release/*»". La sintaxis es:
+    - `*` dentro de un segmento;
+    - `**` a través de `/`;
+    - `?`.
+
+    Se compara con el nombre corto de ramas locales y remotas (no con tags), se guarda en el repo y se borra con ✕ en su fila. Una rama nueva que encaje aparece sola en el siguiente refresco.
+18. Como usuario, quiero ocultar desde el menú Ver los tags, los stashes y las ramas remotas. Sus commits dejan de cargarse; la casilla de remotas de la barra es la misma opción. Por defecto todo está visible.
+19. Como usuario, quiero ocultar la etiqueta `origin/HEAD` sin que el grafo se recargue.
+20. Como usuario, quiero que con una selección explícita de ramas solo se carguen esas. La casilla de remotas filtra qué remotas ofrece el combobox, y ocultar tags y stashes sigue valiendo.
+21. Como usuario, quiero elegir en Ver → Orden entre "Fecha de commit" (por defecto), "Fecha de autor" y "Topológico".
+22. Como usuario, quiero que con "Fecha de autor" se vea el esqueleto de carga mientras tarda (puede pasar de 1 s en repos con tags antiguos), sin el aviso del commit-graph, que no lo arreglaría.
+23. Como usuario, quiero una casilla **First parent** en Ver que de cada merge solo siga el primer padre, sin flechas cortadas que no llegan a ningún sitio. El detalle sigue mostrando todos los padres.
+24. Como usuario, quiero que los stashes se coloquen bien con cualquier orden:
+    - por fecha de autor con "Fecha de autor";
+    - justo encima de su base con "Topológico".
+
+    Con un filtro, solo salen los stashes cuya base está en alguna rama del filtro.
+25. Como usuario, quiero que el filtro, los patrones, lo oculto, el orden y first parent se recuerden por repo al reabrirlo. Una rama guardada que ya no existe se quita sin aviso, y si no queda nada se vuelve a Todas.
+26. Como usuario, quiero que al cambiar cualquiera de estas opciones el grafo se quede en el commit seleccionado. Si ya no está, en HEAD; si tampoco, arriba. Mientras carga, la selección y el detalle se mantienen.
+
+### Presentación del grafo y del detalle
+
+27. Como usuario, quiero cambiar las opciones de presentación desde el menú Ver y desde Preferencias, y que valgan para todos los repos. Cambiarlas solo repinta.
+28. Como usuario, quiero "Atenuar merges" y "Atenuar lo que no es de HEAD", desmarcadas por defecto:
+    - pintan el texto y el vértice al 50 %, sin tocar las líneas;
+    - la fila seleccionada y la coincidencia del buscador se ven siempre normales.
+29. Como usuario, quiero un tooltip al dejar el ratón unos 500 ms sobre un vértice, con:
+    - el asunto completo;
+    - el autor con su correo;
+    - la fecha absoluta;
+    - el hash corto;
+    - las refs.
+
+    En un stash muestra su mensaje y su commit base; en la fila de cambios sin confirmar no sale.
+30. Como usuario, quiero que una rama local y su upstream en el mismo commit salgan como una *etiqueta combinada* "main ⇅ origin". Su menú lleva las acciones de la local y, en un submenú, las de la remota. Está activada por defecto, con la casilla "Combinar ramas locales y remotas".
+31. Como usuario, quiero elegir en Ver → Detalle entre "En línea" (por defecto) y "Abajo":
+    - "Abajo" es un panel bajo el grafo, con un divisor que se puede arrastrar y cuya altura se recuerda;
+    - muestra siempre la fila seleccionada, y "Selecciona un commit" si no hay ninguna;
+    - Esc quita la selección.
+32. Como usuario, quiero un conmutador árbol | lista en la cabecera de ficheros del detalle (commit, stash, cambios sin confirmar y comparación), recordado:
+    - la lista muestra la ruta completa con la carpeta atenuada;
+    - el árbol compacta siempre las cadenas de carpetas de hijo único (`crates/ramal-ui/src`).
+33. Como usuario, quiero que los padres del detalle sean hashes cortos enlazados con el asunto en un tooltip. Al pulsar uno, se selecciona con su detalle, cargando hasta encontrarlo.
+34. Como usuario, quiero estos atajos con el detalle abierto:
+    - ↑/↓: ir a la fila anterior o siguiente sin cerrarlo;
+    - Ctrl+↑/↓: ir al hijo o al padre por primer padre;
+    - Ctrl+Shift+↓: ir al segundo padre de un merge;
+    - Ctrl+Shift+↑: ir a otro hijo, si hay varios.
+
+### Comparación y menú de fichero
+
+35. Como usuario, quiero comparar el commit de mi detalle con otro haciendo Ctrl+clic en su fila, o desde el menú del commit con "Comparar con el seleccionado":
+    - se compara del más antiguo al más nuevo, árbol con árbol, sin merge-base;
+    - la cabecera dice "a1b2c3d → e4f5g6h" con los dos asuntos;
+    - ⇄ invierte el sentido;
+    - pulsar un fichero abre la vista de diff.
+36. Como usuario, quiero ver las dos filas de la comparación resaltadas. Ctrl+clic en otra fila cambia la segunda; Ctrl+clic en una de las dos, Esc o ✕ vuelven al detalle normal.
+37. Como usuario, quiero comparar un commit con los cambios sin confirmar (Ctrl+clic en esa fila, o "Comparar con los cambios sin confirmar"). Incluye trabajo e índice, con un grupo aparte "Sin seguimiento", y se refresca sola.
+38. Como usuario, quiero comparar un stash como un commit más, por su estado de trabajo guardado.
+39. Como usuario, quiero un menú contextual en cada fichero del detalle de commit, de stash y de comparación, y en la lista de la vista de diff, con estas entradas:
+    - Ver el fichero en esta revisión;
+    - Diff con el fichero de trabajo;
+    - Abrir;
+    - Mostrar en la carpeta;
+    - Reset del fichero a esta revisión…;
+    - Copiar ruta relativa;
+    - Copiar ruta absoluta.
+
+    En los cambios sin confirmar solo salen Abrir, Mostrar en la carpeta y copiar rutas.
+40. Como usuario, quiero que "esta revisión" sea:
+    - en un commit, el propio commit (su estado después);
+    - en un stash, su árbol;
+    - en una comparación, el lado nuevo;
+    - en un fichero renombrado, el que tiene la ruta nueva.
+41. Como usuario, quiero que el reset de un fichero pida confirmación ("Se perderán los cambios sin confirmar de <ruta>"). Está bloqueado durante una operación en curso. Si el fichero no existe en esa revisión, sale atenuado con su motivo, y lo mismo Abrir si ya no existe en el trabajo.
+42. Como usuario, quiero ver un fichero en una revisión en una vista de solo lectura que ocupa la pestaña:
+    - tiene resaltado y números de línea, y la barra dice la ruta y "en a1b2c3d";
+    - Esc vuelve;
+    - un binario dice "Fichero binario (n KB)";
+    - de más de 5 MB, avisa y no lo carga.
+
+### Mensajes
+
+43. Como usuario, quiero ver en el detalle una fila "Firma" que no retrase el resto del detalle, con estos valores:
+
+    | Valor | Color |
+    |---|---|
+    | "✔ Verificada", con el firmante | verde |
+    | "✔ Válida, confianza desconocida" | verde atenuado |
+    | "Firma o clave caducada" | ámbar |
+    | "Clave revocada" | rojo |
+    | "Firma no válida" | rojo |
+
+    Un tooltip da la huella y la confianza. Los commits sin firma no la muestran.
+44. Como usuario, quiero que una firma que no se pudo comprobar diga "Firmado, sin verificar: <motivo>", en gris:
+    - falta la clave;
+    - falta `allowedSignersFile`;
+    - no se puede lanzar gpg.
+
+    Nunca debe decir "no válida" ni "sin firma". Un ajuste en Preferencias, activado por defecto, apaga la fila.
+45. Como usuario, quiero que se aplique siempre el `.mailmap` del repo en:
+    - la columna de autor;
+    - el detalle (autor y committer);
+    - el tooltip;
+    - el buscador.
+46. Como usuario, quiero ver los shortcodes de gitmoji (`:sparkles:`) como su emoji en el grafo, el detalle y el tooltip:
+    - los desconocidos se dejan tal cual;
+    - el buscador busca sobre el texto original;
+    - tiene un ajuste, activado por defecto.
+47. Como usuario, quiero que en el asunto del grafo y en el detalle se vean `` `código` ``, `**negrita**`, `*cursiva*` y `~~tachado~~`:
+    - sin títulos, listas ni bloques;
+    - conservando los saltos de línea del cuerpo;
+    - con un ajuste, activado por defecto.
+48. Como usuario, quiero que las URLs `http(s)://` del detalle sean enlaces que abren el navegador, con "Copiar enlace" en el clic derecho. En el grafo no se enlazan.
+
+### Operación en curso
+
+49. Como usuario, quiero que la barra de operación en curso muestre los rebases, también los empezados fuera de Ramal: "Rebase de main sobre origin/main · 3 de 7". Tiene Continuar, Saltar y Abortar (con confirmación), y en una parada por `edit` dice "Parado para editar «asunto»". Conflictos y bloqueos funcionan como en la v0.2.
+50. Como usuario, quiero que un rebase del backend antiguo (`rebase-apply`) se vea igual. Un `git am` empezado fuera muestra "Aplicando parches (git am) · n de m", con Continuar, Saltar y Abortar.
+51. Como usuario, quiero "Continuar con otro mensaje…" junto a Continuar en rebase, merge, squash, cherry-pick y revert. Abre un diálogo con el mensaje que propone git y continúa con el que yo escriba, conservando el autor original.
+52. Como usuario, quiero que un squash parado (por conflictos o pedido sin commit) se vea como "Squash de topic en main", con Continuar (confirma con su mensaje), Continuar con otro mensaje… y Abortar, sin Saltar.
+53. Como usuario, quiero que un cherry-pick sin commit se vea como "Cherry-pick de «asunto» sin commit", con Continuar, Continuar con otro mensaje… y Abortar. Una secuencia `-n` empezada fuera solo ofrece Abortar, con "Termínalo en la terminal".
+
+### Squash, No Commit y Record Origin
+
+54. Como usuario, quiero una casilla **Squash** en Merge y en "Pull into current branch…":
+    - muestra un mensaje editable prerrellenado: "Squash de topic en main" y una línea `* asunto` por commit traído, como mucho 50 y "… y N más";
+    - si sale limpio, se confirma en el acto como un commit normal de un padre.
+
+    Con Squash marcado se desactiva No fast-forward.
+55. Como usuario, quiero una casilla **No Commit** en Merge (fuerza `--no-ff`) y en Cherry-pick. Deja los cambios preparados y la barra de operación en curso con Continuar activo desde el principio.
+56. Como usuario, quiero una casilla **Record Origin** en Cherry-pick que añada "(cherry picked from commit …)". Es compatible con No Commit y con la elección de padre.
+57. Como usuario, quiero que Squash, No Commit y Record Origin se recuerden y empiecen desmarcadas. El botón Pull de la barra no cambia.
+
+### Rebase y Drop
+
+58. Como usuario, quiero dos entradas:
+    - "Rebase current branch on this Commit…" en el menú de commit;
+    - "Rebase current branch on Branch…" en el de rama local y remota.
+
+    No salen sobre la rama actual ni sobre antepasados de HEAD, y están bloqueadas durante una operación en curso.
+59. Como usuario, quiero que con cambios sin confirmar el diálogo diga "Hay cambios sin confirmar: haz Stash o descártalos" y no deje lanzar.
+60. Como usuario, quiero en el diálogo del rebase:
+    - **Ignore Date:** desmarcada y recordada por repo, con la nota "Reescribe todos los commits del rango con la fecha de hoy".
+    - **Launch Interactive Rebase:** recordada.
+
+    Si el rango tiene merges, el interactivo se desactiva con un aviso que dice cuál, y el rebase normal los aplana.
+61. Como usuario, quiero que el rebase interactivo abra el editor de la *lista del rebase* en una vista que ocupa la pestaña:
+    - a la izquierda, la lista, del commit más antiguo arriba (como git) al más nuevo, con la línea "se aplica de arriba abajo, sobre <base>";
+    - a la derecha, el panel del mensaje.
+62. Como usuario, quiero que cada fila tenga un asa, la acción en un desplegable de color (pick, reword, edit, squash, fixup, drop), el hash, el asunto, el autor y la fecha:
+    - los squash y fixup salen sangrados bajo su commit, con un conector;
+    - los drop salen tachados.
+63. Como usuario, quiero reordenar con Alt+↑/↓ y arrastrando por el asa, con un indicador de dónde caerá.
+64. Como usuario, quiero manejar el editor con el teclado:
+    - ↑/↓ eligen fila;
+    - P, R, E, S, F y D cambian la acción (R lleva el foco al mensaje);
+    - Enter enfoca el mensaje;
+    - Esc sale del mensaje o cancela;
+    - Ctrl+Enter lanza.
+65. Como usuario, quiero que el panel derecho muestre, según la fila:
+    - en un grupo con squash, el mensaje combinado editable ("«asunto» + n squash + m fixup", con "Restablecer mensaje" si lo edité);
+    - en un reword, el mensaje editable;
+    - en un fixup, que su mensaje se descarta, con "Ir al commit resultante";
+    - en un drop, "Este commit se quitará";
+    - en un pick o edit, el mensaje de solo lectura y "Pulsa R para cambiar el mensaje".
+66. Como usuario, quiero que el mensaje combinado empiece con el de la cabeza (o su reword) y los de cada squash, separados por una línea en blanco. Los fixup no aportan nada.
+67. Como usuario, quiero que el pie del editor valide antes de lanzar:
+    - un squash o fixup sin commit anterior marca la fila con ⛔ y bloquea "Lanzar rebase";
+    - un mensaje vacío también lo bloquea;
+    - quitar todos los commits avisa "<rama> quedará en <base>";
+    - sin cambios, sale una nota.
+68. Como usuario, quiero que Cancelar (o Esc) vuelva al grafo sin tocar nada, y que "Lanzar rebase" ejecute exactamente lo que veo, sin que git me pida ningún mensaje por el camino.
+69. Como usuario, quiero **Drop…** en el menú de commit, con la confirmación "Quitar «asunto» de la historia de <rama>; se reescriben N commits". Está desactivado, con el motivo en un tooltip, si:
+    - el commit no es antepasado de HEAD;
+    - es un merge;
+    - hay merges después de él;
+    - hay cambios sin confirmar;
+    - es el único commit de la rama.
+
+## Decisiones de implementación
+
+### Registro de acciones y paleta
+
+Según [Paleta de comandos y registro de acciones](https://github.com/fcohermoso/ramal/issues/89) y el [ADR 0005](../adr/0005-comandos-como-acciones-de-gpui-con-una-tabla-comun.md).
+
+- **Acciones:** cada comando es una acción de gpui sin parámetros que actúa sobre la pestaña activa y su selección.
+- **Menús:** los menús contextuales seleccionan primero la fila y luego despachan esa acción. Desaparecen las closures `MenuAction` y las variantes `Ask` como vía de lanzamiento.
+- **Tabla:** una tabla en `ramal-ui` da, por acción:
+  - la etiqueta i18n;
+  - el grupo;
+  - las palabras clave;
+  - un predicado `Disponible | NoAplica | Bloqueado(motivo)`.
+
+  Menús, paleta y atajos la consultan.
+- **Paleta:** `Command` de GPUI Kit dentro de `WindowExt::open_dialog`, tamaño grande, con el filtro del Kit (subcadena sobre la etiqueta y las palabras clave). El atajo de cada fila sale de `CommandItem::action`.
+  - Si `Command` no admite filas desactivadas, las bloqueadas usan una fila a medida (`child`) y al confirmarlas se muestra el motivo.
+  - Recientes: 5, globales, en `state.json`.
+- **Atajos:** Ctrl+Shift+P no choca con los actuales (Ctrl+O/W/R/S/Shift+S/coma, Ctrl+F, Ctrl+H) ni con el Shift+F10 del Kit.
+
+### Buscador e ir a HEAD
+
+Según [Buscador e ir a HEAD](https://github.com/fcohermoso/ramal/issues/88).
+
+- **Barra:** se monta con un `Input` del Kit (no hay componente de buscar en una vista).
+- **Dónde busca:** en las columnas del historial cargado (asunto en memoria, autores internados), más las etiquetas de refs y el texto de fecha formateado.
+- **Hash:** compara por prefijo de 4 o más caracteres.
+- **Regex:** crate `regex`.
+- **Cuerpo:** queda fuera, porque solo se carga al abrir el detalle.
+- **"Buscar en todo el historial":** usa `load_all` (unos 1,6 s en CPython con commit-graph).
+- **Ir a HEAD:** usa `head_row()` y, si no está, carga por bloques hasta encontrarlo.
+- **macOS:** Cmd+H es del sistema; allí será Cmd+Shift+H, cuando se retome.
+
+### Qué se carga
+
+Según [Qué commits se cargan](https://github.com/fcohermoso/ramal/issues/90) y [Orden, first parent y ocultar refs](https://github.com/fcohermoso/ramal/issues/84).
+
+- **`LogScope`:**
+  - `All { tags, remotes, stash_bases }`, como hoy, más los campos de ocultar;
+  - o `Refs(Vec<String>)`, con nombres completos que Ramal resuelve contra el `RefIndex` a partir de ramas y patrones, y que se pasan por `--stdin` (sin límite de línea de órdenes ni reglas de `--exclude`).
+- **`BranchFilter`:** pasa a ser una lista con Rama actual, ramas y patrones.
+- **Patrones:** glob propio de `*`, `**` y `?` sobre el nombre corto (sin crate externo si cabe en unas decenas de líneas).
+- **Ocultar** = quitar puntas y hacer una carga nueva (otra generación) anclada por hash. `origin/HEAD` se filtra en el `RefIndex` sin recargar.
+- **`LogOrder { Date, AuthorDate, Topo }`** en `ramal-git`, aplicado en `log_command`. El texto de la orden en los errores refleja el orden real.
+- **Esqueleto de carga:**
+  - sin commit-graph, con cualquier orden;
+  - siempre con `AuthorDate`.
+
+  El aviso de escribir el commit-graph solo sale cuando falta.
+- **First parent:** `--first-parent` en el `git log`, y `ramal-core` pasa al layout y a las ranuras de padre solo `parents[..1]`. El detalle pide sus padres aparte.
+- **Stashes:**
+  - con filtro, un `git for-each-ref --contains <base> --count=1 <refs del filtro>` por stash, en paralelo;
+  - en `AuthorDate`, se comparan con `author_time`;
+  - en `Topo`, se colocan solo por la regla forzada (justo antes de su base).
+- **Persistencia:** en `RepoState`, junto a `hide_remotes`, que se integra. Se guardan el filtro, los patrones, ocultar tags y stashes, el orden y first parent. Nada en `settings.toml`.
+- **`only_current_branch`** (preferencia del MVP) sigue valiendo para un repo sin estado guardado: empieza con "Rama actual".
+
+### Presentación
+
+Según [Presentación del grafo y del detalle](https://github.com/fcohermoso/ramal/issues/91).
+
+- **Ajustes nuevos en `Settings` (globales):**
+  - atenuar merges;
+  - atenuar no ancestros;
+  - combinar etiquetas;
+  - posición del detalle;
+  - ficheros en árbol o en lista;
+  - estado de firma;
+  - shortcodes;
+  - Markdown.
+
+  Los cambian el menú Ver y Preferencias.
+- **No ancestros de HEAD:** un conjunto de bits sobre las filas cargadas, calculado recorriendo padres desde la fila de HEAD. Se recalcula al cargar más o al cambiar HEAD.
+- **Tooltip de vértice:** `TooltipOverlay::request_show` con los límites del vértice, o un `div` invisible con id sobre cada vértice visible (las dos vías son API pública del Kit).
+- **Etiqueta combinada:** la decide `labels.rs` cuando la rama local tiene upstream en el mismo commit.
+- **Detalle abajo:** un panel redimensionable que reutiliza `DetailHeight`. La comparación usa el mismo panel.
+- **Árbol compactado:** `file_tree.rs` fusiona las cadenas de carpetas de un solo hijo. La lista ordena por ruta.
+- **Navegación por padres e hijos:** los hijos salen del modelo de columnas (índice inverso de padres sobre lo cargado). Ir a un padre no cargado carga hasta encontrarlo.
+
+### Comparación y menú de fichero
+
+Según [Comparación y menú de fichero](https://github.com/fcohermoso/ramal/issues/92).
+
+- **Comparación:**
+  - `DiffSource::Compare { from, to }`: `git diff <from> <to>` y `diff-tree` para la lista de ficheros;
+  - con cambios sin confirmar, `git diff <commit>` más los sin seguimiento de `status`;
+  - el lado antiguo se decide por la fila (más abajo en el grafo).
+- **Menú de fichero:**
+  - Diff con el de trabajo: `git diff <rev> -- <ruta>`;
+  - Reset: `git restore --source=<rev> --staged --worktree -- <ruta>`;
+  - Abrir y Mostrar en la carpeta: abrir con la aplicación del sistema y `explorer /select,` en Windows.
+- **Vista en una revisión:** `git cat-file blob <rev>:<ruta>`, en el editor del Kit en solo lectura. Binario si hay un NUL en los primeros 8 KB. Límite de 5 MB.
+
+### Mensajes
+
+Según [Mensajes: firmas, mailmap, gitmoji, Markdown y URLs](https://github.com/fcohermoso/ramal/issues/93) y [Firmas, mailmap y gitmoji](https://github.com/fcohermoso/ramal/issues/85).
+
+- **Firma:**
+  - **Orden:** `git show -s --no-show-signature --format=%G?%x00%GS%x00%GK%x00%GF%x00%GT <hash>`, en un proceso aparte, en paralelo con `show` y `diff-tree`, leyendo stderr.
+  - **Reglas para `%G?`:**
+    - `N` con error → "Firmado, sin verificar";
+    - `B` con `cannot spawn` → lo mismo;
+    - firmado o no, se sabe por la cabecera `gpgsig` (`cat-file commit`), sin lanzar gpg.
+  - **Log:** nunca se pide en el log (12 s la primera página de CPython).
+- **Mailmap:** `%aN/%aE` en `LOG_FORMAT` y `%aN/%aE/%cN/%cE` en `SUMMARY_FORMAT`. No hay ajuste ni se toca `log.mailmap`.
+- **gitmoji:**
+  - **Fichero:** `gitmojis.json` de `carloscuesta/gitmoji`, fijado a un commit, en el repo, cargado con `include_str!` y `serde_json` en un `HashMap` de shortcode a emoji.
+  - **Licencia:** MIT, en `LICENSE-gitmoji` junto al fichero y en el aviso de terceros del instalador.
+  - **Regex:** admite `-` (`:t-rex:`).
+  - **Fuera:** gemoji.
+- **Markdown en línea y URLs:** un tokenizador propio de las cuatro marcas y de `http(s)://`. No se usa `TextView::markdown`, que interpretaría bloques y juntaría líneas.
+
+### Operación en curso
+
+Según [Rebase, Drop y la barra con rebase](https://github.com/fcohermoso/ramal/issues/86), [Squash, No Commit y Record Origin](https://github.com/fcohermoso/ramal/issues/87) y [Squash y No Commit en git](https://github.com/fcohermoso/ramal/issues/82).
+
+- **Detección nueva en `Repo::operation()`:**
+
+  | Marca | Operación | Datos que muestra |
+  |---|---|---|
+  | `rebase-merge/` | rebase | `head-name`, `onto`, `msgnum`/`end`, `stopped-sha` y la última línea de `done` |
+  | `rebase-apply/` + `rebasing` | rebase antiguo | `next`/`last` |
+  | `rebase-apply/` + `applying` | `git am` | — |
+  | `SQUASH_MSG` sin `MERGE_HEAD`, con índice distinto de HEAD o conflictos | squash | — |
+  | `MERGE_MSG` sin otra marca, con índice distinto de HEAD | cherry-pick sin commit | — |
+
+  El vigilante de refresco gana esos ficheros.
+- **Órdenes:**
+  - todas llevan `GIT_EDITOR=:` (hoy `true` y solo en Continue) y `-c core.commentChar=auto`;
+  - squash y cherry-pick sin commit: Continuar = `commit --no-edit` y Abortar = `reset --merge`;
+  - secuencia `-n` externa (`sequencer/opts` con `no-commit`): solo Abortar.
+- **"Continuar con otro mensaje…":**
+  - en un rebase con cambios en el índice, `GIT_EDITOR='<ramal.exe>' --rebase-todo --message '<fichero>'` con `-c commit.cleanup=whitespace`;
+  - en un rebase sin cambios en el índice, `git commit --amend --only -F <fichero>` y después `--continue`;
+  - en merge, squash, cherry-pick y revert, `GIT_EDITOR` al mismo modo.
+  - Nunca `git commit -F` en una parada por conflicto (cambiaría el autor).
+
+### Squash, No Commit y Record Origin
+
+- **Merge y pull con Squash:** `merge --squash --ff <rama>`. Si sale limpio, `git commit -F <mensaje>` (autor = usuario, un padre). Con conflictos o No Commit, Ramal escribe su mensaje en `SQUASH_MSG`.
+- **Merge con No Commit:** `merge --no-commit --no-ff`.
+- **Cherry-pick:**
+  - con No Commit, `cherry-pick -n` de un solo commit (Ramal nunca lanza secuencias `-n`);
+  - con Record Origin, `-x`, también con `-m`.
+- **`DialogChoices` nuevos:** `merge_squash`, `merge_no_commit`, `cherry_pick_no_commit`, `cherry_pick_record_origin` y `pull_squash`. Son globales y empiezan desmarcados.
+
+### Rebase y Drop
+
+Según [Rebase guiado por git](https://github.com/fcohermoso/ramal/issues/81), [#86](https://github.com/fcohermoso/ramal/issues/86), el [prototipo](https://github.com/fcohermoso/ramal/issues/94) y el [ADR 0006](../adr/0006-rebase-guiado-con-commit-tree.md).
+
+- **Mensajes antes de lanzar:**
+  - para cada reword y para la cabeza de cada grupo con squash, Ramal crea `git commit-tree <c>^{tree} -p <c>^ -F <mensaje>` con `GIT_AUTHOR_NAME/EMAIL/DATE` de `<c>`;
+  - la lista que recibe git solo lleva `pick`, `fixup`, `edit` y `drop` explícitos;
+  - git no pide ningún mensaje durante el rebase.
+- **Lanzar:**
+  - `git -c rebase.updateRefs=false -c rebase.missingCommitsCheck=ignore -c rebase.autoSquash=false -c core.commentChar=auto rebase -i --no-autosquash [--reset-author-date] <base>`;
+  - con `GIT_SEQUENCE_EDITOR='<ramal.exe>' --rebase-todo '<plan>'`: ruta entre comillas simples, con cada `'` escrito como `'\''`;
+  - con `GIT_EDITOR=:`.
+  - El modo auxiliar `ramal --rebase-todo` copia el plan sobre el fichero que git pasa como último argumento.
+- **Rebase normal:** `git rebase [--reset-author-date] <base>`, con el mismo entorno.
+- **Comprobaciones previas:**
+  - árbol limpio (sin `--autostash`);
+  - HEAD en una rama;
+  - la base no es antepasado de HEAD;
+  - `git rev-list --merges <base>..HEAD` para desactivar el interactivo.
+- **Drop:** rebase interactivo con todo `pick` salvo un `drop`, base `X^` o `--root`, sin Ignore Date. Condiciones de la historia 69, con `merge-base --is-ancestor` y `rev-list --merges X..HEAD`.
+- **Estado:**
+  - Ignore Date se guarda por repo en `RepoState`;
+  - Launch Interactive se guarda en `DialogChoices`.
+- **Editor de la lista:**
+  - vista que sustituye el contenido de la pestaña, como la vista de diff;
+  - el arrastre se monta con `on_drag`, `drag_over` y `on_drop` de gpui (el Kit no lo trae; unas 100–200 líneas);
+  - el modelo de grupos y la validación viven en `ramal-core`, sin gpui, y se prueban aparte.
+- **Versión de git:** basta la 2.31. `--reset-author-date` con `-i` necesita 2.29; `--update-refs` no se usa.
+
+## Decisiones de tests
+
+Las del MVP y el PRD 01, más:
+
+- **Generador:** gana fechas de autor distintas de las de commit, para distinguir `--author-date-order`.
+- **Layout:**
+  - first parent no deja ↓ sin su ↑;
+  - stashes con `--topo-order` y con filtro de varias ramas, con `proptest` y snapshots ASCII.
+- **Filtros:**
+  - resolución de patrones contra un `RefIndex` de prueba;
+  - `LogScope::Refs` por `--stdin` con `TestRepo`;
+  - persistencia y limpieza de ramas que ya no existen.
+- **Buscador:** tabla de casos de los campos, mayúsculas, regex inválida, vuelta al principio y conservación tras refresco.
+- **Registro de acciones:** cada entrada de menú despacha una acción de la tabla, y cada acción de la tabla tiene etiqueta en los dos idiomas.
+- **Firmas:** parser con stderr real de los casos de la investigación (sin gpg, sin `allowedSignersFile`, sin `ssh-keygen`, firma buena, mala y caducada).
+- **Mensajes:** tokenizador de Markdown en línea y URLs con una tabla de casos, y sustitución de shortcodes.
+- **Operación en curso:** detección de rebase (`rebase-merge` y `rebase-apply`), `git am`, squash y cherry-pick sin commit, con estados generados en `TestRepo`. Continuar, "Continuar con otro mensaje…" (conserva el autor), Saltar y Abortar.
+- **Rebase y Drop con `TestRepo`:**
+  - reword, squash y fixup sin que git pida mensajes;
+  - mensaje con líneas que empiezan por `#`;
+  - paradas por `edit` y por conflicto;
+  - Ignore Date;
+  - Drop de la raíz y de un commit intermedio;
+  - condiciones de bloqueo;
+  - ruta del binario con espacios, tildes y apóstrofo.
+- **Modelo del editor de la lista** en `ramal-core`: grupos, mensaje combinado, validación y plan generado (`commit-tree` + lista), con tests de tabla.
+- **Squash y No Commit:** merge, pull y cherry-pick con y sin conflictos.
+- **Rendimiento:** "Fecha de autor" es una excepción documentada al objetivo de abrir CPython en menos de 1 s (≈ 1,1–1,2 s con commit-graph y tags). `ramal-bench` gana `--order` y `--first-parent`.
+- **Lo visual:** en la [lista de prueba manual](../prueba-manual.md), sección "Fase 2 (v0.3), solo Windows". Cada corte añade su parte.
+
+**Hecho de un corte:** como en el PRD 01:
+- tests exigidos en verde;
+- CI de la PR en verde;
+- criterios de aceptación cumplidos;
+- si toca UI, su parte de la lista de prueba manual pasada en Windows.
 
 ## Fuera de alcance
 
-Editor de conflictos propio de 3 vías; `--rebase-merges`.
+- Editor de conflictos propio de 3 vías.
+- `--rebase-merges`, y `exec`, `break` y `label` en la lista del rebase.
+- `--autostash` en el rebase.
+- Secuencias de cherry-pick `-n` lanzadas por Ramal.
+- Buscar en el cuerpo de los mensajes.
+- Shortcodes de GitHub fuera de gitmoji (gemoji).
+- Enlazar referencias `#123` a incidencias del remoto.
+- Commits referenciados solo por tags o por el reflog.
+- Atajos reasignables.
+- Marcar ficheros como revisados: Fase 3 ([PRD 03](03-revision-de-codigo.md)).
+- Exportar la configuración del repo y demás ajustes del repo: Fase 4 ([PRD 04](04-configuracion-e-integraciones.md)).
+- Instaladores y validación en macOS y Linux. En macOS, ir a HEAD será Cmd+Shift+H.
+
+## Notas
+
+### Plan de cortes de la v0.3
+
+Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **Fase 2: historial avanzado**. No hay corte 0: GPUI Kit 1.0.0 sigue siendo la última versión. Los cortes 1, 3, 4, 5, 7 y 8 pueden empezar ya y en paralelo.
+
+| # | Corte | Historias | Depende de |
+|---|---|---|---|
+| 1 | **Registro de acciones:** todos los comandos como acciones de gpui con una tabla común (etiqueta, grupo, palabras clave, disponibilidad). Menús y atajos migran a la tabla, sin cambios visibles. | 15 | — |
+| 2 | **Paleta de comandos:** Ctrl+Shift+P, grupos, recientes, "Ir a rama o tag…", bloqueados con motivo. | 9–14 | 1 |
+| 3 | **Buscador e ir a HEAD.** | 1–8 | — |
+| 4 | **Qué commits se cargan:**<br>• `LogScope::Refs` por `--stdin`<br>• filtro de ramas múltiple y patrones<br>• ocultar refs, orden, first parent<br>• stashes con filtro y orden<br>• persistencia por repo y ancla | 16–26 | — |
+| 5 | **Presentación:**<br>• atenuar y tooltip de vértice<br>• etiqueta combinada<br>• detalle abajo<br>• lista o árbol compactado<br>• padres enlazados y teclado del detalle | 27–34 | — |
+| 6 | **Comparación y menú de fichero,** con la vista del fichero en una revisión. | 35–42 | 1, 5 |
+| 7 | **Mensajes:** firmas, mailmap, gitmoji, Markdown y URLs. | 43–48 | — |
+| 8 | **Operación en curso ampliada:**<br>• rebase, `rebase-apply` y `git am`<br>• "n de m" y Saltar<br>• "Continuar con otro mensaje…" y `ramal --rebase-todo --message`<br>• `GIT_EDITOR=:`<br>• tipos Squash y Cherry-pick sin commit | 49–53 | — |
+| 9 | **Squash, No Commit y Record Origin** en merge, cherry-pick y pull. | 54–57 | 1, 8 |
+| 10 | **Rebase normal y Drop:** entradas, diálogo con Ignore Date y Launch Interactive (aún desactivado), comprobaciones, Drop por la vía interactiva con `ramal --rebase-todo`. | 58–60, 69 | 1, 8 |
+| 11 | **Rebase interactivo:** modelo de la lista en `ramal-core`, mensajes con `commit-tree` y editor de la lista (variante A del prototipo). | 61–68 | 10 |
+| 12 | **Validación y v0.3.0:** pasada de la lista de prueba manual en Windows, `ramal-bench` con `--order` y `--first-parent`, y publicación. | — | 1–11 |
