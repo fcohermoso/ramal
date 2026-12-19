@@ -145,3 +145,10 @@ fn percent_decode(s: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
+
+/// The program git runs as its sequence editor, in place of Ramal itself
+/// (`ramal --rebase-todo`, PRD 02 "Rebase y Drop"). For tests, whose own
+/// binary is not Ramal.
+pub fn use_rebase_todo_program(program: std::path::PathBuf, cx: &mut App) {
+    cx.set_global(repo_view::RebaseTodoProgram(program));
+}

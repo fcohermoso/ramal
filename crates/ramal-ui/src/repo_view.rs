@@ -14,6 +14,7 @@ mod filters;
 mod navigate;
 mod network;
 mod operation;
+mod rebase;
 mod refresh;
 mod remote;
 mod scrollbar;
@@ -50,6 +51,7 @@ use self::actions::Dialog;
 pub(crate) use self::credentials::AskpassGlobal;
 use self::detail::{Loaded, OpenDetail, Target};
 use self::filters::{BranchPicker, columns_menu};
+pub(crate) use self::rebase::RebaseTodoProgram;
 use self::refresh::{Pending, Reload};
 use self::scrollbar::CommitsScroll;
 use crate::columns::{Column, Columns, Separator};
@@ -192,6 +194,9 @@ pub enum RepoViewEvent {
     Running(bool),
     /// The fetch options of the repo changed (PRD 01, stories 11 and 12).
     Fetch(FetchChoices),
+    /// Ignore Date was left ticked or not in the rebase dialog (PRD 02,
+    /// story 60): the repo remembers it.
+    IgnoreDate(bool),
     /// A question of git waits, or no longer: the tab bar marks the tab
     /// (PRD 01, story 26).
     Attention(bool),
@@ -212,6 +217,8 @@ pub struct Remembered {
     /// The repo has a filter of its own (PRD 02, story 25).
     pub filter_chosen: bool,
     pub hide_remote_head: bool,
+    /// Ignore Date of the rebase dialog (PRD 02, story 60).
+    pub ignore_date: bool,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -297,6 +304,9 @@ pub struct RepoView {
     /// What the commands of a row act on (ADR 0005): the row or label
     /// whose menu was opened last, or whose detail was opened.
     selection: Option<commands::Selection>,
+    /// Ignore Date of the rebase dialog, as left last time in this repo
+    /// (PRD 02, story 60).
+    ignore_date: bool,
     /// What HEAD reaches, while the preferences dim the rest.
     ancestry: Option<navigate::Ancestry>,
     /// A commit to select once it loads (PRD 02, stories 33 and 34).
@@ -371,6 +381,7 @@ impl RepoView {
             credentials: credentials::Credentials::new(window, cx),
             failed: None,
             selection: None,
+            ignore_date: false,
             ancestry: None,
             seek: None,
             seeking: None,
@@ -403,6 +414,7 @@ impl RepoView {
         self.patterns = r.patterns;
         self.filter_chosen = r.filter_chosen;
         self.hide_remote_head = r.hide_remote_head;
+        self.ignore_date = r.ignore_date;
     }
 
     /// The diff layout chosen in another tab.

@@ -35,6 +35,7 @@ fn sample() -> AppState {
             reinstate_index: true,
             stash_untracked: false,
             pull_no_ff: true,
+            rebase_interactive: true,
         },
         recent_commands: vec!["ramal::Fetch".to_string(), "ramal::Refresh".to_string()],
         ..AppState::default()
@@ -251,4 +252,26 @@ fn what_a_repo_loads_is_remembered_and_an_older_file_loads_everything() {
     // An order it does not know is the default one.
     let s: RepoState = serde_json::from_str(r#"{"order": "sideways"}"#).unwrap();
     assert_eq!(s.order, LogOrder::Date);
+}
+
+#[test]
+fn ignore_date_is_remembered_per_repo_and_launch_interactive_for_all() {
+    // PRD 02, story 60: both start unticked, also in an older file.
+    let s: RepoState = serde_json::from_str(r#"{"hide_remotes": true}"#).unwrap();
+    assert!(!s.rebase_ignore_date);
+    assert!(!DialogChoices::default().rebase_interactive);
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    let mut state = AppState::default();
+    state.repo_mut(Path::new("/repos/a")).rebase_ignore_date = true;
+    state.dialogs.rebase_interactive = true;
+    f.save(&state).unwrap();
+    let loaded = f.load();
+    assert_eq!(loaded, state);
+    assert!(
+        !loaded
+            .repo(Path::new("/repos/b"))
+            .is_some_and(|r| r.rebase_ignore_date)
+    );
 }

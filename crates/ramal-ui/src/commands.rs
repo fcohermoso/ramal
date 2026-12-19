@@ -13,7 +13,7 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
-use ramal_git::OperationKind;
+use ramal_git::{DropBlocked, OperationKind};
 
 use crate::i18n::{t_count, tr};
 
@@ -162,6 +162,9 @@ commands! {
     Revert: Commit, "menu.commit.revert", ["revert"];
     MergeCommit: Commit, "menu.commit.merge", ["merge"];
     ResetToCommit: Commit, "menu.commit.reset", ["reset"];
+    // Rewriting the current branch (PRD 02, stories 58 and 69).
+    RebaseOnCommit: Commit, "menu.commit.rebase", ["rebase", "onto", "base"];
+    DropCommit: Commit, "menu.commit.drop", ["drop", "remove", "rebase"];
     CopyCommitHash: Commit, "menu.commit.copy_hash", ["copy", "hash", "sha"];
     CopyCommitSubject: Commit, "menu.commit.copy_subject", ["copy", "subject", "message"];
     // Moving with the detail open (PRD 02, story 34).
@@ -177,6 +180,8 @@ commands! {
     DeleteBranch: Branch, "menu.branch.delete", ["delete", "branch"];
     MergeBranch: Branch, "menu.branch.merge", ["merge"];
     PushBranch: Branch, "menu.branch.push", ["push"];
+    // Also on a remote branch (story 58).
+    RebaseOnBranch: Branch, "menu.branch.rebase", ["rebase", "onto", "base"];
     CopyBranchName: Branch, "menu.branch.copy", ["copy", "name"];
     // A remote branch.
     CheckoutRemoteBranch: RemoteBranch, "menu.branch.checkout_remote", ["checkout", "track"];
@@ -261,6 +266,9 @@ impl Command {
                 | PopStash
                 | StashChanges
                 | ResetChanges
+                | RebaseOnCommit
+                | RebaseOnBranch
+                | DropCommit
         )
     }
 
@@ -329,6 +337,8 @@ pub enum Blocked {
     Busy,
     /// Continue, while files are still in conflict.
     Conflicts(usize),
+    /// Drop… of a commit it cannot remove cleanly (PRD 02, story 69).
+    Drop(DropBlocked),
 }
 
 impl Blocked {
@@ -346,8 +356,36 @@ impl Blocked {
             }
             Blocked::Busy => tr!("command.busy"),
             Blocked::Conflicts(n) => t_count!("operation.resolve_first", n).into(),
+            Blocked::Drop(why) => drop_reason(why),
         }
     }
+}
+
+/// Why Drop… cannot remove a commit, as its tooltip and its dialog say.
+pub fn drop_reason(why: DropBlocked) -> SharedString {
+    match why {
+        DropBlocked::Detached => tr!("rebase.drop_blocked.detached"),
+        DropBlocked::NotInHistory => tr!("rebase.drop_blocked.not_in_history"),
+        DropBlocked::Merge => tr!("rebase.drop_blocked.merge"),
+        DropBlocked::MergesAfter => tr!("rebase.drop_blocked.merges_after"),
+        DropBlocked::Uncommitted => tr!("rebase.drop_blocked.uncommitted"),
+        DropBlocked::OnlyCommit => tr!("rebase.drop_blocked.only_commit"),
+    }
+}
+
+/// What rebasing or dropping needs to know of the selected commit or
+/// branch (PRD 02, stories 58 and 69), from the loaded graph. The dialogs
+/// check again with git.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rewrite {
+    /// HEAD is on a branch: there is a current branch to rewrite.
+    pub on_branch: bool,
+    /// The selection is HEAD or one of its ancestors: a rebase onto it
+    /// would do nothing.
+    pub in_head: bool,
+    /// What the graph says against dropping the commit selected; `None`
+    /// when nothing, or when it cannot tell.
+    pub drop: Option<DropBlocked>,
 }
 
 /// What is selected in the active tab, as far as the commands care.
@@ -408,6 +446,8 @@ pub struct Facts {
     /// A row is selected with its detail shown, and nothing covers the
     /// graph (PRD 02, story 34).
     pub detail: bool,
+    /// Rebase and Drop of the selection (stories 58 and 69).
+    pub rewrite: Rewrite,
 }
 
 /// Whether `command` can run, given `facts`. What it acts on comes first,
@@ -434,6 +474,19 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         Push => facts.repo && facts.push,
         AddTag | CreateBranch | CheckoutCommit | CherryPick | Revert | MergeCommit
         | ResetToCommit | CopyCommitHash | CopyCommitSubject => sel == Some(Selected::Commit),
+        // Not onto the current branch nor onto what HEAD already has
+        // (story 58).
+        RebaseOnCommit => {
+            sel == Some(Selected::Commit) && facts.rewrite.on_branch && !facts.rewrite.in_head
+        }
+        RebaseOnBranch => {
+            matches!(
+                sel,
+                Some(Selected::Branch { current: false } | Selected::Remote { .. })
+            ) && facts.rewrite.on_branch
+                && !facts.rewrite.in_head
+        }
+        DropCommit => sel == Some(Selected::Commit),
         CheckoutBranch | MergeBranch => sel == Some(Selected::Branch { current: false }),
         RenameBranch | DeleteBranch => matches!(sel, Some(Selected::Branch { .. })),
         PushBranch => matches!(sel, Some(Selected::Branch { .. })) && facts.remotes,
@@ -478,10 +531,32 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     if matches!(command, ContinueOperation | ContinueWithMessage) && facts.conflicts > 0 {
         return Availability::Blocked(Blocked::Conflicts(facts.conflicts));
     }
+    if command == DropCommit
+        && let Some(why) = drop_blocked(facts)
+    {
+        return Availability::Blocked(Blocked::Drop(why));
+    }
     if facts.busy {
         return Availability::Blocked(Blocked::Busy);
     }
     Available
+}
+
+/// Why Drop… cannot remove the commit selected, in the order of story 69:
+/// what the graph says, with the uncommitted changes before "the only
+/// commit".
+fn drop_blocked(facts: &Facts) -> Option<DropBlocked> {
+    let r = facts.rewrite;
+    if !r.on_branch {
+        return Some(DropBlocked::Detached);
+    }
+    match r.drop {
+        Some(why @ (DropBlocked::NotInHistory | DropBlocked::Merge | DropBlocked::MergesAfter)) => {
+            Some(why)
+        }
+        _ if facts.tracked > 0 => Some(DropBlocked::Uncommitted),
+        other => other,
+    }
 }
 
 /// Whether `command` runs now. A command that waits says why, as its menu
@@ -565,6 +640,8 @@ impl RowMenu {
                 Separator,
                 C(MergeCommit),
                 C(ResetToCommit),
+                C(RebaseOnCommit),
+                C(DropCommit),
                 Separator,
                 C(CopyCommitHash),
                 C(CopyCommitSubject),
@@ -574,6 +651,7 @@ impl RowMenu {
                 C(RenameBranch),
                 C(DeleteBranch),
                 C(MergeBranch),
+                C(RebaseOnBranch),
                 C(PushBranch),
                 Separator,
                 C(CopyBranchName),
@@ -583,12 +661,16 @@ impl RowMenu {
                 C(DeleteRemoteBranch),
                 IfApplicable(FetchIntoBranch),
                 C(PullIntoCurrent),
+                C(RebaseOnBranch),
                 Separator,
                 C(CopyBranchName),
             ],
-            RowMenu::Remote { known: false } => {
-                &[C(CheckoutRemoteBranch), Separator, C(CopyBranchName)]
-            }
+            RowMenu::Remote { known: false } => &[
+                C(CheckoutRemoteBranch),
+                C(RebaseOnBranch),
+                Separator,
+                C(CopyBranchName),
+            ],
             RowMenu::Tag => &[C(DeleteTag), C(PushTag), Separator, C(CopyTagName)],
             RowMenu::RemoteHead => &[C(CopyBranchName)],
             RowMenu::Stash => &[

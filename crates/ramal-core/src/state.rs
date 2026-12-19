@@ -89,6 +89,9 @@ pub struct RepoState {
     pub order: LogOrder,
     /// View → First Parent (story 23).
     pub first_parent: bool,
+    /// Ignore Date in the rebase dialog (story 60): per repo, unticked
+    /// until ticked once.
+    pub rebase_ignore_date: bool,
 }
 
 /// [`LogOrder`] by name in `state.json`; a name it does not know is the
@@ -174,6 +177,8 @@ pub struct DialogChoices {
     pub stash_untracked: bool,
     /// "No fast-forward" in Pull into current branch (PRD 01, story 23).
     pub pull_no_ff: bool,
+    /// "Launch Interactive Rebase" in the rebase dialog (PRD 02, story 60).
+    pub rebase_interactive: bool,
 }
 
 impl Default for DialogChoices {
@@ -183,6 +188,7 @@ impl Default for DialogChoices {
             reinstate_index: false,
             stash_untracked: true,
             pull_no_ff: false,
+            rebase_interactive: false,
         }
     }
 }

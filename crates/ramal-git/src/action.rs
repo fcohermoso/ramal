@@ -124,6 +124,22 @@ pub enum Action {
     AmendMessage {
         file: String,
     },
+    /// Rebases the current branch onto `onto`, a branch or a hash (PRD 02,
+    /// stories 58-60). Ignore Date gives every commit of the range today's
+    /// author date. No editor opens (`GIT_EDITOR=:`).
+    Rebase {
+        onto: String,
+        ignore_date: bool,
+    },
+    /// An interactive rebase onto `base` (`--root` when `None`), whose list
+    /// `editor` writes: the `GIT_SEQUENCE_EDITOR`, the command of
+    /// `ramal --rebase-todo <plan>` (ADR 0006). Drop is one, with a single
+    /// `drop`. Git asks for no message (`GIT_EDITOR=:`).
+    RebaseInteractive {
+        base: Option<String>,
+        ignore_date: bool,
+        editor: String,
+    },
     /// `git add` of a file whose conflict is resolved.
     MarkResolved {
         path: String,
@@ -307,6 +323,42 @@ impl Action {
                 "-F",
                 file,
             ]),
+            Self::Rebase { onto, ignore_date } => {
+                let mut a = v(&[
+                    "-c",
+                    "rebase.updateRefs=false",
+                    "-c",
+                    "core.commentChar=auto",
+                    "rebase",
+                ]);
+                if *ignore_date {
+                    a.push("--reset-author-date".into());
+                }
+                a.push(onto.clone());
+                a
+            }
+            Self::RebaseInteractive {
+                base, ignore_date, ..
+            } => {
+                let mut a = v(&[
+                    "-c",
+                    "rebase.updateRefs=false",
+                    "-c",
+                    "rebase.missingCommitsCheck=ignore",
+                    "-c",
+                    "rebase.autoSquash=false",
+                    "-c",
+                    "core.commentChar=auto",
+                    "rebase",
+                    "-i",
+                    "--no-autosquash",
+                ]);
+                if *ignore_date {
+                    a.push("--reset-author-date".into());
+                }
+                a.push(base.clone().unwrap_or_else(|| "--root".into()));
+                a
+            }
             Self::MarkResolved { path } => v(&["add", "--", path]),
             Self::FetchUpstream {
                 remote,
@@ -441,8 +493,13 @@ impl Action {
             Self::Continue { .. }
             | Self::Skip { .. }
             | Self::Abort { .. }
-            | Self::AmendMessage { .. } => {
+            | Self::AmendMessage { .. }
+            | Self::Rebase { .. } => {
                 cmd.env("GIT_EDITOR", ":");
+            }
+            Self::RebaseInteractive { editor, .. } => {
+                cmd.env("GIT_EDITOR", ":")
+                    .env("GIT_SEQUENCE_EDITOR", editor);
             }
             Self::ContinueEdited { editor, .. } => {
                 cmd.env("GIT_EDITOR", editor);

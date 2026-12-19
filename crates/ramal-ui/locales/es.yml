@@ -70,6 +70,7 @@ menu:
     rename: "Renombrar rama…"
     delete: "Eliminar rama…"
     merge: "Merge en la rama actual…"
+    rebase: "Rebase de la rama actual sobre esta rama…"
     push: "Push de la rama…"
     copy: "Copiar nombre de la rama"
   tag:
@@ -84,6 +85,8 @@ menu:
     revert: "Revert…"
     merge: "Merge en la rama actual…"
     reset: "Reset de la rama actual a este commit…"
+    rebase: "Rebase de la rama actual sobre este commit…"
+    drop: "Drop…"
     copy_hash: "Copiar hash del commit"
     copy_subject: "Copiar asunto del commit"
   stash:
@@ -547,3 +550,29 @@ palette:
     remotes: "Ramas remotas"
     tags: "Tags"
     not_shown: "%{name} no está en el filtro actual"
+
+rebase:
+  # El diálogo del rebase (PRD 02, historias 59 y 60).
+  ask: "¿Rebase de %{branch} sobre %{onto}?"
+  checking: "Comprobando la rama…"
+  ignore_date: "Ignore Date"
+  ignore_date_note: "Reescribe todos los commits del rango con la fecha de hoy"
+  interactive: "Launch Interactive Rebase"
+  interactive_later: "Llegará con el editor de la lista del rebase"
+  merges: "El rango tiene merges (%{commit} «%{subject}»): el rebase los aplana y el interactivo no está disponible."
+  uncommitted: "Hay cambios sin confirmar: haz Stash o descártalos"
+  contained: "%{branch} ya tiene %{onto}: no hay nada que rebasar."
+  detached: "HEAD no está en ninguna rama."
+  ok: "Rebase"
+  # Drop… (historia 69).
+  drop_ask:
+    one: "Quitar «%{subject}» de la historia de %{branch}; se reescribe %{count} commit"
+    other: "Quitar «%{subject}» de la historia de %{branch}; se reescriben %{count} commits"
+  drop_ok: "Drop"
+  drop_blocked:
+    detached: "HEAD no está en ninguna rama"
+    not_in_history: "El commit no está en la historia de HEAD"
+    merge: "El commit es un merge"
+    merges_after: "Hay merges después del commit"
+    uncommitted: "Hay cambios sin confirmar"
+    only_commit: "Es el único commit de la rama"

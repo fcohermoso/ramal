@@ -7,6 +7,8 @@
 //! ancestors and the children of a row are above it. Only loaded parents
 //! count; in first parent mode, only first parents.
 
+use ramal_git::DropBlocked;
+
 use crate::{History, ParentRef};
 
 /// Which of the `len` rows `start` reaches through `parents`, itself
@@ -101,4 +103,53 @@ impl Lineage for History {
     fn other_child(&self, row: usize) -> Option<usize> {
         other_child(row, |r| self.loaded_parents(r))
     }
+}
+
+/// Whether `start` reaches `row` through `parents`, itself included.
+pub fn reaches<P>(start: Option<usize>, row: usize, parents: impl Fn(usize) -> P) -> bool
+where
+    P: IntoIterator<Item = usize>,
+{
+    // Rows below `row` cannot lead to it.
+    ancestors(row + 1, start, parents)
+        .get(row)
+        .copied()
+        .unwrap_or(false)
+}
+
+/// What the loaded rows say against dropping `row` from the history of
+/// `head` (PRD 02, story 69), in the order Ramal checks. `None` when
+/// nothing in them stands in the way, or when they cannot tell: the dialog
+/// asks git. `parent_count` is the real number of parents; `all_parents`
+/// is false when only first parents are loaded, and then a row HEAD does
+/// not reach may still be its ancestor. Uncommitted changes and a
+/// detached HEAD are not in the rows.
+pub fn drop_blocked<P>(
+    head: Option<usize>,
+    row: usize,
+    parents: impl Fn(usize) -> P,
+    parent_count: impl Fn(usize) -> usize,
+    all_parents: bool,
+) -> Option<DropBlocked>
+where
+    P: IntoIterator<Item = usize>,
+{
+    let merge = parent_count(row) > 1;
+    let reached = ancestors(row + 1, head, parents);
+    if !reached.get(row).copied().unwrap_or(false) {
+        return if head.is_some() && all_parents {
+            Some(DropBlocked::NotInHistory)
+        } else {
+            merge.then_some(DropBlocked::Merge)
+        };
+    }
+    if merge {
+        return Some(DropBlocked::Merge);
+    }
+    // A merge in `row..HEAD` would leave one above `row`: below it, HEAD
+    // reaches only through it.
+    if (0..row).any(|r| reached[r] && parent_count(r) > 1) {
+        return Some(DropBlocked::MergesAfter);
+    }
+    (parent_count(row) == 0 && head == Some(row)).then_some(DropBlocked::OnlyCommit)
 }

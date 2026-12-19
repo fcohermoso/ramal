@@ -113,3 +113,48 @@ fn in_a_repo_what_head_lacks_is_the_other_branch_and_its_stash() {
     assert_eq!(children, ["main work", "topic work"]);
     assert!(h.main_child(first).is_some() && h.other_child(first).is_some());
 }
+
+#[test]
+fn drop_is_blocked_by_what_the_loaded_rows_show() {
+    use ramal_git::DropBlocked::*;
+    let count = |r: usize| MERGED[r].len();
+    let blocked = |head, row| lineage::drop_blocked(Some(head), row, graph(MERGED), count, true);
+    // From the topic tip: its own commits, the root too.
+    assert_eq!(blocked(0, 0), None);
+    assert_eq!(blocked(0, 2), None);
+    assert_eq!(blocked(0, 4), None);
+    assert_eq!(blocked(0, 3), Some(NotInHistory));
+    // From the merge on main.
+    assert_eq!(blocked(1, 1), Some(Merge));
+    assert_eq!(blocked(1, 2), Some(MergesAfter));
+    assert_eq!(blocked(1, 3), Some(MergesAfter));
+    // The only commit of the branch.
+    let solo: &[&[usize]] = &[&[]];
+    assert_eq!(
+        lineage::drop_blocked(Some(0), 0, graph(solo), |_| 0, true),
+        Some(OnlyCommit)
+    );
+    // Without HEAD in the rows, or with only first parents, an unreached
+    // commit is left to git; a merge is a merge anyway.
+    assert_eq!(
+        lineage::drop_blocked(None, 2, graph(MERGED), count, true),
+        None
+    );
+    assert_eq!(
+        lineage::drop_blocked(None, 1, graph(MERGED), count, true),
+        Some(Merge)
+    );
+    assert_eq!(blocked(0, 3), Some(NotInHistory));
+    assert_eq!(
+        lineage::drop_blocked(Some(0), 3, graph(MERGED), count, false),
+        None
+    );
+}
+
+#[test]
+fn a_rebase_target_in_head_is_one_head_reaches() {
+    assert!(lineage::reaches(Some(1), 3, graph(MERGED)));
+    assert!(lineage::reaches(Some(1), 1, graph(MERGED)));
+    assert!(!lineage::reaches(Some(0), 3, graph(MERGED)));
+    assert!(!lineage::reaches(None, 3, graph(MERGED)));
+}
