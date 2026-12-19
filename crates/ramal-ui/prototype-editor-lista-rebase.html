@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<!--
+  PROTOTIPO DESECHABLE — ticket #94 (mapa #80). No es código de Ramal.
+  Pregunta: ¿cómo se ve y se maneja el editor de la lista del rebase?
+  Tres variantes en una página, cambiables con la barra flotante (o ← →) y ?variant=A|B|C.
+  Hecho en HTML en vez de GPUI para poder probarlo con doble clic; los datos son de mentira
+  y "Lanzar rebase" solo enseña lo que recibiría git (#86: commit-tree + pick/fixup/edit/drop).
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PROTOTIPO · Editor de la lista del rebase</title>
+<style>
+  :root {
+    --bg:#1e1f22; --panel:#26282c; --panel2:#2d3035; --line:#3a3d43; --text:#dcdfe4; --dim:#8b9099;
+    --accent:#4c8dff; --pick:#7d8590; --reword:#e0a33a; --squash:#a371f7; --fixup:#c4a5fb; --edit:#2fb5c9; --drop:#e5534b;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.4 "Segoe UI", system-ui, sans-serif; height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header .title { font-weight:600; }
+  header .sub { color:var(--dim); }
+  header .spacer { flex:1; }
+  select, button, textarea, input { font:inherit; color:inherit; }
+  button { background:var(--panel2); border:1px solid var(--line); border-radius:4px; padding:4px 10px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .mono { font-family:Consolas, "Cascadia Mono", monospace; }
+  main { flex:1; min-height:0; display:flex; }
+  .chip { display:inline-block; min-width:64px; text-align:center; border-radius:3px; padding:1px 6px; font-size:12px; font-weight:600; color:#111; }
+  .a-pick{background:var(--pick)} .a-reword{background:var(--reword)} .a-squash{background:var(--squash)} .a-fixup{background:var(--fixup)} .a-edit{background:var(--edit)} .a-drop{background:var(--drop)}
+  .dropped .subj { text-decoration:line-through; color:var(--dim); }
+  .err { color:var(--drop); }
+  .warn { color:var(--reword); }
+  .hint { color:var(--dim); font-size:12px; }
+  textarea { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:8px; resize:vertical; }
+  textarea:focus { outline:1px solid var(--accent); }
+  kbd { background:var(--panel2); border:1px solid var(--line); border-bottom-width:2px; border-radius:3px; padding:0 4px; font-size:11px; font-family:inherit; }
+  .footer { display:flex; align-items:center; gap:8px; padding:8px 14px; background:var(--panel); border-top:1px solid var(--line); }
+  .footer .spacer { flex:1; }
+
+  /* Variante A: lista + mensaje */
+  .A-list { flex:1.3; overflow:auto; border-right:1px solid var(--line); }
+  .A-row { display:flex; align-items:center; gap:8px; padding:5px 10px; border-bottom:1px solid #2a2c30; cursor:default; }
+  .A-row.sel { background:#2b3a55; }
+  .A-row.member { padding-left:34px; }
+  .A-row.member .conn { color:var(--squash); margin-left:-20px; width:14px; }
+  .A-row.dragover { box-shadow: inset 0 2px 0 var(--accent); }
+  .A-row .handle { color:var(--dim); cursor:grab; }
+  .A-row .subj { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .A-row .meta { color:var(--dim); font-size:12px; }
+  .A-row select { border:0; padding:1px 4px; }
+  .A-side { flex:1; padding:14px; display:flex; flex-direction:column; gap:10px; overflow:auto; }
+  .A-side h3 { margin:0; font-size:13px; }
+  .basebar { padding:6px 10px; color:var(--dim); font-size:12px; background:#222428; border-bottom:1px solid var(--line); }
+
+  /* Variante B: bloques */
+  .B-wrap { flex:1; overflow:auto; padding:14px 18px; display:flex; flex-direction:column; }
+  .B-gap { height:10px; border-radius:3px; }
+  .B-gap.over { background:var(--accent); height:6px; margin:2px 0; }
+  .B-card { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
+  .B-card.sel { border-color:var(--accent); }
+  .B-card.over { outline:2px dashed var(--squash); }
+  .B-head { display:flex; gap:8px; align-items:center; cursor:grab; }
+  .B-head .subj { flex:1; font-weight:600; }
+  .B-seg button { padding:1px 7px; font-size:12px; border-radius:0; margin-left:-1px; }
+  .B-seg button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .B-member { display:flex; gap:8px; align-items:center; margin:4px 0 0 18px; padding:3px 6px; background:var(--panel2); border-radius:4px; }
+  .B-member .subj { flex:1; }
+  .B-msg { margin-top:8px; }
+  .B-bin { margin-top:16px; border:1px dashed var(--drop); border-radius:6px; padding:8px 10px; color:var(--dim); }
+  .B-bin.over { background:#3a2224; }
+
+  /* Variante C: antes / después */
+  .C-left { flex:1.1; overflow:auto; border-right:1px solid var(--line); }
+  .C-right { flex:1; overflow:auto; padding:12px 16px; }
+  .C-row { display:flex; align-items:center; gap:6px; padding:5px 10px; border-bottom:1px solid #2a2c30; }
+  .C-row.sel { background:#2b3a55; }
+  .C-row .subj { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .C-seg button { padding:0 6px; font-size:11px; border-radius:0; margin-left:-1px; min-width:22px; }
+  .C-seg button.on.p{background:var(--pick);color:#111} .C-seg button.on.r{background:var(--reword);color:#111}
+  .C-seg button.on.s{background:var(--squash);color:#111} .C-seg button.on.f{background:var(--fixup);color:#111}
+  .C-seg button.on.e{background:var(--edit);color:#111} .C-seg button.on.d{background:var(--drop);color:#111}
+  .C-arrows button { padding:0 5px; font-size:11px; }
+  .C-node { display:flex; gap:10px; }
+  .C-rail { width:18px; display:flex; flex-direction:column; align-items:center; }
+  .C-rail .dot { width:12px; height:12px; border-radius:50%; background:var(--accent); margin-top:4px; flex:none; }
+  .C-rail .ln { flex:1; width:2px; background:var(--accent); opacity:.6; }
+  .C-body { flex:1; padding-bottom:12px; }
+  .C-body.sel .t { color:#fff; text-decoration:underline; }
+  .C-body .t { font-weight:600; }
+  .C-base { color:var(--dim); display:flex; gap:10px; align-items:center; }
+
+  /* Estado (lo que recibe git) */
+  #state { position:fixed; right:12px; bottom:58px; width:380px; max-height:40vh; opacity:.95; overflow:auto; background:#15161a; border:1px solid var(--line); border-radius:6px; font-size:12px; box-shadow:0 6px 24px #0008; }
+  #state summary { padding:6px 10px; cursor:pointer; color:var(--dim); }
+  #state pre { margin:0; padding:6px 10px 10px; white-space:pre-wrap; }
+
+  /* Barra de variantes (no es parte del diseño) */
+  #switcher { position:fixed; left:50%; bottom:12px; transform:translateX(-50%); display:flex; align-items:center; gap:10px; background:#ffde59; color:#111; padding:6px 12px; border-radius:999px; box-shadow:0 4px 18px #000a; font-weight:600; z-index:10; }
+  #switcher button { background:#111; color:#ffde59; border:0; border-radius:999px; padding:2px 10px; }
+
+  #modal { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:20; }
+  #modal .box { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px 18px; width:560px; max-height:80vh; overflow:auto; }
+  #modal h2 { margin:0 0 10px; font-size:15px; }
+  #toast { position:fixed; top:56px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); padding:6px 14px; border-radius:6px; display:none; z-index:30; }
+
+  .dialog { margin:40px auto; width:520px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px 18px; display:flex; flex-direction:column; gap:10px; }
+  .dialog h2 { margin:0; font-size:15px; }
+  .banner { background:#3a2f1a; border:1px solid #6b5220; padding:8px 10px; border-radius:4px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="title">Rebase interactivo de <b>topic</b> sobre <b>main</b> (e3d91a0)</span>
+  <span class="sub" id="count"></span>
+  <span class="spacer"></span>
+  <label class="hint">Escenario
+    <select id="scenario">
+      <option value="normal">Rango sin merges</option>
+      <option value="merge">Rango con un merge</option>
+    </select>
+  </label>
+  <label class="hint">Orden
+    <select id="order">
+      <option value="old">Más antiguo arriba (como git)</option>
+      <option value="new">Más nuevo arriba (como el grafo)</option>
+    </select>
+  </label>
+  <button id="reset">Reiniciar</button>
+</header>
+<main id="main"></main>
+<div class="footer" id="footer"></div>
+<details id="state" open><summary>PROTOTIPO · lo que recibiría git</summary><pre id="statePre"></pre></details>
+<div id="switcher"><button id="prev">←</button><span id="vlabel"></span><button id="next">→</button></div>
+<div id="modal"><div class="box" id="modalBox"></div></div>
+<div id="toast"></div>
+
+<script>
+// ---------- datos de mentira (del más antiguo al más nuevo, como la lista de git) ----------
+const ORIG = [
+  { id:1, hash:'a1f3c2e', subject:'Añadir el modelo de la lista del rebase', body:'Tipos Action y TodoItem, y el parser de la lista que escribe git.', author:'Ana', date:'hace 3 días', files:4 },
+  { id:2, hash:'b72d0e9', subject:'WIP', body:'', author:'Ana', date:'hace 3 días', files:2 },
+  { id:3, hash:'c09a5b1', subject:'fix typo', body:'', author:'Ana', date:'hace 2 días', files:1 },
+  { id:4, hash:'d4e81f0', subject:'Editor de la lista en su propia vista', body:'Sustituye el contenido de la pestaña; Esc vuelve al grafo.', author:'Ana', date:'hace 2 días', files:6 },
+  { id:5, hash:'e5b3c77', subject:'Tests del editor', body:'', author:'Luis', date:'ayer', files:3 },
+  { id:6, hash:'f61a2d4', subject:'arreglar test que fallaba en Windows', body:'Las rutas usaban \\ en vez de /.', author:'Luis', date:'ayer', files:1 },
+  { id:7, hash:'0a7c9e3', subject:'Barra de operación en curso con rebase', body:'Muestra «Rebase de topic sobre main · n de m».', author:'Ana', date:'hoy', files:5 },
+];
+const ACTIONS = ['pick','reword','edit','squash','fixup','drop'];
+const KEYS = { p:'pick', r:'reword', e:'edit', s:'squash', f:'fixup', d:'drop' };
+const LABEL = { pick:'pick', reword:'reword', edit:'edit', squash:'squash', fixup:'fixup', drop:'drop' };
+const VARIANTS = { A:'Lista + panel de mensaje', B:'Bloques por commit resultante', C:'Antes / después' };
+
+let S;
+function fresh() {
+  S = {
+    items: ORIG.map(o => ({ ...o, action:'pick', msg:null, groupMsg:null })),
+    sel: 1,
+    variant: new URLSearchParams(location.search).get('variant') || 'A',
+    order: S ? S.order : 'old',
+    scenario: S ? S.scenario : 'normal',
+  };
+}
+fresh();
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const full = it => it.subject + (it.body ? '\n\n' + it.body : '');
+const byId = id => S.items.find(i => i.id === id);
+const shown = () => S.order === 'new' ? [...S.items].reverse() : S.items;
+
+// ---------- modelo: grupos y validación ----------
+function analyse() {
+  const groups = []; const errors = {}; let cur = null;
+  for (const it of S.items) {
+    if (it.action === 'drop') continue;
+    if (it.action === 'squash' || it.action === 'fixup') {
+      if (!cur) { errors[it.id] = 'No hay un commit anterior al que unirlo'; continue; }
+      cur.members.push(it);
+    } else { cur = { head: it, members: [] }; groups.push(cur); }
+  }
+  return { groups, errors };
+}
+const groupOf = (id, groups) => groups.find(g => g.head.id === id || g.members.some(m => m.id === id));
+const hasSquash = g => g.members.some(m => m.action === 'squash');
+const needsNew = g => g.head.action === 'reword' || hasSquash(g);
+function defaultGroupMsg(g) {
+  const base = g.head.msg ?? full(g.head);
+  return [base, ...g.members.filter(m => m.action === 'squash').map(full)].join('\n\n');
+}
+const finalMsg = g => hasSquash(g) ? (g.head.groupMsg ?? defaultGroupMsg(g)) : (g.head.msg ?? full(g.head));
+function setFinalMsg(g, text) { if (hasSquash(g)) g.head.groupMsg = text; else g.head.msg = text; }
+
+function problems() {
+  const { groups, errors } = analyse();
+  const out = [];
+  for (const [id, e] of Object.entries(errors)) out.push({ kind:'err', text:`${byId(+id).hash}: ${e}` });
+  for (const g of groups) if (needsNew(g) && !finalMsg(g).trim()) out.push({ kind:'err', text:`${g.head.hash}: el mensaje está vacío` });
+  if (!groups.length) out.push({ kind:'warn', text:'Se quitan todos los commits: topic quedará en main (e3d91a0)' });
+  const unchanged = S.items.every((it, i) => it.id === ORIG[i].id && it.action === 'pick');
+  if (unchanged) out.push({ kind:'info', text:'Sin cambios: lanzarlo solo reescribiría los commits (Ignore Date) o no haría nada' });
+  return out;
+}
+const canLaunch = () => !problems().some(p => p.kind === 'err');
+
+function plan() {
+  const { groups } = analyse();
+  const lines = []; const todo = []; let n = 0;
+  const groupHeads = new Map(groups.map(g => [g.head.id, g]));
+  for (const it of S.items) {
+    if (it.action === 'drop') { todo.push(`drop ${it.hash} ${it.subject}`); continue; }
+    const g = groupHeads.get(it.id);
+    if (g) {
+      let hash = it.hash;
+      if (needsNew(g)) {
+        n++; hash = `nuevo${n}`;
+        const first = finalMsg(g).split('\n')[0];
+        lines.push(`git commit-tree ${it.hash}^{tree} -p ${it.hash}^ -F <mensaje> → ${hash}   «${first}»`);
+      }
+      todo.push(`${it.action === 'edit' ? 'edit' : 'pick'} ${hash} ${it.subject}`);
+    } else if (it.action === 'squash' || it.action === 'fixup') {
+      todo.push(`fixup ${it.hash} ${it.subject}`);
+    }
+  }
+  return { lines, todo };
+}
+
+// ---------- acciones ----------
+function setAction(id, a) {
+  const it = byId(id); it.action = a;
+  if (a !== 'reword') it.msg = it.msg; // se conserva por si vuelve a reword
+  render();
+}
+function move(id, delta) {
+  // delta en sentido visual (↑ = -1)
+  const vis = shown(); const i = vis.findIndex(x => x.id === id); const j = i + delta;
+  if (j < 0 || j >= vis.length) return;
+  [vis[i], vis[j]] = [vis[j], vis[i]];
+  S.items = S.order === 'new' ? [...vis].reverse() : vis;
+  render();
+}
+function moveTo(id, beforeId) {
+  // coloca id justo antes (visualmente) de beforeId; beforeId null = al final
+  const vis = shown().filter(x => x.id !== id);
+  const k = beforeId == null ? vis.length : vis.findIndex(x => x.id === beforeId);
+  vis.splice(k, 0, byId(id));
+  S.items = S.order === 'new' ? [...vis].reverse() : vis;
+}
+function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 2200); }
+function cancel() { fresh(); render(); toast('Cancelado: vuelve al grafo sin tocar nada'); }
+function launch() {
+  if (!canLaunch()) return;
+  const p = plan();
+  $('modalBox').innerHTML = `<h2>Se lanzaría el rebase</h2>
+    <div class="hint">1. Commits con mensaje nuevo (mismo árbol, padre y autor):</div>
+    <pre class="mono">${esc(p.lines.join('\n') || '(ninguno)')}</pre>
+    <div class="hint">2. <span class="mono">git -c rebase.updateRefs=false … rebase -i --no-autosquash e3d91a0</span> con esta lista (vía <span class="mono">ramal --rebase-todo</span>):</div>
+    <pre class="mono">${esc(p.todo.join('\n'))}</pre>
+    <div style="text-align:right"><button onclick="$('modal').style.display='none'">Cerrar</button></div>`;
+  $('modal').style.display = 'flex';
+}
+
+// ---------- pintado común ----------
+function render() {
+  history.replaceState(null, '', '?variant=' + S.variant);
+  $('vlabel').textContent = `${S.variant} (${VARIANTS[S.variant]})`;
+  $('count').textContent = `${S.items.length} commits`;
+  if (S.scenario === 'merge') { renderMergeDialog(); renderState(); return; }
+  ({ A: renderA, B: renderB, C: renderC })[S.variant]();
+  renderFooter();
+  renderState();
+}
+function renderFooter() {
+  const ps = problems();
+  $('footer').innerHTML = `
+    <span class="hint"><kbd>↑</kbd><kbd>↓</kbd> elegir · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> mover · <kbd>P</kbd> pick <kbd>R</kbd> reword <kbd>E</kbd> edit <kbd>S</kbd> squash <kbd>F</kbd> fixup <kbd>D</kbd> drop · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> lanzar · <kbd>Esc</kbd> cancelar</span>
+    <span class="spacer"></span>
+    ${ps.map(p => `<span class="${p.kind === 'err' ? 'err' : p.kind === 'warn' ? 'warn' : 'hint'}">${p.kind === 'err' ? '⛔' : p.kind === 'warn' ? '⚠' : 'ℹ'} ${esc(p.text)}</span>`).join(' ')}
+    <button onclick="cancel()">Cancelar</button>
+    <button class="primary" ${canLaunch() ? '' : 'disabled'} onclick="launch()">Lanzar rebase</button>`;
+}
+function renderState() {
+  const p = plan();
+  $('statePre').textContent =
+    `variante=${S.variant} orden=${S.order} seleccionado=${byId(S.sel)?.hash}\n\n` +
+    `commit-tree:\n${p.lines.map(l => '  ' + l).join('\n') || '  (ninguno)'}\n\nlista para git:\n${p.todo.map(l => '  ' + l).join('\n')}\n\n` +
+    `problemas:\n${problems().map(x => `  [${x.kind}] ${x.text}`).join('\n') || '  (ninguno)'}`;
+}
+function actionSelect(it) {
+  return `<select class="chip a-${it.action}" onchange="setAction(${it.id}, this.value)" onclick="event.stopPropagation()">
+    ${ACTIONS.map(a => `<option value="${a}" ${a === it.action ? 'selected' : ''}>${LABEL[a]}</option>`).join('')}</select>`;
+}
+function onMsgInput(gHeadId, value) {
+  const { groups } = analyse(); const g = groups.find(x => x.head.id === gHeadId);
+  if (g) setFinalMsg(g, value);
+  renderFooter(); renderState();
+}
+function resetMsg(gHeadId) { const it = byId(gHeadId); it.groupMsg = null; if (it.action === 'reword') it.msg = null; render(); }
+function select(id) { S.sel = id; render(); }
+
+// ---------- Variante A: lista + panel de mensaje ----------
+let dragId = null;
+function renderA() {
+  const { groups, errors } = analyse();
+  const base = `<div class="basebar">${S.order === 'old' ? '▲ se aplica de arriba abajo, sobre <b>main</b> (e3d91a0)' : '▼ el de abajo se aplica primero, sobre <b>main</b> (e3d91a0); squash y fixup se unen al de <b>debajo</b>'}</div>`;
+  const rows = shown().map(it => {
+    const member = it.action === 'squash' || it.action === 'fixup';
+    return `<div class="A-row ${it.id === S.sel ? 'sel' : ''} ${member && !errors[it.id] ? 'member' : ''} ${it.action === 'drop' ? 'dropped' : ''}"
+        draggable="true" data-id="${it.id}" onclick="select(${it.id})">
+      ${member && !errors[it.id] ? `<span class="conn">${S.order === 'old' ? '└' : '┌'}</span>` : ''}
+      <span class="handle" title="Arrastra para reordenar">⠿</span>
+      ${actionSelect(it)}
+      <span class="mono meta">${it.hash}</span>
+      <span class="subj">${esc(it.subject)}</span>
+      ${errors[it.id] ? `<span class="err" title="${esc(errors[it.id])}">⛔</span>` : ''}
+      <span class="meta">${it.author} · ${it.date}</span>
+    </div>`;
+  }).join('');
+  const it = byId(S.sel); const g = groupOf(S.sel, groups);
+  let side;
+  if (it.action === 'drop') side = `<h3>Este commit se quitará</h3><div class="hint">Sus cambios no llegan a la rama. Pulsa <kbd>P</kbd> para recuperarlo.</div><pre class="hint">${esc(full(it))}</pre>`;
+  else if (errors[it.id]) side = `<h3 class="err">${esc(errors[it.id])}</h3><div class="hint">Mueve este commit debajo de otro o cámbialo a pick.</div>`;
+  else if (g && g.head.id !== it.id && it.action === 'fixup') side = `<h3>fixup: se une a «${esc(g.head.subject)}» y su mensaje se descarta</h3><pre class="hint">${esc(full(it))}</pre><button onclick="select(${g.head.id})">Ir al commit resultante</button>`;
+  else if (g && needsNew(g)) {
+    const sq = g.members.filter(m => m.action === 'squash').length, fx = g.members.filter(m => m.action === 'fixup').length;
+    const edited = hasSquash(g) ? g.head.groupMsg != null : g.head.msg != null;
+    side = `<h3>Mensaje del commit resultante</h3>
+      <div class="hint">${hasSquash(g) ? `«${esc(g.head.subject)}» + ${sq} squash${fx ? ` + ${fx} fixup` : ''}` : 'reword'}${edited ? ' · editado' : ''}</div>
+      <textarea id="msg" rows="12" oninput="onMsgInput(${g.head.id}, this.value)">${esc(finalMsg(g))}</textarea>
+      <div>${edited ? `<button onclick="resetMsg(${g.head.id})">Restablecer mensaje</button>` : ''}</div>`;
+  } else side = `<h3>${esc(it.subject)}</h3><div class="hint mono">${it.hash} · ${it.author} · ${it.date} · ${it.files} ficheros</div><pre class="hint">${esc(it.body || '(sin cuerpo)')}</pre><div class="hint">Pulsa <kbd>R</kbd> para cambiar el mensaje${it.action === 'edit' ? '. Con <b>edit</b>, el rebase se para tras aplicar este commit.' : ''}</div>`;
+  $('main').innerHTML = `<div class="A-list">${S.order === 'new' ? '' : base}${rows}${S.order === 'new' ? base : ''}</div><div class="A-side">${side}</div>`;
+  document.querySelectorAll('.A-row').forEach(el => {
+    el.addEventListener('dragstart', () => dragId = +el.dataset.id);
+    el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('dragover'); });
+    el.addEventListener('dragleave', () => el.classList.remove('dragover'));
+    el.addEventListener('drop', e => { e.preventDefault(); if (dragId !== +el.dataset.id) { moveTo(dragId, +el.dataset.id); S.sel = dragId; } render(); });
+  });
+}
+
+// ---------- Variante B: bloques por commit resultante ----------
+function renderB() {
+  const { groups, errors } = analyse();
+  const visGroups = S.order === 'new' ? [...groups].reverse() : groups;
+  const orphans = S.items.filter(i => errors[i.id]);
+  const dropped = S.items.filter(i => i.action === 'drop');
+  const seg = it => `<span class="B-seg">${['pick','reword','edit','drop'].map(a => `<button class="${it.action === a ? 'on' : ''}" onclick="event.stopPropagation(); setAction(${it.id}, '${a}')">${a}</button>`).join('')}</span>`;
+  const card = g => {
+    const membersHtml = (S.order === 'new' ? [...g.members].reverse() : g.members).map(m => `
+      <div class="B-member" draggable="true" data-id="${m.id}" onclick="select(${m.id})">
+        <span class="chip a-${m.action}">${m.action}</span>
+        <span class="mono hint">${m.hash}</span><span class="subj">${esc(m.subject)}</span>
+        <button title="squash conserva su mensaje; fixup lo descarta" onclick="event.stopPropagation(); setAction(${m.id}, '${m.action === 'squash' ? 'fixup' : 'squash'}')">→ ${m.action === 'squash' ? 'fixup' : 'squash'}</button>
+        <button title="Sacar del grupo como commit propio" onclick="event.stopPropagation(); setAction(${m.id}, 'pick')">Sacar</button>
+      </div>`).join('');
+    const msg = needsNew(g)
+      ? `<div class="B-msg"><textarea rows="${Math.min(10, finalMsg(g).split('\n').length + 1)}" onclick="event.stopPropagation()" oninput="onMsgInput(${g.head.id}, this.value)">${esc(finalMsg(g))}</textarea></div>`
+      : `<div class="hint" style="margin-top:4px">${esc(g.head.body || '')}</div>`;
+    return `<div class="B-card ${groupOf(S.sel, groups) === g ? 'sel' : ''}" data-head="${g.head.id}" onclick="select(${g.head.id})">
+      <div class="B-head" draggable="true" data-id="${g.head.id}">
+        <span class="hint">⠿</span><span class="mono hint">${g.head.hash}</span><span class="subj">${esc(g.head.subject)}</span>
+        ${g.head.action === 'edit' ? '<span class="chip a-edit">se para aquí</span>' : ''}
+        ${seg(g.head)}
+      </div>${membersHtml}${msg}</div>`;
+  };
+  let html = `<div class="hint" style="margin-bottom:6px">Cada bloque es un commit de la rama resultante. Arrastra un bloque <b>sobre</b> otro para unirlo (squash); entre dos para reordenar; a la papelera para quitarlo.</div>`;
+  html += `<div class="B-gap" data-before="${visGroups[0]?.head.id ?? ''}"></div>`;
+  visGroups.forEach((g, i) => { html += card(g) + `<div class="B-gap" data-before="${visGroups[i + 1]?.head.id ?? ''}"></div>`; });
+  if (orphans.length) html += `<div class="err">⛔ ${orphans.map(o => esc(o.subject)).join(', ')}: no hay commit anterior al que unirlo <button onclick="${orphans.map(o => `setAction(${o.id},'pick');`).join('')}">Convertir en pick</button></div>`;
+  html += `<div class="B-bin" id="bin">🗑 Quitados (${dropped.length}) ${dropped.map(d => `<div class="dropped" style="margin-top:4px"><span class="mono">${d.hash}</span> <span class="subj">${esc(d.subject)}</span> <button onclick="setAction(${d.id}, 'pick')">Recuperar</button></div>`).join('')}</div>`;
+  html += `<div class="C-base" style="margin-top:12px">● main (e3d91a0) — base</div>`;
+  $('main').innerHTML = `<div class="B-wrap">${html}</div>`;
+
+  document.querySelectorAll('[draggable=true]').forEach(el => el.addEventListener('dragstart', e => { e.stopPropagation(); dragId = +el.dataset.id; }));
+  const dnd = (el, onDrop) => {
+    el.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); el.classList.add('over'); });
+    el.addEventListener('dragleave', () => el.classList.remove('over'));
+    el.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); onDrop(); render(); });
+  };
+  document.querySelectorAll('.B-gap').forEach(el => dnd(el, () => {
+    // reordenar el grupo entero (o un miembro suelto como commit propio)
+    const { groups } = analyse(); const g = groupOf(dragId, groups);
+    const ids = g && g.head.id === dragId ? [g.head.id, ...g.members.map(m => m.id)] : [dragId];
+    if (!(g && g.head.id === dragId)) byId(dragId).action = 'pick';
+    const before = el.dataset.before ? +el.dataset.before : null;
+    if (ids.includes(before)) return;
+    // el grupo destino "before" es una cabeza; colocar todo el bloque antes de él en sentido visual
+    const block = ids.map(byId);
+    let rest = S.items.filter(i => !ids.includes(i.id));
+    if (S.order === 'new') {
+      // visualmente antes = más nuevo: tras el último miembro del grupo before
+      const tg = before == null ? null : groupOf(before, analyse().groups);
+      const lastId = tg ? (tg.members.at(-1)?.id ?? tg.head.id) : null;
+      const k = lastId == null ? 0 : rest.findIndex(i => i.id === lastId) + 1;
+      rest.splice(k, 0, ...block);
+    } else {
+      const k = before == null ? rest.length : rest.findIndex(i => i.id === before);
+      rest.splice(k, 0, ...block);
+    }
+    S.items = rest; S.sel = dragId;
+  }));
+  document.querySelectorAll('.B-card').forEach(el => dnd(el, () => {
+    const target = +el.dataset.head; if (target === dragId) return;
+    const { groups } = analyse(); const g = groupOf(dragId, groups); const tg = groupOf(target, groups);
+    if (g === tg) return;
+    const ids = g && g.head.id === dragId ? [g.head.id, ...g.members.map(m => m.id)] : [dragId];
+    const block = ids.map(byId); block[0].action = 'squash';
+    const rest = S.items.filter(i => !ids.includes(i.id));
+    const lastId = tg.members.at(-1)?.id ?? tg.head.id;
+    rest.splice(rest.findIndex(i => i.id === lastId) + 1, 0, ...block);
+    S.items = rest; S.sel = target;
+  }));
+  dnd($('bin'), () => { byId(dragId).action = 'drop'; });
+}
+
+// ---------- Variante C: antes / después ----------
+function renderC() {
+  const { groups, errors } = analyse();
+  const left = shown().map(it => `
+    <div class="C-row ${it.id === S.sel ? 'sel' : ''} ${it.action === 'drop' ? 'dropped' : ''}" onclick="select(${it.id})">
+      <span class="C-arrows"><button onclick="event.stopPropagation(); move(${it.id}, -1)">▲</button><button onclick="event.stopPropagation(); move(${it.id}, 1)">▼</button></span>
+      <span class="C-seg">${Object.entries(KEYS).map(([k, a]) => `<button class="${k} ${it.action === a ? 'on' : ''}" title="${a}" onclick="event.stopPropagation(); setAction(${it.id}, '${a}')">${k.toUpperCase()}</button>`).join('')}</span>
+      <span class="mono hint">${it.hash}</span><span class="subj">${esc(it.subject)}</span>
+      ${errors[it.id] ? `<span class="err" title="${esc(errors[it.id])}">⛔</span>` : ''}
+    </div>`).join('');
+  const selG = groupOf(S.sel, groups);
+  const node = (g, last) => {
+    const from = [g.head, ...g.members].map(i => i.hash).join(' + ');
+    const body = needsNew(g)
+      ? `<textarea rows="${Math.min(8, finalMsg(g).split('\n').length + 1)}" oninput="onMsgInput(${g.head.id}, this.value)">${esc(finalMsg(g))}</textarea>`
+      : `<div class="t">${esc(g.head.subject)}</div>`;
+    return `<div class="C-node"><div class="C-rail"><div class="dot" style="${g.head.action === 'edit' ? 'background:var(--edit)' : ''}"></div>${last ? '' : '<div class="ln"></div>'}</div>
+      <div class="C-body ${selG === g ? 'sel' : ''}" onclick="select(${g.head.id})">
+        ${body}<div class="hint mono">de ${from}${needsNew(g) ? ' · mensaje nuevo' : ''}${g.head.action === 'edit' ? ' · el rebase se para aquí' : ''}</div></div></div>`;
+  };
+  const res = [...groups].reverse(); // el grafo resultante siempre con el más nuevo arriba
+  const right = `<div class="hint" style="margin-bottom:8px">Resultado: ${groups.length} commits sobre main</div>
+    ${res.map((g, i) => node(g, i === res.length - 1)).join('')}
+    <div class="C-base"><span style="width:18px;text-align:center">●</span> main (e3d91a0)</div>`;
+  $('main').innerHTML = `<div class="C-left"><div class="basebar">Commits originales · ${S.order === 'old' ? 'el de arriba se aplica primero' : 'el de abajo se aplica primero'}</div>${left}</div><div class="C-right">${right}</div>`;
+}
+
+// ---------- escenario: rango con merge ----------
+function renderMergeDialog() {
+  $('footer').innerHTML = '';
+  $('main').innerHTML = `<div style="flex:1"><div class="dialog">
+    <h2>Rebase de topic sobre main</h2>
+    <div>Se reescriben 8 commits de <b>topic</b>.</div>
+    <label><input type="checkbox"> Ignore Date</label>
+    <div class="hint">Reescribe todos los commits del rango con la fecha de hoy.</div>
+    <label style="opacity:.5" title="El rango tiene merges"><input type="checkbox" disabled> Launch Interactive Rebase</label>
+    <div class="banner">⚠ El rango tiene un merge (<span class="mono">9b1e4c2</span> «Merge branch 'fix-ci' into topic»). El rebase interactivo no está disponible; el rebase normal aplana el merge y aplica sus commits uno a uno.</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button onclick="toast('Cancelado')">Cancelar</button><button class="primary" onclick="toast('Se lanzaría git rebase main')">Rebase</button></div>
+  </div></div>`;
+}
+
+// ---------- teclado y barra ----------
+document.addEventListener('keydown', e => {
+  const typing = ['TEXTAREA','INPUT','SELECT'].includes(document.activeElement.tagName);
+  if (e.key === 'Escape') { if (typing) { document.activeElement.blur(); return; } if ($('modal').style.display === 'flex') { $('modal').style.display = 'none'; return; } cancel(); return; }
+  if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); launch(); return; }
+  if (typing || S.scenario === 'merge') { if (!typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) cycle(e.key === 'ArrowLeft' ? -1 : 1); return; }
+  const vis = shown(); const i = vis.findIndex(x => x.id === S.sel);
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault(); const d = e.key === 'ArrowUp' ? -1 : 1;
+    if (e.altKey) move(S.sel, d); else { S.sel = vis[Math.max(0, Math.min(vis.length - 1, i + d))].id; render(); }
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') cycle(e.key === 'ArrowLeft' ? -1 : 1);
+  else if (KEYS[e.key.toLowerCase()] && !e.ctrlKey && !e.altKey) {
+    const a = KEYS[e.key.toLowerCase()]; setAction(S.sel, a);
+    if (a === 'reword' && S.variant !== 'C') setTimeout(() => document.querySelector('textarea')?.focus(), 0);
+  } else if (e.key === 'Enter') { e.preventDefault(); document.querySelector('textarea')?.focus(); }
+});
+function cycle(d) { const ks = Object.keys(VARIANTS); S.variant = ks[(ks.indexOf(S.variant) + d + ks.length) % ks.length]; render(); }
+$('prev').onclick = () => cycle(-1); $('next').onclick = () => cycle(1);
+$('order').onchange = e => { S.order = e.target.value; render(); };
+$('scenario').onchange = e => { S.scenario = e.target.value; render(); };
+$('reset').onclick = () => { fresh(); render(); };
+$('modal').onclick = e => { if (e.target.id === 'modal') $('modal').style.display = 'none'; };
+render();
+</script>
+</body>
+</html>
