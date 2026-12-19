@@ -56,6 +56,12 @@ menu:
   first_parent: "First Parent"
   toggle_shortcodes: "Show gitmoji Shortcodes as Emoji"
   toggle_markdown: "Show Markdown in Messages"
+  dim_merges: "Dim Merges"
+  dim_not_head: "Dim What Is Not in HEAD"
+  combine_labels: "Combine Local and Remote Branches"
+  detail: "Detail"
+  detail_inline: "Inline"
+  detail_bottom: "Bottom"
   repository: "Repository"
   refresh: "Refresh"
   help: "Help"
@@ -258,6 +264,12 @@ detail:
   signature_details: "Fingerprint: %{fingerprint}\nKey: %{key}\nTrust: %{trust}"
   open_link: "Open Link"
   copy_link: "Copy Link"
+  select_commit: "Select a commit"
+  files: "Files"
+  files_tree: "Tree"
+  files_list: "List"
+  # The tooltip of a stash vertex (PRD 02, story 29).
+  vertex_base: "Base: %{commit}"
 
 # The operation in progress: a merge, cherry-pick or revert that git stopped.
 operation:
@@ -297,6 +309,16 @@ command:
   order_topo: "Order Topologically"
   next_stash: "Go to Next Stash"
   previous_stash: "Go to Previous Stash"
+  detail_inline: "Show the Detail Inline"
+  detail_bottom: "Show the Detail at the Bottom"
+  files_tree: "Show Changed Files as a Tree"
+  files_list: "Show Changed Files as a List"
+  previous_row: "Go to the Previous Row"
+  next_row: "Go to the Next Row"
+  go_to_child: "Go to the Child"
+  go_to_parent: "Go to the Parent"
+  go_to_other_child: "Go to Another Child"
+  go_to_second_parent: "Go to the Second Parent"
   # Why a command waits, in its menu entry and when its shortcut is pressed.
   busy: "Wait for the action that is running to end"
 
@@ -444,6 +466,15 @@ prefs:
   show_signature: "Show the signature of a commit in its detail"
   shortcodes: "Show gitmoji shortcodes as emoji"
   markdown: "Show Markdown marks in messages (code, bold, italic, struck)"
+  dim_merges: "Dim merges"
+  dim_not_head: "Dim what is not in HEAD"
+  combine_labels: "Combine local and remote branches"
+  detail_position: "Commit detail"
+  detail_inline: "Inline, under its row"
+  detail_bottom: "At the bottom, under the graph"
+  files: "Changed files"
+  files_tree: "Tree"
+  files_list: "List"
   warning:
     not_valid: "%{value} is not valid; the default is used"
     unknown: "unknown setting"

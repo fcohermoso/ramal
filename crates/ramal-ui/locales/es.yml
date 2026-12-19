@@ -53,6 +53,12 @@ menu:
   first_parent: "First parent"
   toggle_shortcodes: "Mostrar los shortcodes de gitmoji como emoji"
   toggle_markdown: "Mostrar el Markdown de los mensajes"
+  dim_merges: "Atenuar merges"
+  dim_not_head: "Atenuar lo que no es de HEAD"
+  combine_labels: "Combinar ramas locales y remotas"
+  detail: "Detalle"
+  detail_inline: "En línea"
+  detail_bottom: "Abajo"
   repository: "Repositorio"
   refresh: "Actualizar"
   help: "Ayuda"
@@ -249,6 +255,12 @@ detail:
   signature_details: "Huella: %{fingerprint}\nClave: %{key}\nConfianza: %{trust}"
   open_link: "Abrir enlace"
   copy_link: "Copiar enlace"
+  select_commit: "Selecciona un commit"
+  files: "Ficheros"
+  files_tree: "Árbol"
+  files_list: "Lista"
+  # The tooltip of a stash vertex (PRD 02, story 29).
+  vertex_base: "Base: %{commit}"
 
 # La operación en curso: un merge, cherry-pick o revert que git ha detenido.
 operation:
@@ -289,6 +301,16 @@ command:
   next_stash: "Ir al stash siguiente"
   previous_stash: "Ir al stash anterior"
   # Por qué espera un comando, en su entrada de menú y al pulsar su atajo.
+  detail_inline: "Mostrar el detalle en línea"
+  detail_bottom: "Mostrar el detalle abajo"
+  files_tree: "Ver los ficheros cambiados en árbol"
+  files_list: "Ver los ficheros cambiados en lista"
+  previous_row: "Ir a la fila anterior"
+  next_row: "Ir a la fila siguiente"
+  go_to_child: "Ir al hijo"
+  go_to_parent: "Ir al padre"
+  go_to_other_child: "Ir a otro hijo"
+  go_to_second_parent: "Ir al segundo padre"
   busy: "Espera a que termine la acción en marcha"
 
 conflicts:
@@ -429,6 +451,15 @@ prefs:
   show_signature: "Mostrar la firma de un commit en su detalle"
   shortcodes: "Mostrar los shortcodes de gitmoji como emoji"
   markdown: "Mostrar las marcas de Markdown de los mensajes (código, negrita, cursiva, tachado)"
+  dim_merges: "Atenuar merges"
+  dim_not_head: "Atenuar lo que no es de HEAD"
+  combine_labels: "Combinar ramas locales y remotas"
+  detail_position: "Detalle de commit"
+  detail_inline: "En línea, bajo su fila"
+  detail_bottom: "Abajo, bajo el grafo"
+  files: "Ficheros cambiados"
+  files_tree: "Árbol"
+  files_list: "Lista"
   warning:
     not_valid: "%{value} no es válido; se usa el valor por defecto"
     unknown: "ajuste desconocido"

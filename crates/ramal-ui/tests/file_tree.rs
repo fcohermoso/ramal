@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use ramal_git::{ChangeKind, ChangedFile, Lines};
-use ramal_ui::file_tree::{FileTree, TreeRow};
+use ramal_ui::file_tree::{FileTree, TreeRow, list_rows};
 
 fn file(path: &str, added: u32, deleted: u32) -> ChangedFile {
     ChangedFile {
@@ -106,4 +106,60 @@ fn folder_rows_carry_their_full_path_to_collapse_them() {
         })
         .collect();
     assert_eq!(folders, ["docs", "src", "src/ui"]);
+}
+
+#[test]
+fn chains_of_only_children_are_compacted_into_one_row() {
+    let files = vec![
+        file("crates/ramal-ui/src/lib.rs", 1, 0),
+        file("crates/ramal-ui/Cargo.toml", 1, 0),
+        file("a/b/c/d.txt", 2, 2),
+    ];
+    let tree = FileTree::new(&files);
+    assert_eq!(
+        render(&tree.rows(&HashSet::new()), &files),
+        [
+            "v a/b/c/ +2 -2",
+            "  d.txt",
+            "v crates/ramal-ui/ +2 -0",
+            "  v src/ +1 -0",
+            "    lib.rs",
+            "  Cargo.toml",
+        ]
+    );
+}
+
+#[test]
+fn a_compacted_folder_collapses_by_the_path_of_its_last_folder() {
+    let files = vec![file("a/b/c/d.txt", 2, 2), file("e.txt", 1, 0)];
+    let tree = FileTree::new(&files);
+    let rows = tree.rows(&HashSet::new());
+    let TreeRow::Folder { path, .. } = &rows[0] else {
+        panic!("{rows:?}");
+    };
+    assert_eq!(path, "a/b/c");
+    let collapsed = HashSet::from(["a/b/c".to_string()]);
+    assert_eq!(
+        render(&tree.rows(&collapsed), &files),
+        ["> a/b/c/ +2 -2", "e.txt"]
+    );
+}
+
+#[test]
+fn the_list_has_every_file_by_its_path_with_its_folder_apart() {
+    let files = sample();
+    let list: Vec<(String, String, usize)> = list_rows(&files)
+        .into_iter()
+        .map(|r| (r.folder, r.name, r.file))
+        .collect();
+    assert_eq!(
+        list,
+        [
+            ("docs/".to_string(), "a.md".to_string(), 3),
+            (String::new(), "README.md".to_string(), 0),
+            ("src/".to_string(), "Graph.rs".to_string(), 4),
+            ("src/".to_string(), "lib.rs".to_string(), 2),
+            ("src/ui/".to_string(), "view.rs".to_string(), 1),
+        ]
+    );
 }

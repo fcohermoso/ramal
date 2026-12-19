@@ -3,8 +3,8 @@
 //! the user wrote by hand.
 
 use ramal_core::settings::{
-    DateFormat, DateType, GraphStyle, LanguageChoice, MessageSettings, Settings, SettingsFile,
-    ThemeChoice, VisibleColumns,
+    DateFormat, DateType, DetailPosition, FileView, GraphStyle, LanguageChoice, MessageSettings,
+    Presentation, Settings, SettingsFile, ThemeChoice, VisibleColumns,
 };
 
 struct Fixture {
@@ -53,6 +53,13 @@ fn changed() -> Settings {
             shortcodes: false,
             markdown: false,
         },
+        presentation: Presentation {
+            dim_merges: true,
+            dim_not_head: true,
+            combine_labels: false,
+            detail: DetailPosition::Bottom,
+            files: FileView::List,
+        },
     }
 }
 
@@ -73,6 +80,10 @@ fn without_a_file_every_setting_has_neos_default() {
     assert_eq!(s.language, LanguageChoice::System);
     assert!(s.columns.date && s.columns.author && s.columns.commit);
     assert!(s.messages.signature && s.messages.shortcodes && s.messages.markdown);
+    let p = s.presentation;
+    assert!(!p.dim_merges && !p.dim_not_head && p.combine_labels);
+    assert_eq!(p.detail, DetailPosition::Inline);
+    assert_eq!(p.files, FileView::Tree);
     assert!(!f.file.path().exists(), "reading writes nothing");
 }
 
@@ -113,6 +124,13 @@ commit = false
 signature = false
 shortcodes = false
 markdown = false
+
+[presentation]
+dim_merges = true
+dim_not_head = true
+combine_labels = false
+detail = "bottom"
+files = "list"
 "##
     );
 }

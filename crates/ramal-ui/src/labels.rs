@@ -4,7 +4,9 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use ramal_core::History;
 use ramal_core::settings::DateFormat;
-use ramal_git::RefKind;
+use std::collections::BTreeMap;
+
+use ramal_git::{RefKind, Upstream};
 use rust_i18n::t;
 
 use crate::i18n::t_count;
@@ -24,6 +26,57 @@ pub struct RefLabel {
     pub text: String,
     /// The branch HEAD is on, drawn in bold (story 13).
     pub current: bool,
+    /// A local branch whose upstream is on the same commit: one label for
+    /// both (PRD 02, story 30).
+    pub paired: Option<Paired>,
+}
+
+/// The upstream that shares the label of a local branch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Paired {
+    /// `origin/main`, the remote branch its menu acts on.
+    pub name: String,
+    /// `origin` when the branch has the same name there, else `origin/fix-1`.
+    pub shown: String,
+}
+
+impl RefLabel {
+    /// What the label says: `main ⇅ origin` for a combined one.
+    pub fn shown(&self) -> String {
+        match &self.paired {
+            Some(p) => format!("{} ⇅ {}", self.text, p.shown),
+            None => self.text.clone(),
+        }
+    }
+}
+
+/// Each local branch whose upstream (by `upstreams`) is among `labels` takes
+/// it into its own label (PRD 02, story 30). A local upstream never pairs.
+pub fn combine(mut labels: Vec<RefLabel>, upstreams: &BTreeMap<String, Upstream>) -> Vec<RefLabel> {
+    let remotes: Vec<String> = labels
+        .iter()
+        .filter(|r| r.kind == LabelKind::Remote)
+        .map(|r| r.text.clone())
+        .collect();
+    let mut taken = Vec::new();
+    for l in labels.iter_mut().filter(|l| l.kind == LabelKind::Branch) {
+        let Some(up) = upstreams.get(&l.text).filter(|u| !u.is_local()) else {
+            continue;
+        };
+        let name = up.name().to_string();
+        if !remotes.contains(&name) {
+            continue;
+        }
+        let shown = if up.branch == l.text {
+            up.remote.clone()
+        } else {
+            name.clone()
+        };
+        taken.push(name.clone());
+        l.paired = Some(Paired { name, shown });
+    }
+    labels.retain(|r| !(r.kind == LabelKind::Remote && taken.contains(&r.text)));
+    labels
 }
 
 /// Labels of `row`: the current branch first, then the other branches,
@@ -44,6 +97,7 @@ pub fn row_labels(h: &History, row: usize, remote_heads: bool) -> Vec<RefLabel> 
             },
             current: r.kind == RefKind::Branch && current == Some(r.name.as_str()),
             text: r.name.clone(),
+            paired: None,
         })
         .collect();
     // Stable: refs_at already groups by kind in git's order.

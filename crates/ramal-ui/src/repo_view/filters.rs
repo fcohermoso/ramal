@@ -601,6 +601,12 @@ impl RepoView {
             self.build_message(cx);
             self.load_signature(cx);
         }
+        // The detail moves between its row and the bottom (PRD 02, story 31).
+        if old.presentation.detail != s.presentation.detail
+            && let Some(ix) = self.open.as_ref().and_then(|o| self.item_of(o.target))
+        {
+            self.list.remeasure_items(ix..ix + 1);
+        }
         let pages = |c: &ViewConfig| (c.history.initial, c.history.more);
         if pages(&old) != pages(&self.config) {
             self.changed(Change::Refs, cx);
