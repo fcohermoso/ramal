@@ -86,6 +86,21 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] Botones Fetch, Pull y Push, y Continuar, Saltar y Abortar de la barra de operación en curso: igual que en la v0.2; Continuar con conflictos dice cuántos quedan.
   - [ ] Textos en español completos en los tooltips y en el aviso.
 
+- [ ] **Paleta de comandos** (corte 2, [#100](https://github.com/fcohermoso/ramal/issues/100)):
+  - [ ] Ctrl+Shift+P y Ver → "Paleta de comandos…" abren un diálogo centrado con el campo enfocado, con el foco en la lista, en el detalle, en la vista de diff y en la pantalla de bienvenida. Esc borra lo escrito y, con el campo vacío, cierra; clic fuera también cierra.
+  - [ ] Sin pestañas: solo el grupo Global (Abrir carpeta, Preferencias, Acerca de, web, Salir); sin Cerrar pestaña ni cambiar de pestaña.
+  - [ ] Con un repo: Global, Repositorio (Actualizar, Fetch, Pull, Push, mostrar u ocultar remotas, tags, stashes y `origin/HEAD`, órdenes, first parent, estilo del grafo, shortcodes, Markdown, "Ir a rama o tag…", stash siguiente y anterior). Fetch no sale sin remotos; Pull, sin upstream.
+  - [ ] Abrir el detalle de un commit (o su menú) y abrir la paleta: sale "Commit seleccionado «asunto»" con las entradas de su menú; cada una abre el mismo diálogo que desde el menú. Con el detalle de un stash o de los cambios sin confirmar, ese grupo no sale.
+  - [ ] Con un merge parado: grupo "Operación en curso" con Continuar y Abortar (sin Saltar); con conflictos, Continuar sale atenuado con "Resuelve primero…"; Checkout, Cherry Pick, Revert y Pull salen atenuados con "Hay un merge en curso". Las filas atenuadas no se pueden elegir ni con Enter ni con clic.
+  - [ ] Con una acción en marcha (un fetch lento), las escrituras salen atenuadas con "Espera a que termine la acción en marcha".
+  - [ ] Cada fila muestra su atajo a la derecha (Ctrl+R, Ctrl+O, Ctrl+W, Ctrl+, , Ctrl+S, Ctrl+Shift+S, Ctrl+Tab, Ctrl+Shift+Tab).
+  - [ ] Filtro: "cherry-pick", "reset", "stash", "fetch" encuentran sus comandos; "pestana" encuentra "Cerrar pestaña" (sin tilde) y "close tab" también (en inglés); dos palabras ("copiar hash") tienen que estar las dos. Sin coincidencias: "Ningún comando coincide".
+  - [ ] Recientes: tras lanzar 6 comandos distintos desde la paleta, salen arriba los 5 últimos, el más nuevo primero y sin repetirse en su grupo. Se recuerdan al cerrar y reabrir Ramal (`state.json`, `recent_commands`). Un reciente que ahora no aplica no sale.
+  - [ ] Ctrl+Tab y Ctrl+Shift+Tab (y "Pestaña siguiente/anterior" en la paleta) cambian de pestaña dando la vuelta; con una sola pestaña no salen.
+  - [ ] "Ir a rama o tag…": la lista pasa a Ramas (la actual primero), Ramas remotas y Tags, sin `origin/HEAD`; con las remotas o los tags ocultos no salen. Elegir una abre el detalle de su commit y lo centra.
+  - [ ] Con un repo grande, una rama o tag muy antiguo (fuera de lo cargado) se encuentra tras cargar el resto; con el filtro en una sola rama, una rama que no alcanza dice "<rama> no está en el filtro actual".
+  - [ ] Textos en español completos (grupos, placeholder, filas, avisos).
+
 - [ ] **Qué se carga:**
   - [ ] El combobox de ramas marca varias a la vez: "Todas" desmarca las demás, y desmarcarlo todo vuelve a "Todas". El resumen dice p. ej. "main, release/* +2". El filtro se aplica al cerrar la lista.
   - [ ] "Rama actual" sigue a HEAD: tras un checkout desde la terminal, la historia es la de la rama nueva; con HEAD desenganchado, la de HEAD.
@@ -124,6 +139,20 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] **Padres enlazados:** en el detalle, los padres son hashes cortos azules con su asunto en un tooltip; un clic selecciona el padre con su detalle. En un repo grande con un padre lejano (el de un merge antiguo), carga lo que haga falta hasta encontrarlo.
   - [ ] **Teclado con el detalle abierto:** ↑/↓ van a la fila anterior y siguiente sin cerrarlo (también a la fila de cambios sin confirmar); Ctrl+↓ va al primer padre y Ctrl+↑ al hijo por primer padre (desde HEAD, a los cambios sin confirmar); Ctrl+Shift+↓ va al segundo padre de un merge; Ctrl+Shift+↑, a otro hijo si hay varios. Con el foco en un campo de un diálogo o en el divisor, las flechas no mueven la selección.
   - [ ] Textos en español completos (menú Ver, Preferencias, panel, conmutador, tooltips).
+- [ ] **Operación en curso con rebase** (corte 8, [#106](https://github.com/fcohermoso/ramal/issues/106)). Prepara un repo con `main` y `topic` (3 commits de otro autor) que chocan en el mismo fichero, `origin/main` = `main`, y lanza cada caso **desde la terminal**, con Ramal abierto.
+  - [ ] `git rebase origin/main` en `topic`: la barra dice "Rebase de topic sobre origin/main · 1 de 3", con Continuar (desactivado mientras haya conflictos, con "Resuelve 1 conflicto para continuar"), "Continuar con otro mensaje…", Saltar y Abortar. Los conflictos salen en "En conflicto" como en la v0.2.
+  - [ ] Resolver y Continuar: pasa a "2 de 3" sin abrir ningún editor ni ventana de consola. Saltar: pasa a "3 de 3". Abortar pide confirmación ("La rama vuelve a donde estaba antes del rebase") y deja `topic` como estaba.
+  - [ ] Durante el rebase, checkout, merge, cherry-pick, reset, pull y stash están desactivados con "Hay un rebase en curso".
+  - [ ] Resolver y "Continuar con otro mensaje…": el diálogo trae el mensaje del commit parado; Intro añade una línea y Ctrl+Intro continúa. El commit lleva el mensaje escrito (también una línea que empieza por `#`) y conserva el autor (`git log --format=%an`).
+  - [ ] `git rebase -i HEAD~2` cambiando el primer `pick` por `edit`: la barra dice "Parado para editar «asunto»". "Continuar con otro mensaje…" cambia el mensaje de ese commit sin cambiar el autor y sigue con el rebase.
+  - [ ] `git rebase --apply origin/main` (backend antiguo): la misma barra con "n de m", sin "Continuar con otro mensaje…".
+  - [ ] `git format-patch` de `topic` y `git am -3 0*.patch` en `main`: "Aplicando parches (git am) · 1 de 3", con Continuar, Saltar y Abortar.
+  - [ ] `git merge --squash topic`: "Squash sin confirmar", sin Saltar. Resolver y Continuar crea un commit de un padre, sin líneas `# Conflicts`. Abortar pide confirmación y deja el árbol limpio. Escribiendo a mano `Squash de topic en main` como primera línea de `.git/SQUASH_MSG`, la barra dice "Squash de topic en main".
+  - [ ] `git cherry-pick -n topic~2`: "Cherry-pick de «topic 1» sin commit", sin Saltar; Continuar confirma con el mensaje del commit.
+  - [ ] `git cherry-pick -n main..topic` (para en un conflicto): solo Abortar, con "Termínalo en la terminal".
+  - [ ] "Continuar con otro mensaje…" también en un merge, un cherry-pick y un revert parados: el commit lleva el mensaje escrito; el del cherry-pick conserva el autor.
+  - [ ] Con Ramal instalado en `C:\Program Files\Ramal` (ruta con espacio), "Continuar con otro mensaje…" funciona igual.
+  - [ ] Textos en español completos (títulos, botones, diálogo, motivos y confirmaciones).
 
 ## macOS, pendiente
 

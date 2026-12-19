@@ -5849,7 +5849,10 @@ version = "0.2.0"
 dependencies = [
  "async-channel",
  "ramal-core",
+ "ramal-git",
+ "ramal-test-support",
  "ramal-ui",
+ "tempfile",
  "winresource",
 ]
 

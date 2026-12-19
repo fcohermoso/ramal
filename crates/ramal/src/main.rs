@@ -4,7 +4,9 @@
 //!
 //! Started by git or ssh as their askpass, or as `ramal --askpass
 //! <question>`, it opens no window: it asks the running Ramal and prints
-//! the answer (PRD 01, "Credenciales").
+//! the answer (PRD 01, "Credenciales"). As `ramal --rebase-todo …`, git's
+//! editor, it copies a list or a message over the file git gives (PRD 02,
+//! "Operación en curso").
 
 // Without a console window. Debug builds keep it, for the panics.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -14,11 +16,15 @@ use std::path::PathBuf;
 
 use ramal_core::askpass::{self, Askpass};
 use ramal_core::instance::{self, Instance};
+use ramal_core::rebase_todo;
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     if askpass::is_askpass(&args) {
         std::process::exit(askpass::run(&args));
+    }
+    if rebase_todo::is_rebase_todo(&args) {
+        std::process::exit(rebase_todo::run(&args));
     }
     let paths: Vec<PathBuf> = args
         .into_iter()

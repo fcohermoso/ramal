@@ -29,6 +29,10 @@ impl RepoView {
     /// Selects `target` and shows its detail: in the list, centred if the
     /// preferences say so and `centre`; else only scrolled into view.
     pub(super) fn select_row(&mut self, target: Target, centre: bool, cx: &mut Context<Self>) {
+        // Showing the detail selects its row for the commands (PRD 02, story 10).
+        if let Some(s) = self.selection_of(target) {
+            self.selection = Some(s);
+        }
         if self.open.as_ref().is_some_and(|o| o.target == target) {
             self.reveal(target);
             return;

@@ -12,6 +12,7 @@ pub mod instance;
 pub mod lineage;
 mod loader;
 pub mod message;
+pub mod rebase_todo;
 mod refresh;
 mod session;
 pub mod settings;

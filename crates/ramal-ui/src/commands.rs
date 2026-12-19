@@ -1,9 +1,9 @@
 //! The commands of Ramal (ADR 0005, PRD 02 story 15): each one is a gpui
 //! action without parameters that acts on the active tab and its
 //! selection, and one table gives its label, its group, its keywords and
-//! whether it can run now. Menus, shortcuts and (in the next cut) the
-//! palette ask the same table, so a blocked command gives the same reason
-//! everywhere.
+//! whether it can run now. Menus, shortcuts and the palette
+//! ([`crate::palette`]) ask the same table, so a blocked command gives the
+//! same reason everywhere.
 //!
 //! Whether a command can run is decided on [`Facts`], a plain snapshot of
 //! the window, so it is tested without one.
@@ -116,6 +116,11 @@ commands! {
     Quit: Global, "menu.quit", ["exit", "quit"];
     About: Global, "menu.about", ["about", "version"];
     OpenWebsite: Global, "menu.website", ["github", "website", "help"];
+    // The palette (PRD 02, stories 9-11): it opens itself, never lists
+    // itself, and goes to another tab or to a ref.
+    OpenCommandPalette: Global, "palette.open", ["command", "palette"];
+    NextTab: Global, "palette.next_tab", ["tab", "next", "switch"];
+    PreviousTab: Global, "palette.previous_tab", ["tab", "previous", "switch"];
     // Repository.
     Refresh: Repository, "menu.refresh", ["refresh", "reload"];
     Fetch: Repository, "fetch.button", ["fetch"];
@@ -146,6 +151,7 @@ commands! {
     OrderByAuthorDate: Repository, "command.order_author_date", ["order", "sort", "author", "--author-date-order"];
     OrderTopologically: Repository, "command.order_topo", ["order", "sort", "topological", "--topo-order"];
     ToggleFirstParent: Repository, "menu.first_parent", ["first-parent", "--first-parent", "mainline", "merges"];
+    GoToRef: Repository, "palette.go_to_ref", ["go", "branch", "tag", "ref", "checkout"];
     NextStash: Repository, "command.next_stash", ["stash", "next"];
     PreviousStash: Repository, "command.previous_stash", ["stash", "previous"];
     // The commit selected.
@@ -194,6 +200,7 @@ commands! {
     CleanUntracked: Uncommitted, "uncommitted.clean", ["clean", "untracked"];
     // The operation in progress.
     ContinueOperation: Operation, "operation.continue", ["continue"];
+    ContinueWithMessage: Operation, "operation.continue_message", ["continue", "message", "reword", "amend"];
     SkipOperation: Operation, "operation.skip", ["skip"];
     AbortOperation: Operation, "operation.abort", ["abort"];
 }
@@ -231,6 +238,7 @@ impl Command {
                     | Command::DetailBottom
                     | Command::FilesAsTree
                     | Command::FilesAsList
+                    | Command::GoToRef
             )
     }
 
@@ -263,6 +271,9 @@ impl Command {
         matches!(
             self,
             Refresh
+                | NextTab
+                | PreviousTab
+                | GoToRef
                 | ToggleRemotes
                 | NextStash
                 | PreviousStash
@@ -327,6 +338,12 @@ impl Blocked {
             Blocked::Operation(OperationKind::Merge) => tr!("operation.blocked.merge"),
             Blocked::Operation(OperationKind::CherryPick) => tr!("operation.blocked.cherry_pick"),
             Blocked::Operation(OperationKind::Revert) => tr!("operation.blocked.revert"),
+            Blocked::Operation(OperationKind::Rebase) => tr!("operation.blocked.rebase"),
+            Blocked::Operation(OperationKind::Am) => tr!("operation.blocked.am"),
+            Blocked::Operation(OperationKind::Squash) => tr!("operation.blocked.squash"),
+            Blocked::Operation(OperationKind::CherryPickNoCommit) => {
+                tr!("operation.blocked.cherry_pick")
+            }
             Blocked::Busy => tr!("command.busy"),
             Blocked::Conflicts(n) => t_count!("operation.resolve_first", n).into(),
         }
@@ -366,10 +383,17 @@ pub struct RemoteFacts {
 pub struct Facts {
     /// There is a tab.
     pub tabs: bool,
+    /// There is a tab besides the active one.
+    pub other_tabs: bool,
     /// The active tab has a repo open.
     pub repo: bool,
     pub busy: bool,
     pub operation: Option<OperationKind>,
+    /// The operation can only be aborted: a sequence of `cherry-pick -n`
+    /// started outside Ramal (PRD 02, story 53).
+    pub abort_only: bool,
+    /// The operation can go on with another message (story 51).
+    pub reword: bool,
     /// Files in conflict.
     pub conflicts: usize,
     pub remotes: bool,
@@ -393,12 +417,15 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     use Command::*;
     let sel = facts.selected;
     let applies = match command {
-        OpenFolder | OpenPreferences | Quit | About | OpenWebsite | ToggleGraphStyle
-        | ToggleShortcodes | ToggleMarkdown | ToggleDimMerges | ToggleDimNotHead
-        | ToggleCombineLabels | DetailInline | DetailBottom | FilesAsTree | FilesAsList => {
+        OpenFolder | OpenPreferences | Quit | About | OpenWebsite | OpenCommandPalette
+        | ToggleGraphStyle | ToggleShortcodes | ToggleMarkdown | ToggleDimMerges
+        | ToggleDimNotHead | ToggleCombineLabels | DetailInline | DetailBottom | FilesAsTree
+        | FilesAsList => {
             return Available;
         }
         CloseTab => facts.tabs,
+        NextTab | PreviousTab => facts.other_tabs,
+        GoToRef => facts.repo,
         Refresh | ToggleRemotes | NextStash | PreviousStash => facts.repo,
         ToggleTags | ToggleStashes | ToggleRemoteHead | OrderByCommitDate | OrderByAuthorDate
         | OrderTopologically | ToggleFirstParent => facts.repo,
@@ -432,8 +459,10 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         CleanUntracked => sel == Some(Selected::Uncommitted) && facts.untracked > 0,
         SelectPreviousRow | SelectNextRow | GoToChild | GoToParent | GoToOtherChild
         | GoToSecondParent => facts.repo && facts.detail,
-        ContinueOperation | AbortOperation => facts.operation.is_some(),
-        SkipOperation => facts.operation.is_some_and(OperationKind::can_skip),
+        ContinueOperation => facts.operation.is_some() && !facts.abort_only,
+        ContinueWithMessage => facts.operation.is_some() && facts.reword,
+        AbortOperation => facts.operation.is_some(),
+        SkipOperation => facts.operation.is_some_and(OperationKind::can_skip) && !facts.abort_only,
     };
     if !applies {
         return NotApplicable;
@@ -446,7 +475,7 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     {
         return Availability::Blocked(Blocked::Operation(kind));
     }
-    if command == ContinueOperation && facts.conflicts > 0 {
+    if matches!(command, ContinueOperation | ContinueWithMessage) && facts.conflicts > 0 {
         return Availability::Blocked(Blocked::Conflicts(facts.conflicts));
     }
     if facts.busy {

@@ -12,10 +12,10 @@ use crate::commands::{
 };
 use crate::i18n::tr;
 use crate::{
-    About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, OrderByAuthorDate,
-    OrderByCommitDate, OrderTopologically, PreviousStash, Quit, Refresh, ToggleFirstParent,
-    ToggleGraphStyle, ToggleMarkdown, ToggleRemoteHead, ToggleRemotes, ToggleShortcodes,
-    ToggleStashes, ToggleTags,
+    About, CloseTab, NextStash, NextTab, OpenCommandPalette, OpenFolder, OpenPreferences,
+    OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically, PreviousStash,
+    PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
+    ToggleRemoteHead, ToggleRemotes, ToggleShortcodes, ToggleStashes, ToggleTags,
 };
 use ramal_core::LogOrder;
 
@@ -96,6 +96,8 @@ pub fn menus_with(v: ViewChecks, messages: MessageSettings, p: Presentation) -> 
     all.extend([
         Menu::new(tr!("menu.file")).items(file),
         Menu::new(tr!("menu.view")).items([
+            MenuItem::action(tr!("palette.open"), OpenCommandPalette),
+            MenuItem::separator(),
             MenuItem::action(tr!("menu.toggle_remotes"), ToggleRemotes).checked(v.remotes),
             MenuItem::action(tr!("menu.toggle_tags"), ToggleTags).checked(v.tags),
             MenuItem::action(tr!("menu.toggle_stashes"), ToggleStashes).checked(v.stashes),
@@ -167,6 +169,10 @@ pub(crate) fn init(cx: &mut App) {
             GoToSecondParent,
             Some(GRAPH),
         ),
+        // PRD 02, stories 9 and 10.
+        KeyBinding::new(key("cmd-shift-p", "ctrl-shift-p"), OpenCommandPalette, None),
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
     ]);
     tick(MessageSettings::default(), Presentation::default(), cx);
 }

@@ -36,6 +36,7 @@ fn sample() -> AppState {
             stash_untracked: false,
             pull_no_ff: true,
         },
+        recent_commands: vec!["ramal::Fetch".to_string(), "ramal::Refresh".to_string()],
         ..AppState::default()
     };
     s.recents.opened(Path::new("/repos/a"));

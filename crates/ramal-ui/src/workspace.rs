@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use gpui_kit::base::Selectable as _;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::spinner::Spinner;
@@ -24,6 +25,7 @@ use ramal_git::{Git, GitError, Repo};
 use crate::commands::{self, Command, Facts};
 use crate::i18n::{error_text, format_number, tr, warning_text};
 use crate::menus;
+use crate::palette::{self, PaletteView, RefChoice};
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
 
@@ -484,12 +486,75 @@ impl Workspace {
     /// What the commands need to know (ADR 0005): of the active tab, if
     /// there is one.
     pub fn command_facts(&self, cx: &App) -> Facts {
-        match self.active_view() {
+        let facts = match self.active_view() {
             Some(v) => v.read(cx).command_facts(),
             None => Facts {
                 tabs: !self.tabs.is_empty(),
                 ..Facts::default()
             },
+        };
+        Facts {
+            other_tabs: self.tabs.len() > 1,
+            ..facts
+        }
+    }
+
+    /// The palette of commands (PRD 02, story 9), on the refs of the active
+    /// tab with `refs` ("Go to Branch or Tag…", story 11). Only one dialog
+    /// at a time.
+    fn open_palette(&mut self, refs: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let facts = self.command_facts(cx);
+        let recent = palette::recent(&self.state.recent_commands);
+        let sections = palette::sections(&facts, &recent);
+        let subject = self
+            .active_view()
+            .and_then(|v| v.read(cx).selected_subject());
+        let ws = cx.entity().downgrade();
+        let view = cx.new(|cx| PaletteView::new(ws, sections, subject, window, cx));
+        if refs {
+            let choices = self.ref_choices(cx);
+            view.update(cx, |p, cx| p.show_refs(choices, window, cx));
+        }
+        let shown = view.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.w(px(640.)).close_button(false).child(shown.clone())
+        });
+        view.update(cx, |p, cx| p.focus(window, cx));
+    }
+
+    /// A command launched from the palette goes first in "Recent".
+    pub(crate) fn remember_command(&mut self, command: Command) {
+        palette::remember(&mut self.state.recent_commands, command);
+        self.save();
+    }
+
+    /// The refs of the active tab, for "Go to Branch or Tag…".
+    pub(crate) fn ref_choices(&self, cx: &App) -> Vec<RefChoice> {
+        self.active_view()
+            .map(|v| v.read(cx).ref_choices())
+            .unwrap_or_default()
+    }
+
+    /// Selects a ref chosen in the palette in the graph of the active tab.
+    pub(crate) fn go_to_ref(&mut self, choice: RefChoice, window: &mut Window, cx: &mut App) {
+        if let Some(v) = self.active_view() {
+            v.update(cx, |v, cx| v.go_to_ref(choice, window, cx));
+        }
+    }
+
+    /// The next tab, or the previous one, round the end.
+    fn switch_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let n = self.tabs.len();
+        if let Some(i) = self.active.filter(|_| n > 1) {
+            let next = if forward {
+                (i + 1) % n
+            } else {
+                (i + n - 1) % n
+            };
+            self.activate(next, window, cx);
         }
     }
 
@@ -526,6 +591,10 @@ impl Workspace {
             }
             Command::About => Self::show_about(window, cx),
             Command::OpenWebsite => cx.open_url(menus::WEBSITE),
+            Command::OpenCommandPalette => self.open_palette(false, window, cx),
+            Command::GoToRef => self.open_palette(true, window, cx),
+            Command::NextTab => self.switch_tab(true, window, cx),
+            Command::PreviousTab => self.switch_tab(false, window, cx),
             Command::ToggleGraphStyle => self.toggle_graph_style(window, cx),
             Command::ToggleShortcodes => {
                 self.toggle_message(|m| m.shortcodes = !m.shortcodes, window, cx);
