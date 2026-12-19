@@ -33,12 +33,10 @@ pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 pub use commands::{
     About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, OrderByAuthorDate,
     OrderByCommitDate, OrderTopologically, PreviousStash, Quit, Refresh, ToggleFirstParent,
-    ToggleGraphStyle, ToggleRemoteHead, ToggleRemotes, ToggleStashes, ToggleTags,
+    ToggleGraphStyle, ToggleMarkdown, ToggleRemoteHead, ToggleRemotes, ToggleShortcodes,
+    ToggleStashes, ToggleTags,
 };
 pub use menus::menus;
-
-// The options of View added by cut 7; the table takes them next.
-actions!(ramal, [ToggleShortcodes, ToggleMarkdown]);
 
 /// The shortcuts and menus of Ramal. Called once at startup (and by tests).
 pub fn init(cx: &mut App) {

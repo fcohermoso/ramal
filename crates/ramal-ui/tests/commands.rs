@@ -106,9 +106,10 @@ fn without_a_repo_only_the_global_commands_apply() {
         let a = availability(s.command, &none);
         let expected = match s.command {
             Command::CloseTab => Availability::NotApplicable,
-            _ if s.group == Group::Global || s.command == Command::ToggleGraphStyle => {
+            Command::ToggleGraphStyle | Command::ToggleShortcodes | Command::ToggleMarkdown => {
                 Availability::Available
             }
+            _ if s.group == Group::Global => Availability::Available,
             _ => Availability::NotApplicable,
         };
         assert_eq!(a, expected, "{:?}", s.command);
@@ -383,6 +384,29 @@ fn the_options_of_view_need_a_repo_and_never_wait() {
             ..repo_facts(None)
         };
         assert_eq!(availability(c, &stuck), Availability::Available, "{c:?}");
+    }
+}
+
+#[test]
+fn how_messages_show_is_a_preference_of_the_app() {
+    for c in [Command::ToggleShortcodes, Command::ToggleMarkdown] {
+        assert!(TABLE.iter().any(|s| s.command == c), "{c:?}");
+        assert_eq!(c.group(), Group::Repository, "{c:?}");
+        assert!(c.app_wide(), "{c:?}");
+        assert_eq!(
+            availability(c, &Facts::default()),
+            Availability::Available,
+            "{c:?}"
+        );
+        let stuck = Facts {
+            busy: true,
+            operation: Some(OperationKind::Merge),
+            ..repo_facts(None)
+        };
+        assert_eq!(availability(c, &stuck), Availability::Available, "{c:?}");
+    }
+    for c in VIEW_OPTIONS {
+        assert!(!c.app_wide(), "{c:?}");
     }
 }
 

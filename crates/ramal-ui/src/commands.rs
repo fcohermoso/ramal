@@ -123,6 +123,10 @@ commands! {
     Push: Repository, "sync.push", ["push"];
     ToggleRemotes: Repository, "menu.toggle_remotes", ["remote", "branches"];
     ToggleGraphStyle: Repository, "menu.toggle_graph_style", ["graph", "style"];
+    // How messages show (PRD 02, stories 46 and 47): preferences of the
+    // app, like the graph style.
+    ToggleShortcodes: Repository, "menu.toggle_shortcodes", ["gitmoji", "emoji", "shortcodes", "messages"];
+    ToggleMarkdown: Repository, "menu.toggle_markdown", ["markdown", "messages", "bold", "code"];
     // What the tab loads (PRD 02, stories 18-23): the options of View. The
     // order is one command per value, as the table has no parameters.
     ToggleTags: Repository, "menu.toggle_tags", ["tags", "show", "hide", "view"];
@@ -192,6 +196,16 @@ impl Command {
 
     pub fn group(self) -> Group {
         self.spec().group
+    }
+
+    /// Whether the window runs it, not the active tab: the global commands
+    /// and the preferences that View changes for every tab.
+    pub fn app_wide(self) -> bool {
+        self.group() == Group::Global
+            || matches!(
+                self,
+                Command::ToggleGraphStyle | Command::ToggleShortcodes | Command::ToggleMarkdown
+            )
     }
 
     /// Writes that wait for the operation in progress (PRD 01, story 35).
@@ -344,7 +358,8 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     use Command::*;
     let sel = facts.selected;
     let applies = match command {
-        OpenFolder | OpenPreferences | Quit | About | OpenWebsite | ToggleGraphStyle => {
+        OpenFolder | OpenPreferences | Quit | About | OpenWebsite | ToggleGraphStyle
+        | ToggleShortcodes | ToggleMarkdown => {
             return Available;
         }
         CloseTab => facts.tabs,

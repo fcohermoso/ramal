@@ -25,7 +25,6 @@ use crate::i18n::{error_text, format_number, tr, warning_text};
 use crate::menus;
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
-use crate::{ToggleMarkdown, ToggleShortcodes};
 
 /// How long the window must stay put before its bounds are saved.
 const BOUNDS_SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -488,9 +487,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let global =
-            command.group() == commands::Group::Global || command == Command::ToggleGraphStyle;
-        if !global {
+        if !command.app_wide() {
             if let Some(v) = self.active_view() {
                 v.update(cx, |v, cx| v.command(command, window, cx));
             }
@@ -516,6 +513,12 @@ impl Workspace {
             Command::About => Self::show_about(window, cx),
             Command::OpenWebsite => cx.open_url(menus::WEBSITE),
             Command::ToggleGraphStyle => self.toggle_graph_style(window, cx),
+            Command::ToggleShortcodes => {
+                self.toggle_message(|m| m.shortcodes = !m.shortcodes, window, cx);
+            }
+            Command::ToggleMarkdown => {
+                self.toggle_message(|m| m.markdown = !m.markdown, window, cx);
+            }
             _ => {}
         }
     }
@@ -1087,12 +1090,6 @@ impl Render for Workspace {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .on_action(cx.listener(|this, _: &ToggleShortcodes, window, cx| {
-                this.toggle_message(|m| m.shortcodes = !m.shortcodes, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ToggleMarkdown, window, cx| {
-                this.toggle_message(|m| m.markdown = !m.markdown, window, cx);
-            }))
             .drag_over::<ExternalPaths>(|s, _, _, cx| s.bg(cx.theme().drop_target))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.open_paths(paths.paths().to_vec(), window, cx);

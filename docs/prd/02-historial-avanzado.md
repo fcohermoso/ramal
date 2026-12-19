@@ -414,6 +414,7 @@ Según [Mensajes: firmas, mailmap, gitmoji, Markdown y URLs](https://github.com/
   - **Grafo:** el asunto se pinta con `StyledText` y resaltados (negrita, cursiva, tachado; el código, con fondo, sin cambiar de letra). Las URLs, como texto.
   - **Tooltip:** la fila aún no tiene tooltip de asunto ni de autor (el de vértice es del corte 5); `ramal_core::message::shown_text` da el texto convertido para él, y el autor del log ya sale con mailmap.
   - **Buscador:** el log ya trae `%aN/%aE`, así que el buscador (corte 3) busca el autor canónico. El asunto guardado en el historial es el original, sin convertir.
+  - **En la tabla de comandos (corte 1):** `ToggleShortcodes` y `ToggleMarkdown` son filas de la tabla en el grupo Repositorio, como las opciones de Ver del corte 4, pero son preferencias de la app, igual que el estilo del grafo: aplican sin repo, nunca esperan y las ejecuta el `Workspace` (`Command::app_wide`), no la pestaña. El menú Ver guarda en un solo global sus marcas: las de la pestaña activa (corte 4) y las de los mensajes, que vienen de los ajustes; `menus::tick` y `menus::set_view_checks` cambian cada una su mitad y el menú solo se rehace si algo cambió.
 
 ### Operación en curso
 
