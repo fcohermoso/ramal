@@ -1,14 +1,15 @@
-//! The operation in progress (PRD 01, stories 31-35, #59): a fixed amber
-//! strip under the tab bar, apart from the strip of the action that runs,
-//! while git waits in the middle of a merge, cherry-pick or revert; the
-//! group "In conflict" of the uncommitted changes; and the writes that
-//! wait until it ends. Everything comes from git's own files, so it serves
-//! as it is for the rebase of Phase 2.
+//! The operation in progress (PRD 01, stories 31-35, #59; PRD 02, stories
+//! 49-53): a fixed amber strip under the tab bar, apart from the strip of
+//! the action that runs, while git waits in the middle of a merge,
+//! cherry-pick, revert, rebase, `git am`, squash or cherry-pick without
+//! commit; the group "In conflict" of the uncommitted changes; and the
+//! writes that wait until it ends. Everything comes from git's own files.
 
 use gpui_kit::base::Disableable as _;
 
 use ramal_core::WorktreeState;
-use ramal_git::{Action, ActionError, Operation, OperationKind, has_conflict_markers};
+use ramal_core::rebase_todo;
+use ramal_git::{Action, ActionError, Operation, OperationKind, Reword, has_conflict_markers};
 
 use super::actions::Ask;
 use super::*;
@@ -73,7 +74,12 @@ impl RepoView {
         let theme = cx.theme().clone();
         let n = self.op.conflicts.len();
         let kind = op.kind;
-        let count = if n == 0 {
+        let abort_only = op.abort_only;
+        let count = if abort_only {
+            // A sequence of `cherry-pick -n` started outside (PRD 02,
+            // story 53): git cannot go on with it here.
+            tr!("operation.finish_in_terminal").to_string()
+        } else if n == 0 {
             tr!("operation.no_conflicts").to_string()
         } else {
             t_count!("operation.conflicts", n)
@@ -97,11 +103,11 @@ impl RepoView {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(operation_title(op)),
                 )
+                // "Rebase de main sobre origin/main · 3 de 7".
                 .children(op.step.map(|s| {
-                    div().id("operation-step").test_support().child(tr!(
-                        "operation.step",
-                        current = s.current,
-                        total = s.total
+                    div().id("operation-step").test_support().child(format!(
+                        "· {}",
+                        tr!("operation.step", current = s.current, total = s.total)
                     ))
                 }))
                 .child(
@@ -114,11 +120,23 @@ impl RepoView {
                         .text_color(theme.muted_foreground)
                         .child(count),
                 )
-                .child(
-                    self.command_button("operation-continue", Command::ContinueOperation, cx)
-                        .primary(),
-                )
-                .when(kind.can_skip(), |d| {
+                .when(!abort_only, |d| {
+                    d.child(
+                        self.command_button("operation-continue", Command::ContinueOperation, cx)
+                            .primary(),
+                    )
+                })
+                .when(op.reword.is_some(), |d| {
+                    d.child(
+                        self.command_button(
+                            "operation-continue-message",
+                            Command::ContinueWithMessage,
+                            cx,
+                        )
+                        .outline(),
+                    )
+                })
+                .when(kind.can_skip() && !abort_only, |d| {
                     d.child(
                         self.command_button("operation-skip", Command::SkipOperation, cx)
                             .outline(),
@@ -258,8 +276,86 @@ impl RepoView {
     }
 }
 
-/// "Merge de origin/main en main", "Cherry-pick de a1b2c3d"…
+impl RepoView {
+    /// "Continue with another message…" (PRD 02, story 51): reads the
+    /// message git proposes, in the background, and asks for the new one.
+    pub(super) fn continue_with_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(s), Some(op)) = (&self.session, self.op.operation.clone()) else {
+            return;
+        };
+        let repo = s.repo().clone();
+        let read = cx.background_spawn(async move {
+            let message = repo.proposed_message(&op);
+            (op, message)
+        });
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let (operation, message) = read.await;
+            let _ = this.update_in(cx, |v, window, cx| match message {
+                Ok(message) => {
+                    v.open_dialog(Ask::ContinueMessage { operation, message }, window, cx)
+                }
+                Err(e) => {
+                    v.action_error = Some(ActionError {
+                        command: "git log -1 --format=%B".into(),
+                        output: e.to_string(),
+                        cancelled: false,
+                    });
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The writes that go on with `op` with `message` (story 51): the
+    /// message goes to a file in the git dir, which `ramal --rebase-todo
+    /// --message` copies when git asks for it. A rebase stopped by `edit`
+    /// with nothing staged amends first; a sequence of picks or reverts
+    /// goes on after its commit.
+    pub(super) fn reword_actions(
+        &self,
+        op: &Operation,
+        message: &str,
+    ) -> Result<Vec<Action>, ActionError> {
+        let fail = |command: &str, output: String| ActionError {
+            command: command.to_string(),
+            output,
+            cancelled: false,
+        };
+        let Some(s) = &self.session else {
+            return Ok(Vec::new());
+        };
+        let file = s
+            .repo()
+            .write_message(message)
+            .map_err(|e| fail("RAMAL_EDITMSG", e.to_string()))?;
+        let file = file.to_string_lossy().into_owned();
+        let kind = op.kind;
+        Ok(match op.reword {
+            Some(Reword::Amend) => vec![Action::AmendMessage { file }, Action::Continue { kind }],
+            _ => {
+                let exe = std::env::current_exe().map_err(|e| fail("ramal", e.to_string()))?;
+                let editor = ramal_git::editor_command(
+                    &exe,
+                    &[rebase_todo::FLAG, rebase_todo::MESSAGE, &file],
+                );
+                let mut actions = vec![Action::ContinueEdited { kind, editor }];
+                let sequence = matches!(kind, OperationKind::CherryPick | OperationKind::Revert)
+                    && op.step.is_some();
+                if sequence {
+                    actions.push(Action::Continue { kind });
+                }
+                actions
+            }
+        })
+    }
+}
+
+/// "Merge de origin/main en main", "Rebase de main sobre origin/main",
+/// "Parado para editar «asunto»"…
 fn operation_title(op: &Operation) -> SharedString {
+    if let Some(subject) = &op.editing {
+        return tr!("operation.editing", subject = subject);
+    }
     let subject = op.subject.as_deref();
     match (op.kind, subject, op.target.as_deref()) {
         (OperationKind::Merge, Some(s), Some(t)) => {
@@ -271,6 +367,20 @@ fn operation_title(op: &Operation) -> SharedString {
         (OperationKind::CherryPick, None, _) => tr!("operation.cherry_pick_unknown"),
         (OperationKind::Revert, Some(c), _) => tr!("operation.revert", commit = c),
         (OperationKind::Revert, None, _) => tr!("operation.revert_unknown"),
+        (OperationKind::Rebase, Some(b), Some(o)) => tr!("operation.rebase", branch = b, onto = o),
+        (OperationKind::Rebase, None, Some(o)) => tr!("operation.rebase_detached", onto = o),
+        (OperationKind::Rebase, _, None) => tr!("operation.rebase_unknown"),
+        (OperationKind::Am, _, _) => tr!("operation.am"),
+        // The first line of the message Ramal wrote: "Squash de topic en
+        // main" (story 52).
+        (OperationKind::Squash, Some(s), _) => SharedString::from(s.to_string()),
+        (OperationKind::Squash, None, _) => tr!("operation.squash_unknown"),
+        (OperationKind::CherryPickNoCommit, Some(s), _) => {
+            tr!("operation.cherry_pick_no_commit", subject = s)
+        }
+        (OperationKind::CherryPickNoCommit, None, _) => {
+            tr!("operation.cherry_pick_no_commit_unknown")
+        }
     }
 }
 
@@ -280,5 +390,10 @@ pub(super) fn abort_question(kind: OperationKind) -> SharedString {
         OperationKind::Merge => tr!("operation.abort_ask.merge"),
         OperationKind::CherryPick => tr!("operation.abort_ask.cherry_pick"),
         OperationKind::Revert => tr!("operation.abort_ask.revert"),
+        OperationKind::Rebase => tr!("operation.abort_ask.rebase"),
+        OperationKind::Am => tr!("operation.abort_ask.am"),
+        // `reset --merge` drops the whole index (research #82).
+        OperationKind::Squash => tr!("operation.abort_ask.squash"),
+        OperationKind::CherryPickNoCommit => tr!("operation.abort_ask.cherry_pick_no_commit"),
     }
 }

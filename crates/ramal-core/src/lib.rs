@@ -11,6 +11,7 @@ mod history;
 pub mod instance;
 mod loader;
 pub mod message;
+pub mod rebase_todo;
 mod refresh;
 mod session;
 pub mod settings;

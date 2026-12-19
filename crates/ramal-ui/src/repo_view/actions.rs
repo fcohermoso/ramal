@@ -4,12 +4,12 @@
 
 use gpui_kit::base::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::radio::Radio;
 use ramal_core::state::DialogChoices;
 use ramal_core::{ActionEvent, ActionQueue};
-use ramal_git::{Action, ActionError, OperationKind, ResetMode};
+use ramal_git::{Action, ActionError, Operation, OperationKind, ResetMode};
 
 use super::commands::Selection;
 use super::network::Running;
@@ -86,6 +86,12 @@ pub(super) enum Ask {
     AbortOperation {
         kind: OperationKind,
     },
+    /// "Continue with another message…" (PRD 02, story 51), with the
+    /// message git proposes to edit.
+    ContinueMessage {
+        operation: Operation,
+        message: String,
+    },
     /// A file that still has conflict markers (story 34).
     MarkResolved {
         path: String,
@@ -144,6 +150,8 @@ pub(super) struct Dialog {
     choice: Option<usize>,
     /// The message of a new tag.
     message: Option<Entity<InputState>>,
+    /// The message to go on with an operation, in several lines.
+    textarea: Option<Entity<TextareaState>>,
     /// Delete Branch's "Also delete it on the remote" (PRD 01, story 21).
     pub(super) delete_too: Option<super::remote::DeleteToo>,
     focus: FocusHandle,
@@ -342,6 +350,7 @@ impl RepoView {
             | Ask::Reset { .. }
             | Ask::StashDrop { .. }
             | Ask::AbortOperation { .. }
+            | Ask::ContinueMessage { .. }
             | Ask::MarkResolved { .. }
             | Ask::ResetChanges
             | Ask::DiscardChanges
@@ -369,6 +378,14 @@ impl RepoView {
         let tag = matches!(ask, Ask::AddTag { .. });
         let stash = matches!(ask, Ask::StashChanges);
         let message = (tag || stash).then(|| cx.new(|cx| InputState::new(window, cx)));
+        let textarea = match &ask {
+            Ask::ContinueMessage { message, .. } => Some(cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .rows(10)
+                    .default_value(message.trim_end().to_string())
+            })),
+            _ => None,
+        };
         let remotes = match &ask {
             Ask::PushTag { .. } | Ask::PushBranch { .. } => {
                 // A branch goes first to the remote of its upstream.
@@ -415,11 +432,16 @@ impl RepoView {
                 (Some(input), Some(sub))
             }
             None => {
-                match message.as_ref().filter(|_| stash) {
-                    Some(m) => window.focus(&m.read(cx).focus_handle(cx), cx),
-                    None => window.focus(&focus, cx),
+                match (message.as_ref().filter(|_| stash), &textarea) {
+                    (Some(m), _) => window.focus(&m.read(cx).focus_handle(cx), cx),
+                    (None, Some(t)) => window.focus(&t.read(cx).focus_handle(cx), cx),
+                    (None, None) => window.focus(&focus, cx),
                 }
-                (None, None)
+                // Continue turns on and off as the message is typed.
+                let typed = textarea
+                    .as_ref()
+                    .map(|t| cx.subscribe(t, |_, _, _: &InputEvent, cx| cx.notify()));
+                (None, typed)
             }
         };
         let clean = matches!(ask, Ask::Clean { .. });
@@ -431,6 +453,7 @@ impl RepoView {
             remotes,
             choice,
             message,
+            textarea,
             delete_too,
             focus,
             _sub: sub,
@@ -491,6 +514,11 @@ impl RepoView {
         let something = match d.ask {
             Ask::StashChanges => d.check == Some(true) || self.tracked_changes() > 0,
             Ask::Clean { files } => files.is_some_and(|n| n > 0),
+            // Git refuses an empty message.
+            Ask::ContinueMessage { .. } => d
+                .textarea
+                .as_ref()
+                .is_some_and(|t| !t.read(cx).value().trim().is_empty()),
             _ => true,
         };
         !self.is_busy() && named && pushed && something
@@ -529,6 +557,23 @@ impl RepoView {
         let typed = name(&d, cx).unwrap_or_default();
         let check = d.check.unwrap_or(false);
         let choice = d.choice.unwrap_or(0);
+        if let Ask::ContinueMessage { operation, .. } = &d.ask {
+            let mut message = d
+                .textarea
+                .as_ref()
+                .map(|t| t.read(cx).value().trim_end().to_string())
+                .unwrap_or_default();
+            message.push('\n');
+            window.focus(&self.focus, cx);
+            match self.reword_actions(operation, &message) {
+                Ok(actions) => self.run_all(actions, cx),
+                Err(e) => {
+                    self.action_error = Some(e);
+                    cx.notify();
+                }
+            }
+            return;
+        }
         // Remote branches (PRD 01, stories 20-24).
         if let Some(actions) = self.remote_actions(&d.ask, check, cx) {
             window.focus(&self.focus, cx);
@@ -659,6 +704,7 @@ impl RepoView {
                 mode: RESET_MODES[choice.min(RESET_MODES.len() - 1)].0,
             },
             Ask::AbortOperation { kind } => Action::Abort { kind },
+            Ask::ContinueMessage { .. } => unreachable!("run above"),
             Ask::MarkResolved { path } => Action::MarkResolved { path },
             Ask::StashChanges => {
                 self.remember_choice(|c| c.stash_untracked = check, cx);
@@ -919,6 +965,11 @@ impl RepoView {
                 None,
                 tr!("operation.abort_ok"),
             ),
+            Ask::ContinueMessage { .. } => (
+                tr!("operation.message_ask"),
+                None,
+                tr!("operation.continue"),
+            ),
             Ask::MarkResolved { path } => (
                 tr!("conflicts.markers_ask", path = path),
                 None,
@@ -1037,7 +1088,7 @@ impl RepoView {
                         .id("dialog")
                         .test_support()
                         .track_focus(&d.focus)
-                        .w(px(460.))
+                        .w(px(if d.textarea.is_some() { 600. } else { 460. }))
                         .p_4()
                         .gap_3()
                         .rounded_lg()
@@ -1045,8 +1096,12 @@ impl RepoView {
                         .border_color(theme.border)
                         .bg(theme.background)
                         .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                            // In a message of several lines Enter is a new
+                            // line, and Ctrl+Enter confirms.
+                            let lines = this.dialog.as_ref().is_some_and(|d| d.textarea.is_some());
+                            let m = &e.keystroke.modifiers;
                             match e.keystroke.key.as_str() {
-                                "enter" => {
+                                "enter" if !lines || m.control || m.platform => {
                                     cx.stop_propagation();
                                     this.confirm(window, cx);
                                 }
@@ -1079,6 +1134,13 @@ impl RepoView {
                                 .gap_1()
                                 .child(div().text_sm().child(message_label.clone()))
                                 .child(Input::new(m).id("dialog-message"))
+                                .into_any_element()
+                        }))
+                        .children(d.textarea.as_ref().map(|t| {
+                            div()
+                                .id("dialog-textarea")
+                                .test_support()
+                                .child(Textarea::new(t).w_full())
                                 .into_any_element()
                         }))
                         .when(d.remotes.len() > 1, |c| {

@@ -259,7 +259,8 @@ detail:
   open_link: "Open Link"
   copy_link: "Copy Link"
 
-# The operation in progress: a merge, cherry-pick or revert that git stopped.
+# The operation in progress: a merge, cherry-pick, revert, rebase, git am,
+# squash or cherry-pick without commit that git stopped.
 operation:
   merge: "Merging %{source} into %{target}"
   merge_source: "Merging %{source}"
@@ -268,11 +269,24 @@ operation:
   cherry_pick_unknown: "Cherry-pick in progress"
   revert: "Reverting %{commit}"
   revert_unknown: "Revert in progress"
+  rebase: "Rebasing %{branch} onto %{onto}"
+  rebase_detached: "Rebasing onto %{onto}"
+  rebase_unknown: "Rebase in progress"
+  # A rebase stopped by edit.
+  editing: "Stopped to edit «%{subject}»"
+  am: "Applying patches (git am)"
+  squash_unknown: "Squash not committed yet"
+  cherry_pick_no_commit: "Cherry-picking «%{subject}» without commit"
+  cherry_pick_no_commit_unknown: "Cherry-pick without commit"
+  # A sequence of cherry-pick -n started outside Ramal: only Abort.
+  finish_in_terminal: "Finish it in the terminal"
   # Where a sequence of commits is.
   step: "%{current} of %{total}"
   conflicts: { one: "%{count} file in conflict", other: "%{count} files in conflict" }
   no_conflicts: "No conflicts left"
   continue: "Continue"
+  continue_message: "Continue with Another Message…"
+  message_ask: "The message of the commit (Ctrl+Enter continues):"
   skip: "Skip"
   abort: "Abort"
   resolve_first:
@@ -283,11 +297,18 @@ operation:
     merge: "The changes of the merge will be discarded."
     cherry_pick: "The changes of the cherry-pick will be discarded."
     revert: "The changes of the revert will be discarded."
+    rebase: "The branch goes back to where it was before the rebase."
+    am: "The patches applied so far will be discarded."
+    squash: "Everything staged will be discarded, also what was staged before the squash."
+    cherry_pick_no_commit: "Everything staged will be discarded, also what was staged before the cherry-pick."
   # Why a menu entry is disabled.
   blocked:
     merge: "A merge is in progress"
     cherry_pick: "A cherry-pick is in progress"
     revert: "A revert is in progress"
+    rebase: "A rebase is in progress"
+    am: "git am is in progress"
+    squash: "A squash is in progress"
 
 # The commands of the table (ADR 0005) that no menu names, or that a
 # menu names only inside a submenu (View → Order).

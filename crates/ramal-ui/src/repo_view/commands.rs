@@ -78,6 +78,8 @@ impl RepoView {
             repo: self.session.is_some(),
             busy: self.is_busy(),
             operation: self.blocked(),
+            abort_only: self.operation().is_some_and(|o| o.abort_only),
+            reword: self.operation().is_some_and(|o| o.reword.is_some()),
             conflicts: self.conflicts().len(),
             remotes: !self.remotes.is_empty(),
             pull: branch.is_some() && upstream.is_some(),
@@ -187,6 +189,10 @@ impl RepoView {
                     };
                     self.run(action, cx);
                 }
+                None
+            }
+            (Command::ContinueWithMessage, _) => {
+                self.continue_with_message(window, cx);
                 None
             }
             (Command::AbortOperation, _) => self

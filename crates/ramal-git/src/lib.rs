@@ -45,8 +45,8 @@ pub use log::{
 pub use network::CancelToken;
 pub use object_id::ObjectId;
 pub use operation::{
-    Operation, OperationKind, Step, has_conflict_markers, mergetool_command, parse_conflicts,
-    parse_merge_msg,
+    Operation, OperationKind, Reword, Step, editor_command, has_conflict_markers,
+    mergetool_command, parse_conflicts, parse_merge_msg, strip_comments,
 };
 pub use parse::ParseError;
 pub use progress::{Progress, ProgressEvent, ProgressParser};

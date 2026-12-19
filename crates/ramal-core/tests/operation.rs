@@ -3,7 +3,7 @@
 //! read together.
 
 use ramal_core::{RepoSession, WorktreeState};
-use ramal_git::{Operation, OperationKind, Repo};
+use ramal_git::{Operation, OperationKind, Repo, Reword};
 use ramal_test_support::TestRepo;
 
 fn open(repo: &TestRepo) -> RepoSession {
@@ -58,6 +58,9 @@ fn a_stopped_merge_has_its_conflicts_and_its_operation() {
                 subject: Some("topic".into()),
                 target: Some("main".into()),
                 step: None,
+                editing: None,
+                abort_only: false,
+                reword: Some(Reword::Editor),
             }),
         }
     );
