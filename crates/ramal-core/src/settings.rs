@@ -43,6 +43,8 @@ pub struct Settings {
     pub theme: ThemeChoice,
     /// Applied when Ramal starts (story 51).
     pub language: LanguageChoice,
+    /// How commit messages and their signatures show (PRD 02, stories 43-47).
+    pub messages: MessageSettings,
 }
 
 impl Default for Settings {
@@ -61,6 +63,7 @@ impl Default for Settings {
             columns: VisibleColumns::default(),
             theme: ThemeChoice::default(),
             language: LanguageChoice::default(),
+            messages: MessageSettings::default(),
         }
     }
 }
@@ -170,6 +173,27 @@ impl Default for VisibleColumns {
             date: true,
             author: true,
             commit: true,
+        }
+    }
+}
+
+/// How commit messages show (PRD 02, stories 43-47), all on by default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MessageSettings {
+    /// The "Firma" row of the detail (stories 43 and 44).
+    pub signature: bool,
+    /// gitmoji shortcodes as their emoji (story 46).
+    pub shortcodes: bool,
+    /// The inline Markdown marks (story 47).
+    pub markdown: bool,
+}
+
+impl Default for MessageSettings {
+    fn default() -> Self {
+        Self {
+            signature: true,
+            shortcodes: true,
+            markdown: true,
         }
     }
 }
@@ -311,6 +335,12 @@ const KEYS: &[Key] = &[
     key!(Some("columns"), "date", s => s.columns.date, v => columns.date = v.as_bool()),
     key!(Some("columns"), "author", s => s.columns.author, v => columns.author = v.as_bool()),
     key!(Some("columns"), "commit", s => s.columns.commit, v => columns.commit = v.as_bool()),
+    key!(Some("messages"), "signature", s => s.messages.signature,
+        v => messages.signature = v.as_bool()),
+    key!(Some("messages"), "shortcodes", s => s.messages.shortcodes,
+        v => messages.shortcodes = v.as_bool()),
+    key!(Some("messages"), "markdown", s => s.messages.markdown,
+        v => messages.markdown = v.as_bool()),
 ];
 
 fn read(doc: &DocumentMut) -> (Settings, Vec<Warning>) {

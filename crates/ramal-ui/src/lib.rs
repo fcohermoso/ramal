@@ -12,6 +12,7 @@ pub mod graph_shapes;
 pub mod i18n;
 pub mod labels;
 mod menus;
+pub mod message_text;
 pub mod pager;
 mod preferences;
 mod repo_view;
@@ -32,7 +33,8 @@ pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 pub use commands::{
     About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, OrderByAuthorDate,
     OrderByCommitDate, OrderTopologically, PreviousStash, Quit, Refresh, ToggleFirstParent,
-    ToggleGraphStyle, ToggleRemoteHead, ToggleRemotes, ToggleStashes, ToggleTags,
+    ToggleGraphStyle, ToggleMarkdown, ToggleRemoteHead, ToggleRemotes, ToggleShortcodes,
+    ToggleStashes, ToggleTags,
 };
 pub use menus::menus;
 

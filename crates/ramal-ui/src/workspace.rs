@@ -13,7 +13,9 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable as _, Theme, ThemeMode, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use ramal_core::settings::{GraphStyle, Settings, SettingsFile, ThemeChoice, Warning};
+use ramal_core::settings::{
+    GraphStyle, MessageSettings, Settings, SettingsFile, ThemeChoice, Warning,
+};
 use ramal_core::state::{AppState, StateFile, WindowState, repo_key};
 use ramal_core::{BranchFilter, Discovery, discover};
 use ramal_git::{Git, GitError, Repo};
@@ -91,6 +93,7 @@ impl Workspace {
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
             apply_theme(this.settings.theme, window, cx);
         });
+        menus::tick(settings.messages, cx);
         let menu_bar = (!menus::SYSTEM_BAR).then(|| AppMenuBar::new(cx));
         let bounds = cx.observe_window_bounds(window, |this, window, cx| {
             this.window_moved(window, cx);
@@ -189,6 +192,12 @@ impl Workspace {
         if s.theme != self.settings.theme {
             apply_theme(s.theme, window, cx);
         }
+        if s.messages != self.settings.messages {
+            menus::tick(s.messages, cx);
+            if let Some(bar) = &self.menu_bar {
+                bar.update(cx, |bar, cx| bar.reload(cx));
+            }
+        }
         self.settings = s;
         if let Err(e) = self.settings_file.save(&self.settings) {
             self.error = Some(tr!("prefs.save_failed", error = e).to_string());
@@ -240,6 +249,19 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// View → the gitmoji shortcodes or the Markdown marks of the messages
+    /// (PRD 02, stories 46 and 47), for every tab and saved.
+    fn toggle_message(
+        &mut self,
+        flip: fn(&mut MessageSettings),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut s = self.settings.clone();
+        flip(&mut s.messages);
+        self.set_settings(s, window, cx);
     }
 
     fn toggle_graph_style(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -465,9 +487,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let global =
-            command.group() == commands::Group::Global || command == Command::ToggleGraphStyle;
-        if !global {
+        if !command.app_wide() {
             if let Some(v) = self.active_view() {
                 v.update(cx, |v, cx| v.command(command, window, cx));
             }
@@ -493,6 +513,12 @@ impl Workspace {
             Command::About => Self::show_about(window, cx),
             Command::OpenWebsite => cx.open_url(menus::WEBSITE),
             Command::ToggleGraphStyle => self.toggle_graph_style(window, cx),
+            Command::ToggleShortcodes => {
+                self.toggle_message(|m| m.shortcodes = !m.shortcodes, window, cx);
+            }
+            Command::ToggleMarkdown => {
+                self.toggle_message(|m| m.markdown = !m.markdown, window, cx);
+            }
             _ => {}
         }
     }

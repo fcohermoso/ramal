@@ -3,8 +3,8 @@
 //! the user wrote by hand.
 
 use ramal_core::settings::{
-    DateFormat, DateType, GraphStyle, LanguageChoice, Settings, SettingsFile, ThemeChoice,
-    VisibleColumns,
+    DateFormat, DateType, GraphStyle, LanguageChoice, MessageSettings, Settings, SettingsFile,
+    ThemeChoice, VisibleColumns,
 };
 
 struct Fixture {
@@ -48,6 +48,11 @@ fn changed() -> Settings {
         },
         theme: ThemeChoice::Dark,
         language: LanguageChoice::Spanish,
+        messages: MessageSettings {
+            signature: false,
+            shortcodes: false,
+            markdown: false,
+        },
     }
 }
 
@@ -67,6 +72,7 @@ fn without_a_file_every_setting_has_neos_default() {
     assert_eq!(s.theme, ThemeChoice::System);
     assert_eq!(s.language, LanguageChoice::System);
     assert!(s.columns.date && s.columns.author && s.columns.commit);
+    assert!(s.messages.signature && s.messages.shortcodes && s.messages.markdown);
     assert!(!f.file.path().exists(), "reading writes nothing");
 }
 
@@ -102,6 +108,11 @@ language = "es"
 date = false
 author = true
 commit = false
+
+[messages]
+signature = false
+shortcodes = false
+markdown = false
 "##
     );
 }

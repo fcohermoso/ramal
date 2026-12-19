@@ -5914,6 +5914,7 @@ dependencies = [
  "dunce",
  "gpui-kit",
  "jiff 1.1.1",
+ "markdown",
  "ramal-core",
  "ramal-git",
  "ramal-graph",

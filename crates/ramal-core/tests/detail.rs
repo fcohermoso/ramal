@@ -120,3 +120,72 @@ fn the_uncommitted_detail_works_without_commits() {
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].kind, ChangeKind::Added);
 }
+
+#[test]
+fn an_unsigned_commit_has_no_signature() {
+    let mut r = TestRepo::new();
+    let hash = r.commit("unsigned");
+    assert_eq!(open(&r).details().signature(id(&hash)).unwrap(), None);
+}
+
+/// An SSH key made for the test, or `None` without ssh-keygen.
+fn ssh_key(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let key = dir.join("id");
+    let made = std::process::Command::new("ssh-keygen")
+        .args([
+            "-q",
+            "-t",
+            "ed25519",
+            "-N",
+            "",
+            "-C",
+            "test@ramal.invalid",
+            "-f",
+        ])
+        .arg(&key)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    made.then_some(key)
+}
+
+#[test]
+fn an_ssh_signature_is_unverified_without_allowed_signers_and_good_with_them() {
+    use ramal_git::{SignatureStatus, Unverified};
+    let keys = tempfile::tempdir().unwrap();
+    let Some(key) = ssh_key(keys.path()) else {
+        eprintln!("ssh-keygen is not available: skipped");
+        return;
+    };
+    let r = TestRepo::new();
+    // SSH signatures came in git 2.34; CI also runs 2.31.
+    if r.git_exe().version() < ramal_git::GitVersion::new(2, 34, 0) {
+        eprintln!("git without SSH signatures: skipped");
+        return;
+    }
+    let public = key.with_extension("pub");
+    let public = public.to_str().unwrap().replace('\\', "/");
+    r.git(&["config", "gpg.format", "ssh"]);
+    r.git(&["config", "user.signingkey", &public]);
+    r.write("a.txt", "1\n");
+    r.git(&["add", "."]);
+    r.git(&["commit", "-q", "-S", "-m", "signed"]);
+    let hash = r.rev_parse("HEAD");
+    let details = open(&r).details();
+
+    let s = details.signature(id(&hash)).unwrap().expect("signed");
+    assert_eq!(
+        s.status,
+        SignatureStatus::Unverified(Unverified::NoAllowedSigners)
+    );
+
+    let allowed = keys.path().join("allowed");
+    let line = std::fs::read_to_string(key.with_extension("pub")).unwrap();
+    std::fs::write(&allowed, format!("test@ramal.invalid {line}")).unwrap();
+    let allowed = allowed.to_str().unwrap().replace('\\', "/");
+    r.git(&["config", "gpg.ssh.allowedSignersFile", &allowed]);
+    let s = details.signature(id(&hash)).unwrap().expect("signed");
+    assert_eq!(s.status, SignatureStatus::Good);
+    assert_eq!(s.signer, "test@ramal.invalid");
+    assert!(s.fingerprint.starts_with("SHA256:"), "{s:?}");
+}

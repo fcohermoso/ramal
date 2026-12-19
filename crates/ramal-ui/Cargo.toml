@@ -23,6 +23,9 @@ raw-window-handle = "0.6"
 sys-locale = "0.3"
 
 [dev-dependencies]
+# The parser of GPUI Kit's TextView: the tests read back the Markdown that
+# the detail hands it.
+markdown = "=1.0.0"
 gpui-kit = { version = "=1.0.0", features = ["test-support"] }
 ramal-test-support.workspace = true
 tempfile.workspace = true

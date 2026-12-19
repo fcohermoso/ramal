@@ -597,6 +597,10 @@ impl RepoView {
                 self.recount(cx);
             }
         }
+        if old.messages != s.messages {
+            self.build_message(cx);
+            self.load_signature(cx);
+        }
         let pages = |c: &ViewConfig| (c.history.initial, c.history.more);
         if pages(&old) != pages(&self.config) {
             self.changed(Change::Refs, cx);

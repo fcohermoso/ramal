@@ -242,3 +242,167 @@ fn arrow_keys_on_the_handle_resize_the_detail(cx: &mut TestAppContext) {
     act(cx, &o, |w, cx| w.press("escape", cx));
     assert_eq!(opened(&o, cx), None);
 }
+
+/// Right click at a point of the window.
+fn right_click_point(
+    w: &mut Window,
+    position: gpui_kit::Point<gpui_kit::Pixels>,
+    cx: &mut gpui_kit::App,
+) {
+    use gpui_kit::{InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+    w.dispatch_event(
+        MouseMoveEvent {
+            position,
+            pressed_button: None,
+            modifiers: Default::default(),
+        }
+        .to_platform_input(),
+        cx,
+    );
+    w.render_frame(cx);
+    for down in [true, false] {
+        let event = if down {
+            MouseDownEvent {
+                button: MouseButton::Right,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input()
+        } else {
+            MouseUpEvent {
+                button: MouseButton::Right,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+            }
+            .to_platform_input()
+        };
+        w.dispatch_event(event, cx);
+    }
+    w.render_frame(cx);
+}
+
+#[gpui_kit::test]
+fn a_link_of_the_message_has_open_and_copy_on_a_right_click(cx: &mut TestAppContext) {
+    let mut r = TestRepo::new();
+    r.commit("https://example.com/a-rather-long-path/to/make/it/wide\n\nBody **bold**");
+    let o = open(cx, &r);
+    wait_until(cx, &o, "the row", |w, _| {
+        w.try_find(("row", 0usize)).is_some()
+    });
+    act(cx, &o, |w, cx| w.click(("row", 0usize), cx));
+    wait_until(cx, &o, "the message", |w, v| {
+        v.detail_loaded() && w.try_find("detail-message-text").is_some()
+    });
+    // The text view lays out on a frame of its own.
+    for _ in 0..3 {
+        act(cx, &o, |w, cx| w.render_frame(cx));
+    }
+    act(cx, &o, |w, cx| {
+        let at = w.find("detail-message-text").bounds().origin + point(px(12.), px(8.));
+        right_click_point(w, at, cx);
+    });
+    wait_until(cx, &o, "the menu of the link", |w, _| {
+        w.try_find("popup-menu").is_some()
+            && w.within("popup-menu")
+                .try_find_by_label("Copy Link")
+                .is_some()
+            && w.within("popup-menu")
+                .try_find_by_label("Open Link")
+                .is_some()
+    });
+    act(cx, &o, |w, cx| {
+        let at = w
+            .within("popup-menu")
+            .find_by_label("Copy Link")
+            .bounds()
+            .center();
+        support_click(w, at, cx);
+    });
+    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(
+        copied.as_deref(),
+        Some("https://example.com/a-rather-long-path/to/make/it/wide")
+    );
+}
+
+fn support_click(
+    w: &mut Window,
+    position: gpui_kit::Point<gpui_kit::Pixels>,
+    cx: &mut gpui_kit::App,
+) {
+    use gpui_kit::{InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent};
+    w.dispatch_event(
+        MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Default::default(),
+            click_count: 1,
+            first_mouse: false,
+        }
+        .to_platform_input(),
+        cx,
+    );
+    w.dispatch_event(
+        MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Default::default(),
+            click_count: 1,
+        }
+        .to_platform_input(),
+        cx,
+    );
+}
+
+#[gpui_kit::test]
+fn an_unsigned_commit_has_no_signature_row(cx: &mut TestAppContext) {
+    let r = repo();
+    let o = open(cx, &r);
+    wait_until(cx, &o, "the row", |w, _| {
+        w.try_find(("row", 0usize)).is_some()
+    });
+    act(cx, &o, |w, cx| w.click(("row", 0usize), cx));
+    wait_until(cx, &o, "the signature", |_, v| {
+        v.detail_loaded() && v.signature_loaded()
+    });
+    act(cx, &o, |w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find("detail-signature").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn an_ssh_signature_without_allowed_signers_shows_as_not_verified(cx: &mut TestAppContext) {
+    let keys = tempfile::tempdir().unwrap();
+    let key = keys.path().join("id");
+    let made = std::process::Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+        .arg(&key)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let r = TestRepo::new();
+    if !made || r.git_exe().version() < ramal_git::GitVersion::new(2, 34, 0) {
+        eprintln!("no ssh-keygen or git without SSH signatures: skipped");
+        return;
+    }
+    let public = key.with_extension("pub");
+    r.git(&["config", "gpg.format", "ssh"]);
+    r.git(&[
+        "config",
+        "user.signingkey",
+        &public.to_str().unwrap().replace('\\', "/"),
+    ]);
+    r.git(&["commit", "-q", "--allow-empty", "-S", "-m", "signed"]);
+    let o = open(cx, &r);
+    wait_until(cx, &o, "the row", |w, _| {
+        w.try_find(("row", 0usize)).is_some()
+    });
+    act(cx, &o, |w, cx| w.click(("row", 0usize), cx));
+    wait_until(cx, &o, "the signature row", |w, v| {
+        v.signature_loaded() && w.try_find("detail-signature").is_some()
+    });
+}

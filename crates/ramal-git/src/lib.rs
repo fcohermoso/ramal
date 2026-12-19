@@ -17,6 +17,7 @@ mod parse;
 mod progress;
 mod refs;
 mod repo;
+mod signature;
 mod stash;
 mod status;
 mod sync;
@@ -51,6 +52,10 @@ pub use parse::ParseError;
 pub use progress::{Progress, ProgressEvent, ProgressParser};
 pub use refs::{GitRef, RefKind, Refs, parse_show_ref, show_ref_command};
 pub use repo::{CommitGraph, Fingerprint, Repo};
+pub use signature::{
+    Signature, SignatureStatus, Unverified, commit_object_command, is_signed, parse_signature,
+    signature_command, signature_command_without_trust, trust_bug,
+};
 pub use stash::{Stash, parse_stash_list, stash_list_command};
 pub use status::{count_status_entries, count_untracked, status_command};
 pub use sync::{PullFf, PushMode, SyncState, Upstream, split_remote_branch};

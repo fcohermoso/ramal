@@ -22,7 +22,8 @@ pub struct CommitSummary {
     pub message: String,
 }
 
-const SUMMARY_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%cn%x00%ce%x00%ct%x00%B";
+/// The capitals apply the `.mailmap` of the repo (PRD 02, story 45).
+const SUMMARY_FORMAT: &str = "--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%cN%x00%cE%x00%ct%x00%B";
 
 pub fn commit_summary_command(git: &Git, repo: &Path, id: &ObjectId) -> Command {
     let mut cmd = git.command(Some(repo));

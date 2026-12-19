@@ -34,7 +34,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use ramal_core::settings::{DEFAULT_COLOURS, DateFormat, DateType, Settings, VisibleColumns};
+use ramal_core::settings::{
+    DEFAULT_COLOURS, DateFormat, DateType, MessageSettings, Settings, VisibleColumns,
+};
 use ramal_core::state::{ColumnWidths, DialogChoices, FetchChoices};
 use ramal_core::watch::RepoWatcher;
 use ramal_core::{
@@ -83,6 +85,8 @@ pub struct ViewConfig {
     pub palette: Arc<[u32]>,
     /// Columns of a repo that has not chosen its own.
     pub columns: VisibleColumns,
+    /// Signature, gitmoji and Markdown (PRD 02, stories 43-47).
+    pub messages: MessageSettings,
 }
 
 impl ViewConfig {
@@ -98,6 +102,7 @@ impl ViewConfig {
         self.graph_style = s.graph_style;
         self.palette = s.graph_colours.as_slice().into();
         self.columns = s.columns;
+        self.messages = s.messages;
         self
     }
 }
@@ -115,6 +120,7 @@ impl Default for ViewConfig {
             graph_style: GraphStyle::default(),
             palette: DEFAULT_COLOURS.into(),
             columns: VisibleColumns::default(),
+            messages: MessageSettings::default(),
         }
     }
 }
@@ -513,10 +519,12 @@ impl RepoView {
             let _ = this.update(cx, |v, cx| {
                 if let Some(open) = v.open.as_mut().filter(|o| o.target == target) {
                     open.set_loaded(loaded);
+                    v.build_message(cx);
                     cx.notify();
                 }
             });
         }));
+        self.load_signature(cx);
         cx.notify();
     }
 
@@ -602,6 +610,14 @@ impl RepoView {
         self._subscriptions = vec![sub];
         self.diff = Some(view);
         cx.notify();
+    }
+
+    /// Whether the signature of the open detail is known, or not asked for
+    /// (PRD 02, story 43).
+    pub fn signature_loaded(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|o| !matches!(o.signature, detail::SignatureLoad::Loading))
     }
 
     /// Whether the open detail has finished loading.
@@ -1210,7 +1226,12 @@ impl RepoView {
                     .overflow_hidden()
                     .children(stash.map(|n| self.render_stash_label(n, cx)))
                     .children(labels.into_iter().map(|l| self.render_label(l, cx)))
-                    .child(div().min_w_0().truncate().child(h.subject(r).to_string())),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(self.subject_text(h.subject(r), cx)),
+                    ),
             )
             .when(show(Column::Date), |d| {
                 d.child(

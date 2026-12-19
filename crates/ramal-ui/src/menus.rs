@@ -4,11 +4,14 @@
 use gpui_kit::base::GlobalState;
 use gpui_kit::*;
 
+use ramal_core::settings::MessageSettings;
+
 use crate::i18n::tr;
 use crate::{
     About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, OrderByAuthorDate,
     OrderByCommitDate, OrderTopologically, PreviousStash, Quit, Refresh, ToggleFirstParent,
-    ToggleGraphStyle, ToggleRemoteHead, ToggleRemotes, ToggleStashes, ToggleTags,
+    ToggleGraphStyle, ToggleMarkdown, ToggleRemoteHead, ToggleRemotes, ToggleShortcodes,
+    ToggleStashes, ToggleTags,
 };
 use ramal_core::LogOrder;
 
@@ -42,14 +45,15 @@ impl Default for ViewChecks {
     }
 }
 
-/// The menus of this platform: on macOS the preferences, "About" and "Quit"
-/// go in the menu of the app.
+/// The menus of this platform, with the default ticks.
 pub fn menus() -> Vec<Menu> {
-    menus_with(ViewChecks::default())
+    menus_with(ViewChecks::default(), MessageSettings::default())
 }
 
-/// The menus, with View ticked as `v` says.
-pub fn menus_with(v: ViewChecks) -> Vec<Menu> {
+/// The menus of this platform: on macOS the preferences, "About" and "Quit"
+/// go in the menu of the app. View ticks what the active tab loads (`v`)
+/// and how messages show (PRD 02, stories 46 and 47).
+pub fn menus_with(v: ViewChecks, messages: MessageSettings) -> Vec<Menu> {
     let preferences = || MenuItem::action(tr!("menu.preferences"), OpenPreferences);
     let about = || MenuItem::action(tr!("menu.about"), About);
     let quit = |label: SharedString| MenuItem::action(label, Quit);
@@ -99,6 +103,11 @@ pub fn menus_with(v: ViewChecks) -> Vec<Menu> {
             MenuItem::action(tr!("menu.first_parent"), ToggleFirstParent).checked(v.first_parent),
             MenuItem::separator(),
             MenuItem::action(tr!("menu.toggle_graph_style"), ToggleGraphStyle),
+            MenuItem::separator(),
+            MenuItem::action(tr!("menu.toggle_shortcodes"), ToggleShortcodes)
+                .checked(messages.shortcodes),
+            MenuItem::action(tr!("menu.toggle_markdown"), ToggleMarkdown)
+                .checked(messages.markdown),
         ]),
         Menu::new(tr!("menu.repository")).items([MenuItem::action(tr!("menu.refresh"), Refresh)]),
         Menu::new(tr!("menu.help")).items(help),
@@ -119,21 +128,44 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new(key("cmd-s", "ctrl-s"), NextStash, None),
         KeyBinding::new(key("cmd-shift-s", "ctrl-shift-s"), PreviousStash, None),
     ]);
-    cx.set_menus(menus());
-    GlobalState::global_mut(cx).set_app_menus(menus().into_iter().map(Menu::owned).collect());
+    tick(MessageSettings::default(), cx);
 }
 
-/// Ticks View for the active tab. The menus are built again only when
-/// what they tick changed.
-pub(crate) fn set_view_checks(v: ViewChecks, cx: &mut App) {
-    if cx.try_global::<Checked>().is_some_and(|c| c.0 == v) {
+/// What View shows ticked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Ticks {
+    view: ViewChecks,
+    messages: MessageSettings,
+}
+
+impl Global for Ticks {}
+
+/// Sets the menus again with these ticks, only when they changed.
+fn set_ticks(t: Ticks, cx: &mut App) {
+    if cx.try_global::<Ticks>() == Some(&t) {
         return;
     }
-    cx.set_global(Checked(v));
-    cx.set_menus(menus_with(v));
-    GlobalState::global_mut(cx).set_app_menus(menus_with(v).into_iter().map(Menu::owned).collect());
+    cx.set_global(t);
+    cx.set_menus(menus_with(t.view, t.messages));
+    let owned = menus_with(t.view, t.messages)
+        .into_iter()
+        .map(Menu::owned)
+        .collect();
+    GlobalState::global_mut(cx).set_app_menus(owned);
 }
 
-struct Checked(ViewChecks);
+fn ticks(cx: &App) -> Ticks {
+    cx.try_global::<Ticks>().copied().unwrap_or_default()
+}
 
-impl Global for Checked {}
+/// Ticks how messages show, from the settings.
+pub(crate) fn tick(messages: MessageSettings, cx: &mut App) {
+    let view = ticks(cx).view;
+    set_ticks(Ticks { view, messages }, cx);
+}
+
+/// Ticks View for the active tab.
+pub(crate) fn set_view_checks(view: ViewChecks, cx: &mut App) {
+    let messages = ticks(cx).messages;
+    set_ticks(Ticks { view, messages }, cx);
+}

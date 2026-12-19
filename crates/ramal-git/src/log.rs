@@ -8,7 +8,9 @@ use std::process::{Child, Command, Stdio};
 use crate::{Git, GitError, ObjectId, ParseError};
 
 /// Hash, parents, author name, author email, author time, commit time, subject.
-pub const LOG_FORMAT: &str = "%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%ct%x1f%s";
+/// `%aN` and `%aE` apply the `.mailmap` of the repo (PRD 02, story 45), whatever
+/// `log.mailmap` says.
+pub const LOG_FORMAT: &str = "%H%x1f%P%x1f%aN%x1f%aE%x1f%at%x1f%ct%x1f%s";
 const FIELDS: usize = 7;
 const SEP: u8 = 0x1f;
 
