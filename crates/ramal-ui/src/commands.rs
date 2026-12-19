@@ -132,6 +132,16 @@ commands! {
     // app, like the graph style.
     ToggleShortcodes: Repository, "menu.toggle_shortcodes", ["gitmoji", "emoji", "shortcodes", "messages"];
     ToggleMarkdown: Repository, "menu.toggle_markdown", ["markdown", "messages", "bold", "code"];
+    // How the graph and the detail show (PRD 02, stories 27-32): also
+    // preferences of the app. The detail position and the file view are
+    // one command per value.
+    ToggleDimMerges: Repository, "menu.dim_merges", ["dim", "merges", "fade", "view"];
+    ToggleDimNotHead: Repository, "menu.dim_not_head", ["dim", "head", "ancestors", "fade", "view"];
+    ToggleCombineLabels: Repository, "menu.combine_labels", ["combine", "upstream", "labels", "remote", "tracking"];
+    DetailInline: Repository, "command.detail_inline", ["detail", "inline", "layout"];
+    DetailBottom: Repository, "command.detail_bottom", ["detail", "bottom", "panel", "layout"];
+    FilesAsTree: Repository, "command.files_tree", ["files", "tree", "folders"];
+    FilesAsList: Repository, "command.files_list", ["files", "list", "paths"];
     // What the tab loads (PRD 02, stories 18-23): the options of View. The
     // order is one command per value, as the table has no parameters.
     ToggleTags: Repository, "menu.toggle_tags", ["tags", "show", "hide", "view"];
@@ -154,6 +164,13 @@ commands! {
     ResetToCommit: Commit, "menu.commit.reset", ["reset"];
     CopyCommitHash: Commit, "menu.commit.copy_hash", ["copy", "hash", "sha"];
     CopyCommitSubject: Commit, "menu.commit.copy_subject", ["copy", "subject", "message"];
+    // Moving with the detail open (PRD 02, story 34).
+    SelectPreviousRow: Commit, "command.previous_row", ["up", "previous", "row"];
+    SelectNextRow: Commit, "command.next_row", ["down", "next", "row"];
+    GoToChild: Commit, "command.go_to_child", ["child", "up", "navigate"];
+    GoToParent: Commit, "command.go_to_parent", ["parent", "first-parent", "down", "navigate"];
+    GoToOtherChild: Commit, "command.go_to_other_child", ["child", "sibling", "navigate"];
+    GoToSecondParent: Commit, "command.go_to_second_parent", ["parent", "merge", "second", "navigate"];
     // A local branch; Copy Branch Name also for a remote one.
     CheckoutBranch: Branch, "menu.branch.checkout", ["checkout", "switch"];
     RenameBranch: Branch, "menu.branch.rename", ["rename", "branch"];
@@ -214,6 +231,13 @@ impl Command {
                 Command::ToggleGraphStyle
                     | Command::ToggleShortcodes
                     | Command::ToggleMarkdown
+                    | Command::ToggleDimMerges
+                    | Command::ToggleDimNotHead
+                    | Command::ToggleCombineLabels
+                    | Command::DetailInline
+                    | Command::DetailBottom
+                    | Command::FilesAsTree
+                    | Command::FilesAsList
                     | Command::GoToRef
             )
     }
@@ -260,6 +284,12 @@ impl Command {
                 | OrderByAuthorDate
                 | OrderTopologically
                 | ToggleFirstParent
+                | SelectPreviousRow
+                | SelectNextRow
+                | GoToChild
+                | GoToParent
+                | GoToOtherChild
+                | GoToSecondParent
         )
     }
 
@@ -375,6 +405,9 @@ pub struct Facts {
     pub tracked: usize,
     pub untracked: usize,
     pub selected: Option<Selected>,
+    /// A row is selected with its detail shown, and nothing covers the
+    /// graph (PRD 02, story 34).
+    pub detail: bool,
 }
 
 /// Whether `command` can run, given `facts`. What it acts on comes first,
@@ -385,7 +418,9 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     let sel = facts.selected;
     let applies = match command {
         OpenFolder | OpenPreferences | Quit | About | OpenWebsite | OpenCommandPalette
-        | ToggleGraphStyle | ToggleShortcodes | ToggleMarkdown => {
+        | ToggleGraphStyle | ToggleShortcodes | ToggleMarkdown | ToggleDimMerges
+        | ToggleDimNotHead | ToggleCombineLabels | DetailInline | DetailBottom | FilesAsTree
+        | FilesAsList => {
             return Available;
         }
         CloseTab => facts.tabs,
@@ -422,6 +457,8 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         StashChanges => sel == Some(Selected::Uncommitted) && facts.tracked + facts.untracked > 0,
         ResetChanges => sel == Some(Selected::Uncommitted) && facts.tracked > 0,
         CleanUntracked => sel == Some(Selected::Uncommitted) && facts.untracked > 0,
+        SelectPreviousRow | SelectNextRow | GoToChild | GoToParent | GoToOtherChild
+        | GoToSecondParent => facts.repo && facts.detail,
         ContinueOperation => facts.operation.is_some() && !facts.abort_only,
         ContinueWithMessage => facts.operation.is_some() && facts.reword,
         AbortOperation => facts.operation.is_some(),
@@ -618,4 +655,36 @@ fn blocked_item(label: SharedString, reason: SharedString) -> PopupMenuItem {
     })
     .accessibility_label(label)
     .disabled(true)
+}
+
+/// What an entry of [`row_submenu`] does: select what it acts on, then
+/// dispatch the action of the command.
+pub(crate) type RunEntry = std::rc::Rc<dyn Fn(Command, &mut Window, &mut App)>;
+
+/// Fills a submenu of a row from the table, for something other than what
+/// the menu opened on, as the remote half of a combined label (PRD 02, story
+/// 30): each entry that can run calls `run`.
+pub(crate) fn row_submenu(
+    menu: PopupMenu,
+    kind: RowMenu,
+    facts: &Facts,
+    run: RunEntry,
+) -> PopupMenu {
+    let item = |c: Command, a: Availability| match a {
+        Availability::Available => {
+            let run = run.clone();
+            PopupMenuItem::new(c.label()).on_click(move |_, window, cx| run(c, window, cx))
+        }
+        a => menu_item(c, a),
+    };
+    kind.entries()
+        .iter()
+        .fold(menu, |menu, entry| match *entry {
+            Entry::Separator => menu.separator(),
+            Entry::Command(c) => menu.item(item(c, availability(c, facts))),
+            Entry::IfApplicable(c) => match availability(c, facts) {
+                Availability::NotApplicable => menu,
+                a => menu.item(item(c, a)),
+            },
+        })
 }

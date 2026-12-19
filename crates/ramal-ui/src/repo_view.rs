@@ -11,6 +11,7 @@ mod detail;
 mod errors;
 mod fetch;
 mod filters;
+mod navigate;
 mod network;
 mod operation;
 mod refresh;
@@ -35,7 +36,8 @@ use gpui_kit::*;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use ramal_core::settings::{
-    DEFAULT_COLOURS, DateFormat, DateType, MessageSettings, Settings, VisibleColumns,
+    DEFAULT_COLOURS, DateFormat, DateType, DetailPosition, MessageSettings, Presentation, Settings,
+    VisibleColumns,
 };
 use ramal_core::state::{ColumnWidths, DialogChoices, FetchChoices};
 use ramal_core::watch::RepoWatcher;
@@ -57,7 +59,7 @@ use crate::diff_view::{DiffSource, DiffView, DiffViewEvent};
 use crate::graph_paint::{LANE_WIDTH, Look, ROW_HEIGHT, Vertex, paint_row, paint_uncommitted};
 use crate::graph_shapes::GraphStyle;
 use crate::i18n::{error_text, format_number, t_count, tr};
-use crate::labels::{LabelKind, format_date, row_labels};
+use crate::labels::{LabelKind, RefLabel, combine, format_date, row_labels};
 use crate::pager::Pager;
 
 /// Width of a column separator in the header and of the gap between cells.
@@ -87,6 +89,9 @@ pub struct ViewConfig {
     pub columns: VisibleColumns,
     /// Signature, gitmoji and Markdown (PRD 02, stories 43-47).
     pub messages: MessageSettings,
+    /// Dimming, combined labels, where the detail goes and how its files
+    /// show (PRD 02, stories 27-32).
+    pub presentation: Presentation,
 }
 
 impl ViewConfig {
@@ -103,6 +108,7 @@ impl ViewConfig {
         self.palette = s.graph_colours.as_slice().into();
         self.columns = s.columns;
         self.messages = s.messages;
+        self.presentation = s.presentation;
         self
     }
 }
@@ -121,6 +127,7 @@ impl Default for ViewConfig {
             palette: DEFAULT_COLOURS.into(),
             columns: VisibleColumns::default(),
             messages: MessageSettings::default(),
+            presentation: Presentation::default(),
         }
     }
 }
@@ -144,6 +151,8 @@ enum Drag {
     },
     /// The handle under an open detail (issue #37).
     Detail { last_y: Pixels },
+    /// The handle over the detail at the bottom (PRD 02, story 31).
+    Panel { last_y: Pixels },
 }
 
 /// Height of the handle at the bottom edge of an open detail.
@@ -288,6 +297,10 @@ pub struct RepoView {
     /// What the commands of a row act on (ADR 0005): the row or label
     /// whose menu was opened last, or whose detail was opened.
     selection: Option<commands::Selection>,
+    /// What HEAD reaches, while the preferences dim the rest.
+    ancestry: Option<navigate::Ancestry>,
+    /// A commit to select once it loads (PRD 02, stories 33 and 34).
+    seek: Option<ramal_git::ObjectId>,
     /// A ref chosen in the palette whose commit is still loading.
     seeking: Option<commands::Seek>,
     _tasks: Vec<Task<()>>,
@@ -358,6 +371,8 @@ impl RepoView {
             credentials: credentials::Credentials::new(window, cx),
             failed: None,
             selection: None,
+            ancestry: None,
+            seek: None,
             seeking: None,
             _tasks: Vec::new(),
         };
@@ -475,64 +490,18 @@ impl RepoView {
         }
     }
 
-    /// A click on a row: opens its detail, or closes it if it is open.
+    /// A click on a row: selects it with its detail. In the list, a click
+    /// on the row whose detail is open closes it; at the bottom, the row
+    /// stays selected (PRD 02, story 31).
     fn toggle_detail(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         if self.open.as_ref().is_some_and(|o| o.target == target) {
-            self.close_detail(cx);
+            if !self.bottom() {
+                self.close_detail(cx);
+            }
             return;
         }
-        let Some(reader) = self.details.clone() else {
-            return;
-        };
-        // Opening the detail selects its row (PRD 02, story 10).
-        if let Some(s) = self.selection_of(target) {
-            self.selection = Some(s);
-        }
-        let previous = self.open.replace(OpenDetail::new(target));
-        if let Some(ix) = previous.and_then(|p| self.item_of(p.target)) {
-            self.list.remeasure_items(ix..ix + 1);
-        }
-        if let Some(ix) = self.item_of(target) {
-            self.list.remeasure_items(ix..ix + 1);
-            if self.config.centre_detail {
-                let viewport = f32::from(self.list.viewport_bounds().size.height);
-                let top = centre_top(ix, ROW_HEIGHT + self.detail_px(), viewport, ROW_HEIGHT);
-                self.list.scroll_to(ListOffset {
-                    item_ix: top,
-                    offset_in_item: px(0.),
-                });
-            }
-        }
-        let stash = match target {
-            Target::Commit { row, .. } => self.history.as_ref().and_then(|h| h.stash(row)),
-            Target::Uncommitted => None,
-        };
-        let read = cx.background_spawn(async move {
-            match target {
-                Target::Uncommitted => reader
-                    .uncommitted()
-                    .map(|f| Loaded::Uncommitted(Arc::new(f))),
-                Target::Commit { id, .. } if stash.is_some() => {
-                    reader.stash(id).map(Loaded::Commit)
-                }
-                Target::Commit { id, .. } => reader.commit(id).map(Loaded::Commit),
-            }
-        });
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let loaded = read
-                .await
-                .unwrap_or_else(|e| Loaded::Failed(error_text(&e)));
-            let _ = this.update(cx, |v, cx| {
-                if let Some(open) = v.open.as_mut().filter(|o| o.target == target) {
-                    open.set_loaded(loaded);
-                    v.build_message(cx);
-                    cx.notify();
-                }
-            });
-        }));
-        self.load_signature(cx);
-        cx.notify();
+        self.select_row(target, true, cx);
     }
 
     fn close_detail(&mut self, cx: &mut Context<Self>) {
@@ -659,6 +628,7 @@ impl RepoView {
             }
             LoadEvent::Failed(e) => self.error = Some(error_text(&e)),
         }
+        self.continue_seek(cx);
         self.seek();
         cx.notify();
     }
@@ -930,6 +900,7 @@ impl RepoView {
             open: self
                 .open
                 .as_ref()
+                .filter(|_| !self.bottom())
                 .and_then(|o| self.item_of(o.target))
                 .map(|ix| (ix, self.detail_px())),
         };
@@ -970,7 +941,7 @@ impl RepoView {
                 this.toggle_detail(target, window, cx);
             }),
         );
-        if self.open.as_ref().is_none_or(|o| o.target != target) {
+        if self.bottom() || self.open.as_ref().is_none_or(|o| o.target != target) {
             return row.into_any_element();
         }
         v_flex()
@@ -1036,17 +1007,31 @@ impl RepoView {
                     cx.stop_propagation();
                 }),
             )
+            // ↑ ↓ resize it while focused: as keys, and as the actions they
+            // are in a tab, which come first (PRD 02, story 34).
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                let down = match e.keystroke.key.as_str() {
-                    "up" => false,
-                    "down" => true,
-                    _ => return,
-                };
-                this.resize_detail(|h, viewport| h.nudge(down, viewport), cx);
-                cx.emit(RepoViewEvent::DetailHeight(this.detail_height.chosen()));
-                cx.stop_propagation();
+                if let Some(down) = arrow(e) {
+                    this.nudge_detail(down, cx);
+                    cx.stop_propagation();
+                }
             }))
+            .on_action(
+                cx.listener(|this, _: &crate::commands::SelectPreviousRow, _, cx| {
+                    this.nudge_detail(false, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::commands::SelectNextRow, _, cx| {
+                    this.nudge_detail(true, cx);
+                }),
+            )
             .into_any_element()
+    }
+
+    /// ↑ (`down == false`) or ↓ on a focused handle of the detail.
+    fn nudge_detail(&mut self, down: bool, cx: &mut Context<Self>) {
+        self.resize_detail(|h, viewport| h.nudge(down, viewport), cx);
+        cx.emit(RepoViewEvent::DetailHeight(self.detail_height.chosen()));
     }
 
     /// The lines that leave the row of an open detail go on, straight,
@@ -1099,6 +1084,9 @@ impl RepoView {
             .text_sm()
             .hover(|d| d.bg(theme.list_hover));
 
+        let selected_item = self.open.as_ref().and_then(|o| self.item_of(o.target)) == Some(ix);
+        let row = row.when(selected_item, |d| d.bg(theme.list_active));
+
         if ix < offset {
             let n = self.uncommitted.unwrap_or(0);
             let head = h.head_row();
@@ -1149,7 +1137,16 @@ impl RepoView {
         let lanes = h.graph_width(r) as f32;
         let bg = theme.background;
         let (author, _) = h.author(r);
-        let labels = row_labels(h, r, !self.hide_remote_head);
+        let mut labels = row_labels(h, r, !self.hide_remote_head);
+        if self.config.presentation.combine_labels
+            && let Some(sync) = &self.sync
+        {
+            labels = combine(labels, &sync.upstreams);
+        }
+        let dim = self.dimmed(h, r, selected_item);
+        let fade = |d: Div| if dim { d.opacity(0.5) } else { d };
+        let tip = SharedString::from(self.vertex_text(h, r, &labels));
+        let vertex_x = graph_row.lane as f32 * LANE_WIDTH;
         let hash = h.hash(r).to_string();
         let stash = h.stash(r);
         let menu_stash = stash.map(|n| stash::MenuStash {
@@ -1181,12 +1178,15 @@ impl RepoView {
                 };
                 Self::select_for_menu(&view, selection, menu, cx)
             })
-            .when(is_head, |d| d.bg(theme.accent.opacity(0.5)))
+            .when(is_head && !selected_item, |d| {
+                d.bg(theme.accent.opacity(0.5))
+            })
             .child(
                 div()
                     .flex_none()
                     .w(px(graph_w))
                     .h_full()
+                    .relative()
                     .overflow_hidden()
                     .child(
                         canvas(
@@ -1195,12 +1195,25 @@ impl RepoView {
                                 let look = Look {
                                     style,
                                     palette: &palette,
+                                    dim,
                                 };
                                 paint_row(&graph_row, look, vertex, last, bg, bounds, window)
                             },
                         )
                         .w(px(lanes * LANE_WIDTH))
                         .h_full(),
+                    )
+                    // The vertex says more after a while (PRD 02, story 29).
+                    .child(
+                        div()
+                            .id(("vertex", r))
+                            .test_support()
+                            .absolute()
+                            .top_0()
+                            .left(px(vertex_x))
+                            .w(px(LANE_WIDTH))
+                            .h(px(ROW_HEIGHT))
+                            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
                     ),
             )
             .child(
@@ -1212,16 +1225,16 @@ impl RepoView {
                     .overflow_hidden()
                     .children(stash.map(|n| self.render_stash_label(n, cx)))
                     .children(labels.into_iter().map(|l| self.render_label(l, cx)))
-                    .child(
+                    .child(fade(
                         div()
                             .min_w_0()
                             .truncate()
                             .child(self.subject_text(h.subject(r), cx)),
-                    ),
+                    )),
             )
             .when(show(Column::Date), |d| {
                 d.child(
-                    fixed(Column::Date)
+                    fade(fixed(Column::Date))
                         .id("date")
                         .text_color(theme.muted_foreground)
                         .child(date)
@@ -1232,14 +1245,14 @@ impl RepoView {
             })
             .when(show(Column::Author), |d| {
                 d.child(
-                    fixed(Column::Author)
+                    fade(fixed(Column::Author))
                         .text_color(theme.muted_foreground)
                         .child(author.to_string()),
                 )
             })
             .when(show(Column::Commit), |d| {
                 d.child(
-                    fixed(Column::Commit)
+                    fade(fixed(Column::Commit))
                         .font_family("monospace")
                         .text_color(theme.muted_foreground)
                         .child(hash[..8].to_string()),
@@ -1265,13 +1278,20 @@ impl Render for RepoView {
         let cancelled = self.render_cancelled(cx);
         let focused = std::array::from_fn(|i| self.separators[i].is_focused(window));
         let header = self.render_header(focused, cx);
+        self.sync_ancestry();
         let body = self.render_body(cx);
         let opened = self.session.is_some();
+        // The detail at the bottom (PRD 02, story 31), once there are rows.
+        let rows = self.history.as_ref().is_some_and(|h| !h.is_empty());
+        let bottom =
+            (opened && rows && self.diff.is_none() && self.error.is_none() && self.bottom())
+                .then(|| self.render_bottom(cx));
         v_flex()
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
             .id("repo-view")
+            .key_context(crate::menus::GRAPH)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" && this.open.is_some() {
@@ -1298,6 +1318,12 @@ impl Render for RepoView {
                         *last_y = e.position.y;
                         this.resize_detail(|h, viewport| h.drag(dy, viewport), cx);
                     }
+                    Drag::Panel { last_y } => {
+                        // The edge is on top: up makes the panel taller.
+                        let dy = f32::from(*last_y - e.position.y);
+                        *last_y = e.position.y;
+                        this.resize_detail(|h, viewport| h.drag(dy, viewport), cx);
+                    }
                 }
             }))
             .on_mouse_up(
@@ -1306,7 +1332,7 @@ impl Render for RepoView {
                     Some(Drag::Column { .. }) => {
                         cx.emit(RepoViewEvent::Columns(this.columns.widths()));
                     }
-                    Some(Drag::Detail { .. }) => {
+                    Some(Drag::Detail { .. } | Drag::Panel { .. }) => {
                         cx.emit(RepoViewEvent::DetailHeight(this.detail_height.chosen()));
                     }
                     None => {}
@@ -1331,9 +1357,19 @@ impl Render for RepoView {
             .when(opened && self.diff.is_none(), |d| {
                 d.child(filters).child(header).child(body)
             })
+            .children(bottom)
             .relative()
             .children(dialog)
             .children(question)
+    }
+}
+
+/// ↓ (`true`) or ↑.
+fn arrow(e: &KeyDownEvent) -> Option<bool> {
+    match e.keystroke.key.as_str() {
+        "up" => Some(false),
+        "down" => Some(true),
+        _ => None,
     }
 }
 

@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::base::SelectableText;
 use gpui_kit::base::text::{TextView, TextViewState};
+use gpui_kit::base::{Selectable as _, SelectableText};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
@@ -17,15 +17,16 @@ use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ramal_core::CommitDetail;
-use ramal_core::message::{MessageFormat, spans};
+use ramal_core::message::{MessageFormat, shown_text, spans};
 use ramal_git::{ChangeKind, ChangedFile, Lines, ObjectId, Signature};
 
 use super::RepoView;
-use crate::file_tree::{FileTree, TreeRow};
+use crate::commands::Command;
+use crate::file_tree::{FileTree, TreeRow, list_rows};
 use crate::i18n::{format_number, t_count, tr};
 use crate::labels::format_date;
 use crate::message_text::{MarkdownSource, Tone, flatten, signature_text, to_markdown};
-use ramal_core::settings::DateFormat;
+use ramal_core::settings::{DateFormat, FileView};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -365,15 +366,7 @@ impl RepoView {
                 .child(format!("{name} <{email}>"))
                 .into_any_element()
         };
-        let parents = if s.parents.is_empty() {
-            tr!("detail.no_parents").to_string()
-        } else {
-            s.parents
-                .iter()
-                .map(|p| p.to_string()[..10].to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
+        let parents = self.render_parents(&s.parents, cx);
         let signature = self.render_signature(cx);
         let message = self.render_message(d);
         v_flex()
@@ -382,10 +375,7 @@ impl RepoView {
                 tr!("detail.commit"),
                 SelectableText::new("detail-hash", s.hash.to_string()).into_any_element(),
             ))
-            .child(field(
-                tr!("detail.parents"),
-                div().child(parents).into_any_element(),
-            ))
+            .child(field(tr!("detail.parents"), parents))
             .child(field(
                 tr!("detail.author"),
                 person("detail-author", &s.author_name, &s.author_email),
@@ -419,6 +409,39 @@ impl RepoView {
             .into_any_element()
     }
 
+    /// The parents as short hashes that select their commit, loading until
+    /// it shows, with its subject in a tooltip (PRD 02, story 33).
+    fn render_parents(&self, parents: &[ObjectId], cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        if parents.is_empty() {
+            return div().child(tr!("detail.no_parents")).into_any_element();
+        }
+        let h = self.history.as_ref();
+        h_flex()
+            .flex_wrap()
+            .gap_2()
+            .children(parents.iter().enumerate().map(|(i, &id)| {
+                let hash = id.to_string();
+                let subject = h
+                    .and_then(|h| Some(h.subject(h.find(&id)?).to_string()))
+                    .map(|s| shown_text(&s, self.message_format()));
+                let tip = SharedString::from(match subject {
+                    Some(s) => format!("{}\n{s}", &hash[..10]),
+                    None => format!("{hash}\n({})", tr!("detail.not_loaded")),
+                });
+                div()
+                    .id(("detail-parent", i))
+                    .test_support()
+                    .cursor_pointer()
+                    .text_color(theme.link)
+                    .hover(|d| d.underline())
+                    .child(hash[..10].to_string())
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| this.go_to_commit(id, cx)))
+            }))
+            .into_any_element()
+    }
+
     fn render_files(&self, open: &OpenDetail, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let Some(tree) = &open.tree else {
@@ -432,8 +455,18 @@ impl RepoView {
                 .child(tr!("detail.no_files"))
                 .into_any_element();
         }
+        let list = self.config.presentation.files == FileView::List;
+        let group =
+            |tree: &FileTree, files: &[ChangedFile], key: &'static str, cx: &mut Context<Self>| {
+                if list {
+                    self.render_list(files, key, cx)
+                } else {
+                    self.render_tree(tree, files, &open.collapsed, key, cx)
+                }
+            };
         v_flex()
-            .child(self.render_tree(tree, files, &open.collapsed, "", cx))
+            .child(self.render_files_header(list, cx))
+            .child(group(tree, files, "", cx))
             .when_some(untracked, |d, (tree, files)| {
                 d.child(
                     div()
@@ -443,13 +476,7 @@ impl RepoView {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(tr!("detail.untracked")),
                 )
-                .child(self.render_tree(
-                    tree,
-                    files,
-                    &open.collapsed,
-                    UNTRACKED,
-                    cx,
-                ))
+                .child(group(tree, files, UNTRACKED, cx))
             })
             .into_any_element()
     }
@@ -504,34 +531,130 @@ impl RepoView {
                                 .then(|| counts(&theme, Lines::Counted { added, deleted })),
                         )
                         .into_any_element(),
-                    TreeRow::File { file, name, depth } => {
-                        let f = &files[file];
-                        let (letter, colour) = match f.kind {
-                            ChangeKind::Added => ("A", theme.success),
-                            ChangeKind::Modified => ("M", theme.warning),
-                            ChangeKind::Deleted => ("D", theme.danger),
-                            ChangeKind::Renamed => ("R", theme.info),
-                        };
-                        let shown = match &f.old_path {
-                            Some(old) => format!("{name}  ← {old}"),
-                            None => name,
-                        };
-                        let path = f.path.clone();
-                        line.id(SharedString::from(format!("{group}file:{}", f.path)))
-                            .test_support()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.list_hover))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_diff(path.clone(), window, cx);
-                            }))
-                            .pl(px(depth as f32 * 14. + 10.))
-                            .child(div().w(px(12.)).text_color(colour).child(letter))
-                            .child(div().flex_1().min_w_0().truncate().child(shown))
-                            .child(counts(&theme, f.lines))
-                            .into_any_element()
-                    }
+                    TreeRow::File { file, name, depth } => self.render_file(
+                        &files[file],
+                        None,
+                        name,
+                        depth as f32 * 14. + 10.,
+                        group,
+                        cx,
+                    ),
                 }
             }))
+            .into_any_element()
+    }
+}
+
+impl RepoView {
+    /// A changed file: its kind, its name (after its folder, dimmed, in the
+    /// list) and its lines. A click opens its diff.
+    fn render_file(
+        &self,
+        f: &ChangedFile,
+        folder: Option<String>,
+        name: String,
+        indent: f32,
+        group: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let (letter, colour) = match f.kind {
+            ChangeKind::Added => ("A", theme.success),
+            ChangeKind::Modified => ("M", theme.warning),
+            ChangeKind::Deleted => ("D", theme.danger),
+            ChangeKind::Renamed => ("R", theme.info),
+        };
+        let shown = match &f.old_path {
+            Some(old) => format!("{name}  ← {old}"),
+            None => name,
+        };
+        let path = f.path.clone();
+        h_flex()
+            .h(px(22.))
+            .gap_2()
+            .id(SharedString::from(format!("{group}file:{}", f.path)))
+            .test_support()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.list_hover))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_diff(path.clone(), window, cx);
+            }))
+            .pl(px(indent))
+            .child(div().w(px(12.)).text_color(colour).child(letter))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .children(folder.map(|d| {
+                        div()
+                            .flex_none()
+                            .text_color(theme.muted_foreground)
+                            .child(d)
+                    }))
+                    .child(div().min_w_0().truncate().child(shown)),
+            )
+            .child(counts(&theme, f.lines))
+            .into_any_element()
+    }
+
+    /// The files by full path (PRD 02, story 32).
+    fn render_list(
+        &self,
+        files: &[ChangedFile],
+        group: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        v_flex()
+            .children(list_rows(files).into_iter().map(|r| {
+                let folder = (!r.folder.is_empty()).then_some(r.folder);
+                self.render_file(&files[r.file], folder, r.name, 10., group, cx)
+            }))
+            .into_any_element()
+    }
+
+    /// The title of the files, with the switch between tree and list (PRD
+    /// 02, story 32), which is a preference of the app.
+    fn render_files_header(&self, list: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let switch = |id: &'static str, label: SharedString, on: bool, command: Command| {
+            let focus = self.focus.clone();
+            Button::new(id)
+                .xsmall()
+                .ghost()
+                .label(label)
+                .selected(on)
+                // Not from inside this view: the window runs it, and it
+                // updates every tab.
+                .on_click(move |_, window, cx| {
+                    focus.dispatch_action(command.action().as_ref(), window, cx);
+                })
+        };
+        h_flex()
+            .id("detail-files-header")
+            .test_support()
+            .pb_1()
+            .gap_1()
+            .child(
+                div()
+                    .flex_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("detail.files")),
+            )
+            .child(switch(
+                "detail-files-tree",
+                tr!("detail.files_tree"),
+                !list,
+                Command::FilesAsTree,
+            ))
+            .child(switch(
+                "detail-files-list",
+                tr!("detail.files_list"),
+                list,
+                Command::FilesAsList,
+            ))
             .into_any_element()
     }
 }

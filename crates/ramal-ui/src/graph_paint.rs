@@ -24,6 +24,8 @@ pub struct Look<'a> {
     pub style: GraphStyle,
     /// `0xrrggbb`, used in turns.
     pub palette: &'a [u32],
+    /// The vertex at half opacity; the lines stay (PRD 02, story 28).
+    pub dim: bool,
 }
 
 fn colour(palette: &[u32], c: u8) -> Hsla {
@@ -60,11 +62,16 @@ pub fn paint_row(
         v => row_shapes(row, look.style, METRICS, v == Vertex::Head, last),
     };
     for shape in shapes {
-        paint_shape(&shape, look.palette, bg, &bounds, window);
+        paint_shape(&shape, look, bg, &bounds, window);
     }
 }
 
-fn paint_shape(shape: &Shape, palette: &[u32], bg: Hsla, b: &Bounds<Pixels>, window: &mut Window) {
+fn paint_shape(shape: &Shape, look: Look<'_>, bg: Hsla, b: &Bounds<Pixels>, window: &mut Window) {
+    let palette = look.palette;
+    let vertex = |c: u8| {
+        let c = colour(palette, c);
+        if look.dim { c.opacity(0.5) } else { c }
+    };
     match *shape {
         Shape::Line {
             from,
@@ -111,7 +118,7 @@ fn paint_shape(shape: &Shape, palette: &[u32], bg: Hsla, b: &Bounds<Pixels>, win
             head,
         } => {
             let r = VERTEX_RADIUS;
-            let col = colour(palette, c);
+            let col = vertex(c);
             let o = at(b, (centre.0 - r, centre.1 - r));
             window.paint_quad(quad(
                 Bounds::new(o, size(px(2.0 * r), px(2.0 * r))),
@@ -128,9 +135,9 @@ fn paint_shape(shape: &Shape, palette: &[u32], bg: Hsla, b: &Bounds<Pixels>, win
             window.paint_quad(quad(
                 Bounds::new(o, size(px(2.0 * r), px(2.0 * r))),
                 px(1.0),
-                colour(palette, c),
+                vertex(c),
                 px(0.0),
-                colour(palette, c),
+                vertex(c),
                 BorderStyle::default(),
             ));
         }

@@ -793,14 +793,14 @@ impl RepoView {
             .text_xs()
             .text_color(fg)
             .when(l.current, |d| d.font_weight(FontWeight::BOLD))
-            .child(l.text.clone())
+            .child(l.shown())
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 if e.click_count() == 2 {
                     cx.stop_propagation();
                     this.label_double_clicked(&clicked, window, cx);
                 }
             }))
-            .context_menu(move |menu, _, cx| {
+            .context_menu(move |menu, window, cx| {
                 // What a remote branch offers (PRD 01, stories 20-23).
                 let remote = (menu_label.kind == LabelKind::Remote)
                     .then(|| view.upgrade())
@@ -810,7 +810,17 @@ impl RepoView {
                     label: menu_label.clone(),
                     remote,
                 };
-                Self::select_for_menu(&view, selection, menu, cx)
+                let menu = Self::select_for_menu(&view, selection, menu, cx);
+                // A combined label: its remote branch in a submenu (PRD 02,
+                // story 30).
+                let Some(paired) = menu_label.paired.clone() else {
+                    return menu;
+                };
+                let view = view.clone();
+                menu.separator()
+                    .submenu(paired.name.clone(), window, cx, move |sub, _, cx| {
+                        Self::remote_submenu(&view, &paired.name, sub, cx)
+                    })
             })
             .into_any_element()
     }

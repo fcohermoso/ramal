@@ -52,8 +52,55 @@ fn in_window(
     cx.run_until_parked();
 }
 
+/// Clicks `target`, first scrolling the window until it is in view: the
+/// window is shorter than its contents.
 fn click(cx: &mut TestAppContext, window: AnyWindowHandle, target: &'static str) {
+    scroll_into_view(cx, window, target);
     in_window(cx, window, |w, cx| w.click(target, cx));
+}
+
+/// Scrolls the window by `y` pixels, over whichever setting is in view (the
+/// scroll container itself is not a target).
+fn scroll_by(cx: &mut TestAppContext, window: AnyWindowHandle, y: f32) {
+    const ANY: [&str; 6] = [
+        "pref-theme:system",
+        "pref-graph-style:rounded",
+        "pref-dim-merges",
+        "pref-centre-detail",
+        "pref-only-current-branch",
+        "pref-markdown",
+    ];
+    in_window(cx, window, |w, cx| {
+        let over = ANY
+            .into_iter()
+            .find(|id| w.try_find(*id).is_some_and(|e| e.visible()))
+            .expect("some setting in view");
+        let delta = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(y)));
+        w.scroll(over, delta, cx);
+    });
+}
+
+fn scroll_into_view(cx: &mut TestAppContext, window: AnyWindowHandle, target: &'static str) {
+    let visible = |cx: &mut TestAppContext| {
+        let mut seen = false;
+        in_window(cx, window, |w, _| {
+            let e = w.find(target);
+            // Wholly in view: half of it below the fold is not clicked.
+            seen = e.visible() && e.bounds().bottom() <= w.viewport_size().height;
+        });
+        seen
+    };
+    if visible(cx) {
+        return;
+    }
+    scroll_by(cx, window, 5000.);
+    for _ in 0..60 {
+        if visible(cx) {
+            return;
+        }
+        scroll_by(cx, window, -100.);
+    }
+    panic!("{target} never came into view");
 }
 
 fn type_in(cx: &mut TestAppContext, window: AnyWindowHandle, target: &'static str, text: &str) {
@@ -108,11 +155,6 @@ fn a_change_is_saved_and_applies_to_every_tab(cx: &mut TestAppContext) {
     type_in(cx, p, "pref-more-commits", "7");
     type_in(cx, p, "pref-search-depth", "4");
     type_in(cx, p, "pref-graph-colours", "#112233, #445566");
-    // The last ones are below the fold of the window.
-    in_window(cx, p, |w, cx| {
-        let down = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-2000.)));
-        w.scroll("pref-only-current-branch", down, cx);
-    });
     for id in ["pref-show-signature", "pref-shortcodes", "pref-markdown"] {
         click(cx, p, id);
     }

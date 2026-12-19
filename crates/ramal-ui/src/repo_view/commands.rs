@@ -174,7 +174,7 @@ impl RepoView {
     ) {
         let Some(h) = &self.history else { return };
         if let Some(row) = h.find(&choice.target) {
-            self.select_row(row, window, cx);
+            self.go_to_row(row, window, cx);
             return;
         }
         if h.is_complete() {
@@ -193,7 +193,7 @@ impl RepoView {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let Ok(row) = wait.recv().await else { return };
             let _ = this.update_in(cx, |v, window, cx| match row {
-                Some(row) => v.select_row(row, window, cx),
+                Some(row) => v.go_to_row(row, window, cx),
                 None => ref_not_shown(&name, window, cx),
             });
         }));
@@ -213,7 +213,7 @@ impl RepoView {
 
     /// Selects a commit row: opens its detail, which selects it, and
     /// centres it.
-    fn select_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn go_to_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(h) = &self.history else { return };
         if row >= h.len() {
             return;
@@ -257,6 +257,7 @@ impl RepoView {
             tracked: self.tracked_changes(),
             untracked: self.untracked(),
             selected: self.selection.as_ref().map(Selection::selected),
+            detail: self.open.is_some() && self.diff.is_none() && self.dialog.is_none(),
         }
     }
 
@@ -347,6 +348,31 @@ impl RepoView {
             }
             (Command::PreviousStash, _) => {
                 self.go_to_stash(false, window, cx);
+                None
+            }
+            // Moving from the detail (PRD 02, story 34).
+            (Command::SelectPreviousRow, _) => {
+                self.step(false, cx);
+                None
+            }
+            (Command::SelectNextRow, _) => {
+                self.step(true, cx);
+                None
+            }
+            (Command::GoToChild, _) => {
+                self.go_to_child(true, cx);
+                None
+            }
+            (Command::GoToOtherChild, _) => {
+                self.go_to_child(false, cx);
+                None
+            }
+            (Command::GoToParent, _) => {
+                self.go_to_parent(0, cx);
+                None
+            }
+            (Command::GoToSecondParent, _) => {
+                self.go_to_parent(1, cx);
                 None
             }
             // The operation in progress.
@@ -452,4 +478,43 @@ impl RepoView {
 fn copy(text: String, cx: &mut Context<RepoView>) -> Option<Ask> {
     cx.write_to_clipboard(ClipboardItem::new_string(text));
     None
+}
+
+impl RepoView {
+    /// The submenu of a combined label (PRD 02, story 30): the commands of
+    /// its remote branch `name`. Each entry selects the remote branch and
+    /// then dispatches its action, as any menu does (ADR 0005).
+    pub(super) fn remote_submenu(
+        view: &WeakEntity<RepoView>,
+        name: &str,
+        menu: PopupMenu,
+        cx: &mut App,
+    ) -> PopupMenu {
+        let Some(entity) = view.upgrade() else {
+            return menu;
+        };
+        let v = entity.read(cx);
+        let selection = Selection::Ref {
+            label: RefLabel {
+                kind: LabelKind::Remote,
+                text: name.to_string(),
+                current: false,
+                paired: None,
+            },
+            remote: v.remote_menu(name),
+        };
+        let facts = Facts {
+            selected: Some(selection.selected()),
+            ..v.command_facts()
+        };
+        let kind = selection.menu();
+        let focus = v.focus.clone();
+        let view = view.clone();
+        let run: commands::RunEntry = std::rc::Rc::new(move |c, window, cx| {
+            let selected = selection.clone();
+            let _ = view.update(cx, |v, _| v.selection = Some(selected));
+            focus.dispatch_action(c.action().as_ref(), window, cx);
+        });
+        commands::row_submenu(menu, kind, &facts, run)
+    }
 }

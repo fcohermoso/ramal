@@ -15,7 +15,8 @@ use gpui_kit::component::{Sizable as _, Theme, ThemeMode, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ramal_core::settings::{
-    GraphStyle, MessageSettings, Settings, SettingsFile, ThemeChoice, Warning,
+    DetailPosition, FileView, GraphStyle, MessageSettings, Presentation, Settings, SettingsFile,
+    ThemeChoice, Warning,
 };
 use ramal_core::state::{AppState, StateFile, WindowState, repo_key};
 use ramal_core::{BranchFilter, Discovery, discover};
@@ -95,7 +96,7 @@ impl Workspace {
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
             apply_theme(this.settings.theme, window, cx);
         });
-        menus::tick(settings.messages, cx);
+        menus::tick(settings.messages, settings.presentation, cx);
         let menu_bar = (!menus::SYSTEM_BAR).then(|| AppMenuBar::new(cx));
         let bounds = cx.observe_window_bounds(window, |this, window, cx| {
             this.window_moved(window, cx);
@@ -194,8 +195,8 @@ impl Workspace {
         if s.theme != self.settings.theme {
             apply_theme(s.theme, window, cx);
         }
-        if s.messages != self.settings.messages {
-            menus::tick(s.messages, cx);
+        if s.messages != self.settings.messages || s.presentation != self.settings.presentation {
+            menus::tick(s.messages, s.presentation, cx);
             if let Some(bar) = &self.menu_bar {
                 bar.update(cx, |bar, cx| bar.reload(cx));
             }
@@ -263,6 +264,19 @@ impl Workspace {
     ) {
         let mut s = self.settings.clone();
         flip(&mut s.messages);
+        self.set_settings(s, window, cx);
+    }
+
+    /// View, Preferences or the detail change how the graph and the detail
+    /// show (PRD 02, stories 27-32), for every tab and saved.
+    fn present(
+        &mut self,
+        change: fn(&mut Presentation),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut s = self.settings.clone();
+        change(&mut s.presentation);
         self.set_settings(s, window, cx);
     }
 
@@ -588,6 +602,23 @@ impl Workspace {
             Command::ToggleMarkdown => {
                 self.toggle_message(|m| m.markdown = !m.markdown, window, cx);
             }
+            Command::ToggleDimMerges => {
+                self.present(|p| p.dim_merges = !p.dim_merges, window, cx);
+            }
+            Command::ToggleDimNotHead => {
+                self.present(|p| p.dim_not_head = !p.dim_not_head, window, cx);
+            }
+            Command::ToggleCombineLabels => {
+                self.present(|p| p.combine_labels = !p.combine_labels, window, cx);
+            }
+            Command::DetailInline => {
+                self.present(|p| p.detail = DetailPosition::Inline, window, cx);
+            }
+            Command::DetailBottom => {
+                self.present(|p| p.detail = DetailPosition::Bottom, window, cx);
+            }
+            Command::FilesAsTree => self.present(|p| p.files = FileView::Tree, window, cx),
+            Command::FilesAsList => self.present(|p| p.files = FileView::List, window, cx),
             _ => {}
         }
     }

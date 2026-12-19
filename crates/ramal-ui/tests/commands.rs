@@ -105,12 +105,12 @@ fn without_a_repo_only_the_global_commands_apply() {
     for s in TABLE {
         let a = availability(s.command, &none);
         let expected = match s.command {
-            Command::CloseTab | Command::NextTab | Command::PreviousTab => {
+            Command::CloseTab | Command::NextTab | Command::PreviousTab | Command::GoToRef => {
                 Availability::NotApplicable
             }
-            Command::ToggleGraphStyle | Command::ToggleShortcodes | Command::ToggleMarkdown => {
-                Availability::Available
-            }
+            // The preferences of the app that View changes.
+            _ if s.command.app_wide() => Availability::Available,
+            Command::ToggleShortcodes | Command::ToggleMarkdown => Availability::Available,
             _ if s.group == Group::Global => Availability::Available,
             _ => Availability::NotApplicable,
         };
@@ -499,4 +499,51 @@ fn a_command_that_waits_says_why_in_its_menu_and_when_its_action_arrives(cx: &mu
         w.dispatch_action(Command::AddTag.action(), cx)
     });
     act(cx, &o, |w, _| assert!(w.try_find("dialog").is_some()));
+}
+
+#[test]
+fn moving_from_the_detail_needs_a_detail_open_and_never_waits() {
+    let moves = [
+        Command::SelectPreviousRow,
+        Command::SelectNextRow,
+        Command::GoToChild,
+        Command::GoToParent,
+        Command::GoToOtherChild,
+        Command::GoToSecondParent,
+    ];
+    let closed = repo_facts(None);
+    let open = Facts {
+        detail: true,
+        busy: true,
+        operation: Some(OperationKind::Merge),
+        ..repo_facts(None)
+    };
+    for c in moves {
+        assert_eq!(
+            availability(c, &closed),
+            Availability::NotApplicable,
+            "{c:?}"
+        );
+        assert_eq!(availability(c, &open), Availability::Available, "{c:?}");
+    }
+}
+
+#[test]
+fn the_presentation_options_are_preferences_of_the_app() {
+    for c in [
+        Command::ToggleDimMerges,
+        Command::ToggleDimNotHead,
+        Command::ToggleCombineLabels,
+        Command::DetailInline,
+        Command::DetailBottom,
+        Command::FilesAsTree,
+        Command::FilesAsList,
+    ] {
+        assert!(c.app_wide(), "{c:?}");
+        assert_eq!(
+            availability(c, &Facts::default()),
+            Availability::Available,
+            "{c:?}"
+        );
+    }
 }
