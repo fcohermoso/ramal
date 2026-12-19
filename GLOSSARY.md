@@ -13,7 +13,7 @@ La fila sintética en lo alto del grafo que representa los cambios del directori
 _Avoid_: working copy, uncommitted commit
 
 **Detalle de commit**:
-El panel que muestra los metadatos y los ficheros cambiados de un commit (o de la fila de cambios sin confirmar). El diff de un fichero se abre en la vista de diff.
+El panel que muestra los metadatos y los ficheros cambiados de un commit (o de la fila de cambios sin confirmar). Se abre en línea, bajo su fila, o anclado abajo, siguiendo a la fila seleccionada. El diff de un fichero se abre en la vista de diff.
 _Avoid_: commit view, inspector
 
 **Vista de diff**:
@@ -51,6 +51,10 @@ _Avoid_: prefix-stable, layout incremental
 **Padre no cargado**:
 Un padre de un commit visible que aún no está entre los commits cargados; se distingue de una raíz, que no tiene padres.
 _Avoid_: padre truncado, padre fuera de ventana
+
+**Etiqueta combinada**:
+Una sola etiqueta para una rama local y su upstream cuando apuntan al mismo commit.
+_Avoid_: etiqueta fusionada, merged label
 
 **Filtro de ramas**:
 Las ramas y patrones cuyos commits muestra el grafo; sin ninguno, todas.
