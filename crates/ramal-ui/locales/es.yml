@@ -250,7 +250,8 @@ detail:
   open_link: "Abrir enlace"
   copy_link: "Copiar enlace"
 
-# La operación en curso: un merge, cherry-pick o revert que git ha detenido.
+# La operación en curso: un merge, cherry-pick, revert, rebase, git am, squash
+# o cherry-pick sin commit que git ha detenido.
 operation:
   merge: "Merge de %{source} en %{target}"
   merge_source: "Merge de %{source}"
@@ -259,11 +260,24 @@ operation:
   cherry_pick_unknown: "Cherry-pick en curso"
   revert: "Revert de %{commit}"
   revert_unknown: "Revert en curso"
+  rebase: "Rebase de %{branch} sobre %{onto}"
+  rebase_detached: "Rebase sobre %{onto}"
+  rebase_unknown: "Rebase en curso"
+  # Un rebase parado por edit.
+  editing: "Parado para editar «%{subject}»"
+  am: "Aplicando parches (git am)"
+  squash_unknown: "Squash sin confirmar"
+  cherry_pick_no_commit: "Cherry-pick de «%{subject}» sin commit"
+  cherry_pick_no_commit_unknown: "Cherry-pick sin commit"
+  # Una secuencia de cherry-pick -n empezada fuera de Ramal: solo Abortar.
+  finish_in_terminal: "Termínalo en la terminal"
   # Por dónde va una secuencia de commits.
   step: "%{current} de %{total}"
   conflicts: { one: "%{count} fichero en conflicto", other: "%{count} ficheros en conflicto" }
   no_conflicts: "Sin conflictos"
   continue: "Continuar"
+  continue_message: "Continuar con otro mensaje…"
+  message_ask: "El mensaje del commit (Ctrl+Enter continúa):"
   skip: "Saltar"
   abort: "Abortar"
   resolve_first:
@@ -274,11 +288,18 @@ operation:
     merge: "Se descartarán los cambios del merge."
     cherry_pick: "Se descartarán los cambios del cherry-pick."
     revert: "Se descartarán los cambios del revert."
+    rebase: "La rama vuelve a donde estaba antes del rebase."
+    am: "Se descartarán los parches ya aplicados."
+    squash: "Se descartará todo lo preparado, también lo que hubiera antes del squash."
+    cherry_pick_no_commit: "Se descartará todo lo preparado, también lo que hubiera antes del cherry-pick."
   # Por qué una entrada del menú está desactivada.
   blocked:
     merge: "Hay un merge en curso"
     cherry_pick: "Hay un cherry-pick en curso"
     revert: "Hay un revert en curso"
+    rebase: "Hay un rebase en curso"
+    am: "Hay un git am en curso"
+    squash: "Hay un squash en curso"
 
 # Los comandos de la tabla (ADR 0005) que no nombra ningún menú, o que un
 # menú solo nombra dentro de un submenú (Ver → Orden).

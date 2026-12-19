@@ -96,17 +96,33 @@ pub enum Action {
         stash: String,
     },
     /// Goes on with the operation in progress, with the message git
-    /// proposes: no editor opens (`GIT_EDITOR=true`).
+    /// proposes: no editor opens (`GIT_EDITOR=:`). A squash or a
+    /// cherry-pick without commit is committed as it is (PRD 02,
+    /// stories 52 and 53).
     Continue {
         kind: OperationKind,
     },
-    /// Leaves out the commit that stopped a cherry-pick or revert.
+    /// Leaves out the commit that stopped a cherry-pick, revert or rebase,
+    /// or the patch of `git am`.
     Skip {
         kind: OperationKind,
     },
     /// Puts everything back as it was before the operation.
     Abort {
         kind: OperationKind,
+    },
+    /// Goes on with the message the user wrote (PRD 02, story 51): git
+    /// commits what is staged and runs `editor` (`GIT_EDITOR`, the
+    /// command of `ramal --rebase-todo --message <file>`) for its
+    /// message, which is kept as written. The author stays.
+    ContinueEdited {
+        kind: OperationKind,
+        editor: String,
+    },
+    /// The message of the commit a rebase stopped to edit, with nothing
+    /// staged: `commit --amend --only -F <file>`. Continue goes after.
+    AmendMessage {
+        file: String,
     },
     /// `git add` of a file whose conflict is resolved.
     MarkResolved {
@@ -264,9 +280,33 @@ impl Action {
             Self::StashPop { stash, index } => stash_args("pop", stash, *index),
             Self::StashDrop { stash } => v(&["stash", "drop", stash]),
             Self::StashBranch { name, stash } => v(&["stash", "branch", name, stash]),
-            Self::Continue { kind } => v(&[kind.command(), "--continue"]),
-            Self::Skip { kind } => v(&[kind.command(), "--skip"]),
-            Self::Abort { kind } => v(&[kind.command(), "--abort"]),
+            Self::Continue { kind } => operation_args(*kind, "--continue"),
+            Self::Skip { kind } => operation_args(*kind, "--skip"),
+            Self::Abort { kind } => operation_args(*kind, "--abort"),
+            // Kept as written, `#` lines too.
+            Self::ContinueEdited {
+                kind: OperationKind::Rebase,
+                ..
+            } => v(&[
+                "-c",
+                "core.commentChar=auto",
+                "-c",
+                "commit.cleanup=whitespace",
+                "rebase",
+                "--continue",
+            ]),
+            // `commit`, not `--continue`: a cherry-pick or revert would
+            // pass `--no-edit` without a terminal. The author still comes
+            // from CHERRY_PICK_HEAD.
+            Self::ContinueEdited { .. } => v(&["commit", "--cleanup=whitespace"]),
+            Self::AmendMessage { file } => v(&[
+                "commit",
+                "--amend",
+                "--only",
+                "--cleanup=whitespace",
+                "-F",
+                file,
+            ]),
             Self::MarkResolved { path } => v(&["add", "--", path]),
             Self::FetchUpstream {
                 remote,
@@ -395,11 +435,46 @@ impl Action {
     fn command(&self, git: &Git, repo: &Repo) -> Command {
         let mut cmd = git.command(Some(repo.root()));
         cmd.args(self.args());
-        if matches!(self, Self::Continue { .. }) {
-            cmd.env("GIT_EDITOR", "true");
+        // Any of them may commit, and an editor in the hidden console would
+        // wait forever: `:` opens none (PRD 02, story 49).
+        match self {
+            Self::Continue { .. }
+            | Self::Skip { .. }
+            | Self::Abort { .. }
+            | Self::AmendMessage { .. } => {
+                cmd.env("GIT_EDITOR", ":");
+            }
+            Self::ContinueEdited { editor, .. } => {
+                cmd.env("GIT_EDITOR", editor);
+            }
+            _ => {}
         }
         cmd
     }
+}
+
+/// The arguments of `verb` (`--continue`, `--skip`, `--abort`) for the
+/// operation `kind`. A rebase or `git am` takes its message from the
+/// commit, so `core.commentChar=auto` keeps its lines that start with `#`;
+/// the others read `MERGE_MSG`, whose `# Conflicts:` that same option
+/// would keep (PRD 02, "Decidido en el corte 8").
+fn operation_args(kind: OperationKind, verb: &str) -> Vec<String> {
+    let auto = ["-c", "core.commentChar=auto"];
+    let a: Vec<&str> = match (kind, verb) {
+        (OperationKind::Rebase, _) => auto.iter().copied().chain(["rebase", verb]).collect(),
+        (OperationKind::Am, _) => auto.iter().copied().chain(["am", verb]).collect(),
+        // Not git operations: they end with a commit, or back at HEAD.
+        (OperationKind::Squash | OperationKind::CherryPickNoCommit, "--abort") => {
+            vec!["reset", "--merge"]
+        }
+        (OperationKind::Squash | OperationKind::CherryPickNoCommit, _) => {
+            vec!["commit", "--no-edit", "--cleanup=strip"]
+        }
+        (OperationKind::Merge, _) => vec!["merge", verb],
+        (OperationKind::CherryPick, _) => vec!["cherry-pick", verb],
+        (OperationKind::Revert, _) => vec!["revert", verb],
+    };
+    a.into_iter().map(String::from).collect()
 }
 
 /// `git stash apply|pop [--index] <stash>`.

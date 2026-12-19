@@ -129,6 +129,21 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] Seleccionar y copiar texto del mensaje sigue funcionando (Ctrl+C), con emoji y marcas.
   - [ ] Textos en español completos (fila Firma, motivos, tooltip, menú del enlace, menú Ver y Preferencias).
 
+- [ ] **Operación en curso con rebase** (corte 8, [#106](https://github.com/fcohermoso/ramal/issues/106)). Prepara un repo con `main` y `topic` (3 commits de otro autor) que chocan en el mismo fichero, `origin/main` = `main`, y lanza cada caso **desde la terminal**, con Ramal abierto.
+  - [ ] `git rebase origin/main` en `topic`: la barra dice "Rebase de topic sobre origin/main · 1 de 3", con Continuar (desactivado mientras haya conflictos, con "Resuelve 1 conflicto para continuar"), "Continuar con otro mensaje…", Saltar y Abortar. Los conflictos salen en "En conflicto" como en la v0.2.
+  - [ ] Resolver y Continuar: pasa a "2 de 3" sin abrir ningún editor ni ventana de consola. Saltar: pasa a "3 de 3". Abortar pide confirmación ("La rama vuelve a donde estaba antes del rebase") y deja `topic` como estaba.
+  - [ ] Durante el rebase, checkout, merge, cherry-pick, reset, pull y stash están desactivados con "Hay un rebase en curso".
+  - [ ] Resolver y "Continuar con otro mensaje…": el diálogo trae el mensaje del commit parado; Intro añade una línea y Ctrl+Intro continúa. El commit lleva el mensaje escrito (también una línea que empieza por `#`) y conserva el autor (`git log --format=%an`).
+  - [ ] `git rebase -i HEAD~2` cambiando el primer `pick` por `edit`: la barra dice "Parado para editar «asunto»". "Continuar con otro mensaje…" cambia el mensaje de ese commit sin cambiar el autor y sigue con el rebase.
+  - [ ] `git rebase --apply origin/main` (backend antiguo): la misma barra con "n de m", sin "Continuar con otro mensaje…".
+  - [ ] `git format-patch` de `topic` y `git am -3 0*.patch` en `main`: "Aplicando parches (git am) · 1 de 3", con Continuar, Saltar y Abortar.
+  - [ ] `git merge --squash topic`: "Squash sin confirmar", sin Saltar. Resolver y Continuar crea un commit de un padre, sin líneas `# Conflicts`. Abortar pide confirmación y deja el árbol limpio. Escribiendo a mano `Squash de topic en main` como primera línea de `.git/SQUASH_MSG`, la barra dice "Squash de topic en main".
+  - [ ] `git cherry-pick -n topic~2`: "Cherry-pick de «topic 1» sin commit", sin Saltar; Continuar confirma con el mensaje del commit.
+  - [ ] `git cherry-pick -n main..topic` (para en un conflicto): solo Abortar, con "Termínalo en la terminal".
+  - [ ] "Continuar con otro mensaje…" también en un merge, un cherry-pick y un revert parados: el commit lleva el mensaje escrito; el del cherry-pick conserva el autor.
+  - [ ] Con Ramal instalado en `C:\Program Files\Ramal` (ruta con espacio), "Continuar con otro mensaje…" funciona igual.
+  - [ ] Textos en español completos (títulos, botones, diálogo, motivos y confirmaciones).
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

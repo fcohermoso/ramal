@@ -53,6 +53,12 @@ fn an_operation_in_progress_is_the_working_tree() {
         ".git/sequencer",
         ".git/sequencer/todo",
         ".git/sequencer/head",
+        // PRD 02, stories 49-53.
+        ".git/rebase-merge",
+        ".git/rebase-merge/msgnum",
+        ".git/rebase-apply/next",
+        ".git/SQUASH_MSG",
+        ".git/MERGE_MSG",
     ] {
         assert_eq!(kind(rel), Some(Change::WorkTree), "{rel}");
     }

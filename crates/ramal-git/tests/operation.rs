@@ -3,7 +3,7 @@
 //! conflicts, and the commands that continue, skip or abort it.
 
 use ramal_git::{
-    Action, Operation, OperationKind, Repo, Step, has_conflict_markers, parse_conflicts,
+    Action, Operation, OperationKind, Repo, Reword, Step, has_conflict_markers, parse_conflicts,
     parse_merge_msg,
 };
 use ramal_test_support::TestRepo;
@@ -62,6 +62,9 @@ fn a_merge_with_conflicts_says_what_goes_into_what() {
             subject: Some("topic".into()),
             target: Some("main".into()),
             step: None,
+            editing: None,
+            abort_only: false,
+            reword: Some(Reword::Editor),
         })
     );
     assert_eq!(r.conflicts().unwrap(), ["f.txt"]);
@@ -154,6 +157,9 @@ fn a_cherry_pick_names_its_commit_and_can_be_skipped() {
             subject: Some(short(&t, "topic")),
             target: None,
             step: None,
+            editing: None,
+            abort_only: false,
+            reword: Some(Reword::Editor),
         })
     );
     r.run_action(&Action::Skip {

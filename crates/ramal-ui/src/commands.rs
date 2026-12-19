@@ -183,6 +183,7 @@ commands! {
     CleanUntracked: Uncommitted, "uncommitted.clean", ["clean", "untracked"];
     // The operation in progress.
     ContinueOperation: Operation, "operation.continue", ["continue"];
+    ContinueWithMessage: Operation, "operation.continue_message", ["continue", "message", "reword", "amend"];
     SkipOperation: Operation, "operation.skip", ["skip"];
     AbortOperation: Operation, "operation.abort", ["abort"];
 }
@@ -307,6 +308,12 @@ impl Blocked {
             Blocked::Operation(OperationKind::Merge) => tr!("operation.blocked.merge"),
             Blocked::Operation(OperationKind::CherryPick) => tr!("operation.blocked.cherry_pick"),
             Blocked::Operation(OperationKind::Revert) => tr!("operation.blocked.revert"),
+            Blocked::Operation(OperationKind::Rebase) => tr!("operation.blocked.rebase"),
+            Blocked::Operation(OperationKind::Am) => tr!("operation.blocked.am"),
+            Blocked::Operation(OperationKind::Squash) => tr!("operation.blocked.squash"),
+            Blocked::Operation(OperationKind::CherryPickNoCommit) => {
+                tr!("operation.blocked.cherry_pick")
+            }
             Blocked::Busy => tr!("command.busy"),
             Blocked::Conflicts(n) => t_count!("operation.resolve_first", n).into(),
         }
@@ -352,6 +359,11 @@ pub struct Facts {
     pub repo: bool,
     pub busy: bool,
     pub operation: Option<OperationKind>,
+    /// The operation can only be aborted: a sequence of `cherry-pick -n`
+    /// started outside Ramal (PRD 02, story 53).
+    pub abort_only: bool,
+    /// The operation can go on with another message (story 51).
+    pub reword: bool,
     /// Files in conflict.
     pub conflicts: usize,
     pub remotes: bool,
@@ -410,8 +422,10 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         StashChanges => sel == Some(Selected::Uncommitted) && facts.tracked + facts.untracked > 0,
         ResetChanges => sel == Some(Selected::Uncommitted) && facts.tracked > 0,
         CleanUntracked => sel == Some(Selected::Uncommitted) && facts.untracked > 0,
-        ContinueOperation | AbortOperation => facts.operation.is_some(),
-        SkipOperation => facts.operation.is_some_and(OperationKind::can_skip),
+        ContinueOperation => facts.operation.is_some() && !facts.abort_only,
+        ContinueWithMessage => facts.operation.is_some() && facts.reword,
+        AbortOperation => facts.operation.is_some(),
+        SkipOperation => facts.operation.is_some_and(OperationKind::can_skip) && !facts.abort_only,
     };
     if !applies {
         return NotApplicable;
@@ -424,7 +438,7 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     {
         return Availability::Blocked(Blocked::Operation(kind));
     }
-    if command == ContinueOperation && facts.conflicts > 0 {
+    if matches!(command, ContinueOperation | ContinueWithMessage) && facts.conflicts > 0 {
         return Availability::Blocked(Blocked::Conflicts(facts.conflicts));
     }
     if facts.busy {

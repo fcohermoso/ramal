@@ -452,6 +452,24 @@ Según [Rebase, Drop y la barra con rebase](https://github.com/fcohermoso/ramal/
   - en un rebase sin cambios en el índice, `git commit --amend --only -F <fichero>` y después `--continue`;
   - en merge, squash, cherry-pick y revert, `GIT_EDITOR` al mismo modo.
   - Nunca `git commit -F` en una parada por conflicto (cambiaría el autor).
+- **Decidido en el corte 8 ([#106](https://github.com/fcohermoso/ramal/issues/106)):**
+  - **`core.commentChar=auto`, solo en rebase y `git am`.** En merge, cherry-pick, revert y squash el mensaje sale de `MERGE_MSG`, que trae `# Conflicts:` escrito con `#`; con `auto`, git elige otro carácter y esas líneas acaban en el commit (medido con git 2.39.1 en `merge --continue`, `cherry-pick --continue` y `commit --no-edit`). En el rebase el mensaje es el del commit (`rebase-merge/message`, sin `# Conflicts`), y ahí `auto` conserva las líneas que empiezan por `#`. `GIT_EDITOR=:` va en todas: Continuar, Saltar, Abortar y la enmienda.
+  - **Squash y cherry-pick sin commit:** Continuar = `commit --no-edit --cleanup=strip`. Sin `--cleanup=strip`, `--no-edit` solo limpia espacios y deja `# Conflicts:` en el mensaje (medido).
+  - **"Continuar con otro mensaje…" fuera del rebase:** `git commit --cleanup=whitespace` con `GIT_EDITOR` en el modo `--message`, no `--continue`: sin terminal, `cherry-pick --continue` y `revert --continue` pasan `--no-edit` a `commit` y no llaman al editor. `commit` toma el autor de `CHERRY_PICK_HEAD`, como `--continue`. En una secuencia de picks o reverts, después va `--continue` para el resto.
+  - **Dónde no se ofrece:** en el backend antiguo (`rebase-apply`) ni en `git am`, que confirman con el mensaje del parche sin pedir ninguno; en un rebase sin nada en el índice que no está parado por `edit` (no hay commit que hacer); y en una secuencia de picks ya confirmada a mano o en una secuencia `-n` externa.
+  - **El mensaje:** Ramal lo escribe en `<git dir>/RAMAL_EDITMSG` (el vigilante no lo mira). El modo `ramal --rebase-todo --message <fichero> <destino>` lo copia una sola vez y lo borra; si git vuelve a llamar al editor en la misma orden (un `reword` o un squash más adelante en un rebase empezado fuera), deja el mensaje de git y solo le quita las líneas de ayuda (las que empiezan por el carácter de la línea "Please enter the commit message", que git escribe en inglés porque Ramal lanza git con `LC_ALL=C`). Sin esto, con `commit.cleanup=whitespace` la ayuda acabaría dentro del mensaje.
+  - **`ramal --rebase-todo <plan> <destino>`** (el del corte 10) ya existe: copia el plan sobre la lista de git.
+  - **El mensaje que propone git**, en el diálogo: `rebase-merge/message` (o el de `REBASE_HEAD` si falta) en una parada por conflicto; el de HEAD en una parada por `edit`; `SQUASH_MSG` y `MERGE_MSG` en un squash; `MERGE_MSG` en los demás. Sin las líneas de comentario (`core.commentChar`, o `#` si vale `auto` o no está).
+  - **El diálogo** usa el `Textarea` del Kit, de 10 filas: Intro es un salto de línea y Ctrl+Intro continúa. Continuar se desactiva con el mensaje vacío.
+  - **Títulos:**
+    - la rama sale de `head-name` ("Rebase sobre X" con HEAD separado);
+    - lo que va debajo, del reflog de HEAD: la última línea que empieza por "rebase", dice ": checkout <nombre>" y deja HEAD en `onto` ("rebase (start): checkout origin/main" en git reciente con los dos backends; "rebase: checkout origin/main" con el backend antiguo en git 2.31). Si no hay ninguna, el hash corto de `onto`;
+    - "Parado para editar «asunto»" cuando la última línea de `done` es `edit` y existe `rebase-merge/amend` (un `edit` que choca para antes, sin `amend`, y sale como rebase normal). El asunto sale de HEAD, que en esa parada es el commit a editar, y no de `done`: el git reciente escribe ahí `edit <hash> # <asunto>` y el antiguo `edit <hash> <asunto>`;
+    - el squash usa la primera línea de `SQUASH_MSG` salvo la de git ("Squashed commit of the following:"), que da "Squash sin confirmar". El corte 9 escribirá ahí "Squash de topic en main", y la barra lo enseñará tal cual;
+    - el paso va tras el título con " · " en todas las operaciones.
+  - **Índice distinto de HEAD:** `git diff --cached --quiet --ignore-submodules` (sale con 1 también con conflictos). Se mira solo si hay `SQUASH_MSG` o `MERGE_MSG` sueltos, o un rebase.
+  - **Secuencia `-n` externa:** sigue siendo `CherryPick` (o `Revert`) con la marca `abort_only`, sin "n de m" (`commits_since` no vale sin commits). La barra enseña solo Abortar y, en vez de los conflictos, "Termínalo en la terminal".
+  - **En la tabla de comandos (corte 1):** un comando más, `ContinueWithMessage`, en el grupo Operación. `Facts` gana `abort_only` y `reword` (qué ofrece la operación además de Abortar). Los conflictos bloquean Continuar y "Continuar con otro mensaje…". El cherry-pick sin commit bloquea con el texto del cherry-pick.
 
 ### Squash, No Commit y Record Origin
 
