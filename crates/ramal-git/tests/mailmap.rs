@@ -3,7 +3,8 @@
 //! detail (author and committer), even with `log.mailmap=false`.
 
 use ramal_git::{
-    LogReader, LogScope, ObjectId, commit_summary_command, log_command, parse_commit_summary,
+    LogOptions, LogReader, LogScope, ObjectId, commit_summary_command, log_command,
+    parse_commit_summary,
 };
 use ramal_test_support::TestRepo;
 
@@ -22,7 +23,12 @@ fn mailmapped_repo() -> (TestRepo, String) {
 fn log_authors(r: &TestRepo) -> Vec<(String, String)> {
     let git = r.git_exe();
     let out = git
-        .run(log_command(git, r.path(), LogScope::default()))
+        .run(log_command(
+            git,
+            r.path(),
+            &LogScope::default(),
+            LogOptions::default(),
+        ))
         .unwrap();
     let mut reader = LogReader::new(&out.stdout[..]);
     let mut authors = Vec::new();
