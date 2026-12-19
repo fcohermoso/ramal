@@ -1,0 +1,545 @@
+//! The commands of Ramal (ADR 0005, PRD 02 story 15): each one is a gpui
+//! action without parameters that acts on the active tab and its
+//! selection, and one table gives its label, its group, its keywords and
+//! whether it can run now. Menus, shortcuts and (in the next cut) the
+//! palette ask the same table, so a blocked command gives the same reason
+//! everywhere.
+//!
+//! Whether a command can run is decided on [`Facts`], a plain snapshot of
+//! the window, so it is tested without one.
+
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::notification::{Notification, NotificationType};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::*;
+use ramal_git::OperationKind;
+
+use crate::i18n::{t_count, tr};
+
+/// Where the palette lists a command. The menus of a row use the groups
+/// that the palette leaves out (ADR 0005).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Group {
+    Global,
+    Repository,
+    /// The commit selected.
+    Commit,
+    Branch,
+    RemoteBranch,
+    Tag,
+    Stash,
+    Uncommitted,
+    /// The operation in progress.
+    Operation,
+}
+
+impl Group {
+    /// Whether the palette lists it (PRD 02, story 10); the actions on a
+    /// concrete branch, tag or stash stay in their menus (story 11).
+    pub fn in_palette(self) -> bool {
+        matches!(
+            self,
+            Group::Global | Group::Repository | Group::Commit | Group::Operation
+        )
+    }
+}
+
+/// A row of the table.
+#[derive(Debug)]
+pub struct Spec {
+    pub command: Command,
+    /// The key of its label in `locales/*.yml`.
+    pub label: &'static str,
+    pub group: Group,
+    /// Other names to find it by, in English and as git calls them.
+    pub keywords: &'static [&'static str],
+}
+
+macro_rules! commands {
+    ($($name:ident: $group:ident, $label:literal, [$($kw:literal),*];)*) => {
+        actions!(ramal, [$($name),*]);
+
+        /// A command of Ramal: one per action.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Command {
+            $($name),*
+        }
+
+        /// The table of commands (ADR 0005), in the order of their menus.
+        pub static TABLE: &[Spec] = &[
+            $(Spec {
+                command: Command::$name,
+                label: $label,
+                group: Group::$group,
+                keywords: &[$($kw),*],
+            }),*
+        ];
+
+        impl Command {
+            /// The gpui action that launches it.
+            pub fn action(self) -> Box<dyn Action> {
+                match self {
+                    $(Command::$name => Box::new($name)),*
+                }
+            }
+
+            /// The command of a gpui action, if it is one of Ramal's.
+            pub fn of_action(action: &dyn Action) -> Option<Self> {
+                let any = action.as_any();
+                $(if any.is::<$name>() {
+                    return Some(Command::$name);
+                })*
+                None
+            }
+        }
+
+        /// Sends every command that reaches `element` to `f`.
+        pub(crate) fn on_commands<T: 'static>(
+            element: Stateful<Div>,
+            cx: &mut Context<T>,
+            f: fn(&mut T, Command, &mut Window, &mut Context<T>),
+        ) -> Stateful<Div> {
+            element
+                $(.on_action(cx.listener(move |this, _: &$name, window, cx| {
+                    f(this, Command::$name, window, cx)
+                })))*
+        }
+    };
+}
+
+commands! {
+    // Global.
+    OpenFolder: Global, "menu.open_folder", ["open", "repository", "folder"];
+    CloseTab: Global, "menu.close_tab", ["close", "tab"];
+    OpenPreferences: Global, "menu.preferences", ["settings", "options", "preferences"];
+    Quit: Global, "menu.quit", ["exit", "quit"];
+    About: Global, "menu.about", ["about", "version"];
+    OpenWebsite: Global, "menu.website", ["github", "website", "help"];
+    // Repository.
+    Refresh: Repository, "menu.refresh", ["refresh", "reload"];
+    Fetch: Repository, "fetch.button", ["fetch"];
+    Pull: Repository, "sync.pull", ["pull"];
+    Push: Repository, "sync.push", ["push"];
+    ToggleRemotes: Repository, "menu.toggle_remotes", ["remote", "branches"];
+    ToggleGraphStyle: Repository, "menu.toggle_graph_style", ["graph", "style"];
+    NextStash: Repository, "command.next_stash", ["stash", "next"];
+    PreviousStash: Repository, "command.previous_stash", ["stash", "previous"];
+    // The commit selected.
+    AddTag: Commit, "menu.commit.add_tag", ["tag"];
+    CreateBranch: Commit, "menu.commit.create_branch", ["branch"];
+    CheckoutCommit: Commit, "menu.commit.checkout", ["checkout", "detach"];
+    CherryPick: Commit, "menu.commit.cherry_pick", ["cherry-pick"];
+    Revert: Commit, "menu.commit.revert", ["revert"];
+    MergeCommit: Commit, "menu.commit.merge", ["merge"];
+    ResetToCommit: Commit, "menu.commit.reset", ["reset"];
+    CopyCommitHash: Commit, "menu.commit.copy_hash", ["copy", "hash", "sha"];
+    CopyCommitSubject: Commit, "menu.commit.copy_subject", ["copy", "subject", "message"];
+    // A local branch; Copy Branch Name also for a remote one.
+    CheckoutBranch: Branch, "menu.branch.checkout", ["checkout", "switch"];
+    RenameBranch: Branch, "menu.branch.rename", ["rename", "branch"];
+    DeleteBranch: Branch, "menu.branch.delete", ["delete", "branch"];
+    MergeBranch: Branch, "menu.branch.merge", ["merge"];
+    PushBranch: Branch, "menu.branch.push", ["push"];
+    CopyBranchName: Branch, "menu.branch.copy", ["copy", "name"];
+    // A remote branch.
+    CheckoutRemoteBranch: RemoteBranch, "menu.branch.checkout_remote", ["checkout", "track"];
+    DeleteRemoteBranch: RemoteBranch, "remote_branch.delete", ["delete", "remote"];
+    FetchIntoBranch: RemoteBranch, "remote_branch.fetch_into", ["fetch"];
+    PullIntoCurrent: RemoteBranch, "remote_branch.pull_into", ["pull", "merge"];
+    // A tag.
+    DeleteTag: Tag, "menu.tag.delete", ["delete", "tag"];
+    PushTag: Tag, "menu.tag.push", ["push", "tag"];
+    CopyTagName: Tag, "menu.tag.copy", ["copy", "tag"];
+    // A stash.
+    ApplyStash: Stash, "menu.stash.apply", ["stash", "apply"];
+    BranchFromStash: Stash, "menu.stash.create_branch", ["stash", "branch"];
+    PopStash: Stash, "menu.stash.pop", ["stash", "pop"];
+    DropStash: Stash, "menu.stash.drop", ["stash", "drop"];
+    CopyStashName: Stash, "menu.stash.copy_name", ["copy", "stash"];
+    CopyStashHash: Stash, "menu.stash.copy_hash", ["copy", "stash", "hash"];
+    // The uncommitted changes.
+    StashChanges: Uncommitted, "uncommitted.stash", ["stash", "save"];
+    ResetChanges: Uncommitted, "uncommitted.reset", ["reset", "discard"];
+    CleanUntracked: Uncommitted, "uncommitted.clean", ["clean", "untracked"];
+    // The operation in progress.
+    ContinueOperation: Operation, "operation.continue", ["continue"];
+    SkipOperation: Operation, "operation.skip", ["skip"];
+    AbortOperation: Operation, "operation.abort", ["abort"];
+}
+
+impl Command {
+    pub fn spec(self) -> &'static Spec {
+        TABLE
+            .iter()
+            .find(|s| s.command == self)
+            .expect("every command is in the table")
+    }
+
+    /// Its label in the current language.
+    pub fn label(self) -> SharedString {
+        tr!(self.spec().label)
+    }
+
+    pub fn group(self) -> Group {
+        self.spec().group
+    }
+
+    /// Writes that wait for the operation in progress (PRD 01, story 35).
+    fn waits_for_operation(self) -> bool {
+        use Command::*;
+        matches!(
+            self,
+            Pull | CheckoutCommit
+                | CherryPick
+                | Revert
+                | MergeCommit
+                | ResetToCommit
+                | CheckoutBranch
+                | MergeBranch
+                | CheckoutRemoteBranch
+                | PullIntoCurrent
+                | ApplyStash
+                | BranchFromStash
+                | PopStash
+                | StashChanges
+                | ResetChanges
+        )
+    }
+
+    /// Commands that only read: they never wait.
+    fn reads(self) -> bool {
+        use Command::*;
+        matches!(
+            self,
+            CopyCommitHash
+                | CopyCommitSubject
+                | CopyBranchName
+                | CopyTagName
+                | CopyStashName
+                | CopyStashHash
+        )
+    }
+}
+
+/// Whether a command can run now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Availability {
+    Available,
+    /// Nothing for it to act on: the palette leaves it out and a menu shows
+    /// it disabled (or not at all).
+    NotApplicable,
+    /// It would apply, but has to wait: menus, palette and shortcuts say
+    /// why.
+    Blocked(Blocked),
+}
+
+/// Why a command waits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blocked {
+    /// The operation in progress (PRD 01, story 35).
+    Operation(OperationKind),
+    /// Another action runs in the tab (story 39).
+    Busy,
+    /// Continue, while files are still in conflict.
+    Conflicts(usize),
+}
+
+impl Blocked {
+    /// What menus, palette and shortcuts say.
+    pub fn reason(self) -> SharedString {
+        match self {
+            Blocked::Operation(OperationKind::Merge) => tr!("operation.blocked.merge"),
+            Blocked::Operation(OperationKind::CherryPick) => tr!("operation.blocked.cherry_pick"),
+            Blocked::Operation(OperationKind::Revert) => tr!("operation.blocked.revert"),
+            Blocked::Busy => tr!("command.busy"),
+            Blocked::Conflicts(n) => t_count!("operation.resolve_first", n).into(),
+        }
+    }
+}
+
+/// What is selected in the active tab, as far as the commands care.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selected {
+    Commit,
+    Stash,
+    Branch {
+        /// HEAD is on it.
+        current: bool,
+    },
+    Remote {
+        /// `None` when no remote of the repo names it.
+        remote: Option<RemoteFacts>,
+    },
+    Tag,
+    /// `origin/HEAD`: only its name (PRD 02, story 19).
+    RemoteHead,
+    Uncommitted,
+}
+
+/// What a remote branch offers (PRD 01, stories 20-23).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RemoteFacts {
+    /// A local branch has its name and is not the current one.
+    pub fetch_into: bool,
+    /// HEAD is detached: there is no current branch to pull into.
+    pub detached: bool,
+}
+
+/// What the commands need to know of the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// There is a tab.
+    pub tabs: bool,
+    /// The active tab has a repo open.
+    pub repo: bool,
+    pub busy: bool,
+    pub operation: Option<OperationKind>,
+    /// Files in conflict.
+    pub conflicts: usize,
+    pub remotes: bool,
+    /// The current branch follows an upstream.
+    pub pull: bool,
+    /// The current branch can go somewhere: its upstream or a remote.
+    pub push: bool,
+    /// Changed files that git tracks, conflicts included.
+    pub tracked: usize,
+    pub untracked: usize,
+    pub selected: Option<Selected>,
+}
+
+/// Whether `command` can run, given `facts`. What it acts on comes first,
+/// then the operation in progress, then the action that runs.
+pub fn availability(command: Command, facts: &Facts) -> Availability {
+    use Availability::{Available, NotApplicable};
+    use Command::*;
+    let sel = facts.selected;
+    let applies = match command {
+        OpenFolder | OpenPreferences | Quit | About | OpenWebsite | ToggleGraphStyle => {
+            return Available;
+        }
+        CloseTab => facts.tabs,
+        Refresh | ToggleRemotes | NextStash | PreviousStash => facts.repo,
+        Fetch => facts.repo && facts.remotes,
+        Pull => facts.repo && facts.pull,
+        Push => facts.repo && facts.push,
+        AddTag | CreateBranch | CheckoutCommit | CherryPick | Revert | MergeCommit
+        | ResetToCommit | CopyCommitHash | CopyCommitSubject => sel == Some(Selected::Commit),
+        CheckoutBranch | MergeBranch => sel == Some(Selected::Branch { current: false }),
+        RenameBranch | DeleteBranch => matches!(sel, Some(Selected::Branch { .. })),
+        PushBranch => matches!(sel, Some(Selected::Branch { .. })) && facts.remotes,
+        CopyBranchName => matches!(
+            sel,
+            Some(Selected::Branch { .. } | Selected::Remote { .. } | Selected::RemoteHead)
+        ),
+        CheckoutRemoteBranch => matches!(sel, Some(Selected::Remote { .. })),
+        DeleteRemoteBranch => matches!(sel, Some(Selected::Remote { remote: Some(_) })),
+        FetchIntoBranch => {
+            matches!(sel, Some(Selected::Remote { remote: Some(r) }) if r.fetch_into)
+        }
+        PullIntoCurrent => {
+            matches!(sel, Some(Selected::Remote { remote: Some(r) }) if !r.detached)
+        }
+        DeleteTag | CopyTagName => sel == Some(Selected::Tag),
+        PushTag => sel == Some(Selected::Tag) && facts.remotes,
+        ApplyStash | BranchFromStash | PopStash | DropStash | CopyStashName | CopyStashHash => {
+            sel == Some(Selected::Stash)
+        }
+        StashChanges => sel == Some(Selected::Uncommitted) && facts.tracked + facts.untracked > 0,
+        ResetChanges => sel == Some(Selected::Uncommitted) && facts.tracked > 0,
+        CleanUntracked => sel == Some(Selected::Uncommitted) && facts.untracked > 0,
+        ContinueOperation | AbortOperation => facts.operation.is_some(),
+        SkipOperation => facts.operation.is_some_and(OperationKind::can_skip),
+    };
+    if !applies {
+        return NotApplicable;
+    }
+    if command.reads() || matches!(command, Refresh | ToggleRemotes | NextStash | PreviousStash) {
+        return Available;
+    }
+    if command.waits_for_operation()
+        && let Some(kind) = facts.operation
+    {
+        return Availability::Blocked(Blocked::Operation(kind));
+    }
+    if command == ContinueOperation && facts.conflicts > 0 {
+        return Availability::Blocked(Blocked::Conflicts(facts.conflicts));
+    }
+    if facts.busy {
+        return Availability::Blocked(Blocked::Busy);
+    }
+    Available
+}
+
+/// Whether `command` runs now. A command that waits says why, as its menu
+/// entry does (story 15): its action may come from a shortcut, and nothing
+/// else on screen would explain why nothing happens.
+pub(crate) fn may_run(command: Command, facts: &Facts, window: &mut Window, cx: &mut App) -> bool {
+    match availability(command, facts) {
+        Availability::Available => true,
+        Availability::NotApplicable => false,
+        Availability::Blocked(b) => {
+            let reason = b.reason();
+            let note = Notification::new()
+                .with_type(NotificationType::Warning)
+                .id::<BlockedNote>()
+                .content(move |_, _, _| {
+                    div()
+                        .id("command-blocked")
+                        .test_support()
+                        .text_sm()
+                        .child(reason.clone())
+                        .into_any_element()
+                });
+            window.push_notification(note, cx);
+            false
+        }
+    }
+}
+
+/// The note of a command that waits: one at a time.
+struct BlockedNote;
+
+/// An entry of the menu of a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// Disabled when it does not apply.
+    Command(Command),
+    /// Left out when it does not apply.
+    IfApplicable(Command),
+    Separator,
+}
+
+/// The menus of a row (PRD stories 41-44; PRD 01, stories 20-23, 40, 43).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowMenu {
+    Commit,
+    Branch,
+    /// A remote branch; `known` when a remote of the repo names it.
+    Remote {
+        known: bool,
+    },
+    Tag,
+    /// `origin/HEAD` (PRD 02, story 19).
+    RemoteHead,
+    Stash,
+    Uncommitted,
+}
+
+impl RowMenu {
+    pub const ALL: [RowMenu; 8] = [
+        RowMenu::Commit,
+        RowMenu::Branch,
+        RowMenu::Remote { known: true },
+        RowMenu::Remote { known: false },
+        RowMenu::Tag,
+        RowMenu::RemoteHead,
+        RowMenu::Stash,
+        RowMenu::Uncommitted,
+    ];
+
+    pub fn entries(self) -> &'static [Entry] {
+        use Command::*;
+        use Entry::{Command as C, IfApplicable, Separator};
+        match self {
+            RowMenu::Commit => &[
+                C(AddTag),
+                C(CreateBranch),
+                Separator,
+                C(CheckoutCommit),
+                C(CherryPick),
+                C(Revert),
+                Separator,
+                C(MergeCommit),
+                C(ResetToCommit),
+                Separator,
+                C(CopyCommitHash),
+                C(CopyCommitSubject),
+            ],
+            RowMenu::Branch => &[
+                C(CheckoutBranch),
+                C(RenameBranch),
+                C(DeleteBranch),
+                C(MergeBranch),
+                C(PushBranch),
+                Separator,
+                C(CopyBranchName),
+            ],
+            RowMenu::Remote { known: true } => &[
+                C(CheckoutRemoteBranch),
+                C(DeleteRemoteBranch),
+                IfApplicable(FetchIntoBranch),
+                C(PullIntoCurrent),
+                Separator,
+                C(CopyBranchName),
+            ],
+            RowMenu::Remote { known: false } => {
+                &[C(CheckoutRemoteBranch), Separator, C(CopyBranchName)]
+            }
+            RowMenu::Tag => &[C(DeleteTag), C(PushTag), Separator, C(CopyTagName)],
+            RowMenu::RemoteHead => &[C(CopyBranchName)],
+            RowMenu::Stash => &[
+                C(ApplyStash),
+                C(BranchFromStash),
+                C(PopStash),
+                C(DropStash),
+                Separator,
+                C(CopyStashName),
+                C(CopyStashHash),
+            ],
+            RowMenu::Uncommitted => &[
+                C(StashChanges),
+                C(ResetChanges),
+                Separator,
+                C(CleanUntracked),
+            ],
+        }
+    }
+}
+
+/// Fills the menu of a row from the table: each entry dispatches its
+/// action from `target`, the focus of the view that owns the selection.
+pub(crate) fn row_menu(
+    menu: PopupMenu,
+    kind: RowMenu,
+    facts: &Facts,
+    target: FocusHandle,
+) -> PopupMenu {
+    kind.entries()
+        .iter()
+        .fold(menu.action_context(target), |menu, entry| match *entry {
+            Entry::Separator => menu.separator(),
+            Entry::Command(c) => menu.item(menu_item(c, availability(c, facts))),
+            Entry::IfApplicable(c) => match availability(c, facts) {
+                Availability::NotApplicable => menu,
+                a => menu.item(menu_item(c, a)),
+            },
+        })
+}
+
+/// The entry of `command` in a menu: disabled when it does not apply, and
+/// with the reason in its tooltip when it waits.
+fn menu_item(command: Command, availability: Availability) -> PopupMenuItem {
+    let label = command.label();
+    match availability {
+        Availability::Available => PopupMenuItem::new(label).action(command.action()),
+        Availability::NotApplicable => PopupMenuItem::new(label).disabled(true),
+        Availability::Blocked(b) => blocked_item(label, b.reason()),
+    }
+}
+
+/// A menu entry that waits: disabled, with the reason in its tooltip.
+fn blocked_item(label: SharedString, reason: SharedString) -> PopupMenuItem {
+    let id = SharedString::from(format!("blocked:{label}"));
+    let text = label.clone();
+    PopupMenuItem::element(move |_, _| {
+        let reason = reason.clone();
+        div()
+            .id(id.clone())
+            .test_support()
+            .child(text.clone())
+            .tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))
+    })
+    .accessibility_label(label)
+    .disabled(true)
+}

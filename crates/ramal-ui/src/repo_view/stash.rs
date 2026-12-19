@@ -1,87 +1,23 @@
-//! Stashes in the graph (PRD 01, stories 36-42): their label, their menu,
-//! the summary of their detail and the shortcuts that go from one to the
-//! next.
+//! Stashes in the graph (PRD 01, stories 36-42): their label (their menu
+//! comes from the table of commands), the summary of their detail and the
+//! shortcuts that go from one to the next.
 
-use std::rc::Rc;
-
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use ramal_core::CommitDetail;
-use ramal_git::{OperationKind, Stash};
+use ramal_git::Stash;
 
-use super::actions::Ask;
 use super::detail::Target;
 use super::*;
 use crate::i18n::tr;
 
 /// What the stash menu needs of a row.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct MenuStash {
     /// `stash@{n}`.
     pub name: String,
     pub hash: String,
 }
 
-type MenuAction = Rc<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
-
 impl RepoView {
-    /// The menu of a stash row (story 40). Apply, Pop and the new branch
-    /// wait for the operation in progress (story 35); Drop doesn't.
-    pub(super) fn stash_menu(
-        menu: PopupMenu,
-        s: &MenuStash,
-        busy: bool,
-        blocked: Option<OperationKind>,
-        view: WeakEntity<RepoView>,
-    ) -> PopupMenu {
-        let item = |label: SharedString, disabled: bool, f: MenuAction| {
-            let view = view.clone();
-            PopupMenuItem::new(label)
-                .disabled(disabled)
-                .on_click(move |_, window, cx| {
-                    let f = f.clone();
-                    let _ = view.update(cx, |v, cx| f(v, window, cx));
-                })
-        };
-        let ask = |label: SharedString, make: fn(String) -> Ask| {
-            let name = s.name.clone();
-            item(
-                label,
-                busy,
-                Rc::new(move |v, w, cx| v.open_dialog(make(name.clone()), w, cx)),
-            )
-        };
-        let guarded = |label: SharedString, make: fn(String) -> Ask| match blocked {
-            Some(kind) => super::operation::blocked_item(label, kind),
-            None => ask(label, make),
-        };
-        let copy = |label: SharedString, text: String| {
-            item(
-                label,
-                false,
-                Rc::new(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
-                }),
-            )
-        };
-        menu.item(guarded(tr!("menu.stash.apply"), |stash| Ask::StashApply {
-            stash,
-            pop: false,
-        }))
-        .item(guarded(tr!("menu.stash.create_branch"), |stash| {
-            Ask::StashBranch { stash }
-        }))
-        .item(guarded(tr!("menu.stash.pop"), |stash| Ask::StashApply {
-            stash,
-            pop: true,
-        }))
-        .item(ask(tr!("menu.stash.drop"), |stash| Ask::StashDrop {
-            stash,
-        }))
-        .separator()
-        .item(copy(tr!("menu.stash.copy_name"), s.name.clone()))
-        .item(copy(tr!("menu.stash.copy_hash"), s.hash.clone()))
-    }
-
     /// The `stash@{n}` label of a stash row.
     pub(super) fn render_stash_label(&self, n: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();

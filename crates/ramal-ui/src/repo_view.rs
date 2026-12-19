@@ -5,6 +5,7 @@
 //! are not all equally tall and the list is a gpui `list`.
 
 mod actions;
+mod commands;
 mod credentials;
 mod detail;
 mod errors;
@@ -47,7 +48,6 @@ use self::detail::{Loaded, OpenDetail, Target};
 use self::filters::{BranchPicker, columns_menu};
 use self::refresh::{Pending, Reload};
 use self::scrollbar::CommitsScroll;
-use crate::Refresh;
 use crate::columns::{Column, Columns, Separator};
 use crate::detail_layout::{DetailHeight, centre_top};
 use crate::diff_options::DiffPrefs;
@@ -279,6 +279,9 @@ pub struct RepoView {
     credentials: credentials::Credentials,
     /// The last action that failed, for its message and its button (story 30).
     failed: Option<errors::Failed>,
+    /// What the commands of a row act on (ADR 0005): the row or label
+    /// whose menu was opened last.
+    selection: Option<commands::Selection>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -346,6 +349,7 @@ impl RepoView {
             window_focused: false,
             credentials: credentials::Credentials::new(window, cx),
             failed: None,
+            selection: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -1080,12 +1084,8 @@ impl RepoView {
             return row
                 .id("uncommitted")
                 .test_support()
-                .context_menu(move |menu, _, cx| match view.upgrade() {
-                    Some(v) => {
-                        let m = v.read(cx).menu_changes();
-                        Self::uncommitted_menu(menu, m, view.clone())
-                    }
-                    None => menu,
+                .context_menu(move |menu, _, cx| {
+                    Self::select_for_menu(&view, commands::Selection::Uncommitted, menu, cx)
                 })
                 .text_color(theme.muted_foreground)
                 .child(
@@ -1173,14 +1173,11 @@ impl RepoView {
         row.id(("row", r))
             .test_support()
             .context_menu(move |menu, _, cx| {
-                let (busy, blocked) = view.upgrade().map_or((false, None), |v| {
-                    let v = v.read(cx);
-                    (v.is_busy(), v.blocked())
-                });
-                match &menu_stash {
-                    Some(s) => Self::stash_menu(menu, s, busy, blocked, view.clone()),
-                    None => Self::commit_menu(menu, &commit, busy, blocked, view.clone()),
-                }
+                let selection = match &menu_stash {
+                    Some(s) => commands::Selection::Stash(s.clone()),
+                    None => commands::Selection::Commit(commit.clone()),
+                };
+                Self::select_for_menu(&view, selection, menu, cx)
             })
             .when(is_head, |d| d.bg(theme.accent.opacity(0.5)))
             .child(
@@ -1275,7 +1272,6 @@ impl Render for RepoView {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 let Some(drag) = &mut this.drag else { return };
                 if e.pressed_button != Some(MouseButton::Left) {

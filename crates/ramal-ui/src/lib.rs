@@ -2,6 +2,7 @@
 //! gpui lives in plain modules, tested without a window.
 
 pub mod columns;
+pub mod commands;
 pub mod detail_layout;
 pub mod diff_options;
 mod diff_view;
@@ -26,22 +27,18 @@ use ramal_core::state::StateFile;
 
 pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
-pub use workspace::{CloseTab, OpenFolder, Workspace, WorkspaceConfig, window_bounds};
+pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 
+pub use commands::{
+    About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, PreviousStash, Quit,
+    Refresh, ToggleGraphStyle, ToggleRemotes,
+};
 pub use menus::menus;
 
+// The options of View added by cut 4; the table takes them next.
 actions!(
     ramal,
     [
-        Quit,
-        ToggleGraphStyle,
-        ToggleRemotes,
-        Refresh,
-        OpenPreferences,
-        OpenWebsite,
-        About,
-        NextStash,
-        PreviousStash,
         ToggleTags,
         ToggleStashes,
         ToggleRemoteHead,

@@ -272,6 +272,13 @@ operation:
     cherry_pick: "A cherry-pick is in progress"
     revert: "A revert is in progress"
 
+# The commands of the table (ADR 0005) that no menu names.
+command:
+  next_stash: "Go to Next Stash"
+  previous_stash: "Go to Previous Stash"
+  # Why a command waits, in its menu entry and when its shortcut is pressed.
+  busy: "Wait for the action that is running to end"
+
 conflicts:
   title: "In Conflict"
   open: "Open"
