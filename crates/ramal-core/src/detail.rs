@@ -6,9 +6,11 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use ramal_git::{
-    ChangedFile, CommitSummary, GitError, ObjectId, Repo, commit_summary_command, merge_changes,
-    name_status_command, numstat_command, parse_commit_summary, parse_conflicts, parse_name_status,
-    parse_numstat, parse_status_entries, status_command, uncommitted_numstat_command,
+    ChangedFile, CommitSummary, GitError, ObjectId, Repo, Signature, commit_object_command,
+    commit_summary_command, is_signed, merge_changes, name_status_command, numstat_command,
+    parse_commit_summary, parse_conflicts, parse_name_status, parse_numstat, parse_signature,
+    parse_status_entries, signature_command, signature_command_without_trust, status_command,
+    trust_bug, uncommitted_numstat_command,
 };
 
 /// Commit details kept per session.
@@ -81,6 +83,27 @@ impl DetailReader {
         }
         cache.push_front((id, detail.clone()));
         Ok(detail)
+    }
+
+    /// The signature state of a commit (PRD 02, stories 43 and 44), `None` if
+    /// it is not signed. Asked apart from [`Self::commit`], so that checking
+    /// it (≈ 50 ms with gpg or ssh-keygen) does not hold the rest of the
+    /// detail back. Blocks on git; never cached, so a key imported meanwhile
+    /// counts the next time.
+    pub fn signature(&self, id: ObjectId) -> Result<Option<Signature>, GitError> {
+        let git = self.repo.git();
+        let root = self.repo.root();
+        let raw = git.run(commit_object_command(git, root, &id))?;
+        if !is_signed(&raw.stdout) {
+            return Ok(None);
+        }
+        let out = match git.run(signature_command(git, root, &id)) {
+            Err(GitError::Failed { stderr, .. }) if trust_bug(&stderr) => {
+                git.run(signature_command_without_trust(git, root, &id))?
+            }
+            out => out?,
+        };
+        Ok(Some(parse_signature(&out.stdout, &out.stderr)?))
     }
 
     /// The files of a commit against its first parent.

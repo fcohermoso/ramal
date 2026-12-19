@@ -371,5 +371,26 @@ impl Render for Preferences {
                 |s, on| s.only_current_branch = on,
                 cx,
             ))
+            .child(self.check(
+                "pref-show-signature",
+                tr!("prefs.show_signature"),
+                |s| s.messages.signature,
+                |s, on| s.messages.signature = on,
+                cx,
+            ))
+            .child(self.check(
+                "pref-shortcodes",
+                tr!("prefs.shortcodes"),
+                |s| s.messages.shortcodes,
+                |s, on| s.messages.shortcodes = on,
+                cx,
+            ))
+            .child(self.check(
+                "pref-markdown",
+                tr!("prefs.markdown"),
+                |s| s.messages.markdown,
+                |s, on| s.messages.markdown = on,
+                cx,
+            ))
     }
 }

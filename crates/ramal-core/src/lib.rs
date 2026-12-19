@@ -9,6 +9,7 @@ mod discover;
 mod history;
 pub mod instance;
 mod loader;
+pub mod message;
 mod refresh;
 mod session;
 pub mod settings;

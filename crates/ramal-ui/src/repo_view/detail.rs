@@ -1,23 +1,30 @@
 //! The detail of a commit or of the uncommitted changes, open under its
 //! row (PRD stories 27-31).
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::base::SelectableText;
+use gpui_kit::base::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ramal_core::CommitDetail;
-use ramal_git::{ChangeKind, ChangedFile, Lines, ObjectId};
+use ramal_core::message::{MessageFormat, spans};
+use ramal_git::{ChangeKind, ChangedFile, Lines, ObjectId, Signature};
 
 use super::RepoView;
 use crate::file_tree::{FileTree, TreeRow};
 use crate::i18n::{format_number, t_count, tr};
 use crate::labels::format_date;
+use crate::message_text::{MarkdownSource, Tone, flatten, signature_text, to_markdown};
 use ramal_core::settings::DateFormat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +45,25 @@ pub(crate) enum Loaded {
     Failed(String),
 }
 
+pub(crate) enum SignatureLoad {
+    /// Off in the preferences, or a stash.
+    NotAsked,
+    Loading,
+    /// `None`: not signed, so no row.
+    Loaded(Option<Signature>),
+    /// Git failed: no row either; the rest of the detail is what counts.
+    Failed,
+}
+
+/// The message of a commit as the Kit's `TextView` draws it (PRD 02,
+/// stories 46-48).
+pub(crate) struct MessageView {
+    state: Entity<TextViewState>,
+    source: Rc<MarkdownSource>,
+    /// The link under the last right click, for its menu.
+    link: Rc<RefCell<Option<String>>>,
+}
+
 pub(crate) struct OpenDetail {
     pub target: Target,
     pub loaded: Loaded,
@@ -45,6 +71,8 @@ pub(crate) struct OpenDetail {
     /// The untracked files of a stash, apart (PRD 01, story 39).
     pub untracked: Option<FileTree>,
     pub collapsed: HashSet<String>,
+    pub signature: SignatureLoad,
+    pub message: Option<MessageView>,
 }
 
 impl OpenDetail {
@@ -55,6 +83,8 @@ impl OpenDetail {
             tree: None,
             untracked: None,
             collapsed: HashSet::new(),
+            signature: SignatureLoad::NotAsked,
+            message: None,
         }
     }
 
@@ -82,6 +112,151 @@ impl OpenDetail {
 }
 
 impl RepoView {
+    /// How messages show now (PRD 02, stories 46 and 47).
+    pub(super) fn message_format(&self) -> MessageFormat {
+        MessageFormat {
+            markdown: self.config.messages.markdown,
+            shortcodes: self.config.messages.shortcodes,
+        }
+    }
+
+    /// Asks for the signature of the open commit apart from the rest of its
+    /// detail, so that gpg or ssh-keygen do not hold it back (story 43).
+    pub(super) fn load_signature(&mut self, cx: &mut Context<Self>) {
+        let wanted = self.config.messages.signature && self.open_stash().is_none();
+        let Some(reader) = self.details.clone() else {
+            return;
+        };
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let Target::Commit { id, .. } = open.target else {
+            return;
+        };
+        if !wanted {
+            open.signature = SignatureLoad::NotAsked;
+            return;
+        }
+        if !matches!(open.signature, SignatureLoad::NotAsked) {
+            return;
+        }
+        open.signature = SignatureLoad::Loading;
+        let read = cx.background_spawn(async move { reader.signature(id) });
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let result = read.await;
+            let _ = this.update(cx, |v, cx| {
+                // By hash: a refresh meanwhile may move its row.
+                let same = |o: &&mut OpenDetail| {
+                    matches!(o.target, Target::Commit { id: i, .. } if i == id)
+                };
+                if let Some(open) = v.open.as_mut().filter(same) {
+                    open.signature = match result {
+                        Ok(s) => SignatureLoad::Loaded(s),
+                        Err(_) => SignatureLoad::Failed,
+                    };
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The message of the open commit for its `TextView`, again when the
+    /// preferences change how it shows.
+    pub(super) fn build_message(&mut self, cx: &mut Context<Self>) {
+        let format = self.message_format();
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let Loaded::Commit(d) = &open.loaded else {
+            return;
+        };
+        let source = to_markdown(&spans(&d.summary.message, format));
+        match &mut open.message {
+            Some(m) if m.source.source == source.source => {}
+            Some(m) => {
+                m.state.update(cx, |s, cx| s.set_text(&source.source, cx));
+                m.source = Rc::new(source);
+            }
+            None => {
+                let state =
+                    cx.new(|cx| TextViewState::markdown(&source.source, cx).hit_testable(true));
+                open.message = Some(MessageView {
+                    state,
+                    source: Rc::new(source),
+                    link: Rc::default(),
+                });
+            }
+        }
+    }
+
+    /// The message: marks, emoji and links that open the browser, with
+    /// "Open Link" and "Copy Link" on a right click (story 48).
+    fn render_message(&self, d: &CommitDetail) -> AnyElement {
+        let Some(m) = self.open.as_ref().and_then(|o| o.message.as_ref()) else {
+            return SelectableText::new("detail-message-text", d.summary.message.clone())
+                .into_any_element();
+        };
+        let (state, source, link) = (m.state.clone(), m.source.clone(), m.link.clone());
+        let at = link.clone();
+        div()
+            .id("detail-message-links")
+            .context_menu(move |menu, _, _| {
+                let Some(url) = at.borrow().clone() else {
+                    return menu;
+                };
+                let open = url.clone();
+                menu.item(
+                    PopupMenuItem::new(tr!("detail.open_link"))
+                        .on_click(move |_, _, cx| cx.open_url(&open)),
+                )
+                .item(
+                    PopupMenuItem::new(tr!("detail.copy_link")).on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(url.clone()))
+                    }),
+                )
+            })
+            .child(
+                div()
+                    .id("detail-message-text")
+                    .test_support()
+                    // Before the menu opens: which link is under the pointer.
+                    .on_mouse_down(MouseButton::Right, move |e, _, cx| {
+                        let hit = state.read(cx).source_offset_for_point(e.position);
+                        let url = hit.and_then(|h| source.link_at(h.offset()).map(str::to_string));
+                        link.replace(url);
+                    })
+                    .child(TextView::new(&m.state)),
+            )
+            .into_any_element()
+    }
+
+    /// The "Signature" row (stories 43 and 44), once it is known that the
+    /// commit is signed.
+    fn render_signature(&self, cx: &mut Context<Self>) -> Option<(SharedString, AnyElement)> {
+        let theme = cx.theme().clone();
+        let s = match &self.open.as_ref()?.signature {
+            SignatureLoad::Loaded(Some(s)) => s.clone(),
+            _ => return None,
+        };
+        let (text, tone, details) = signature_text(&s);
+        let colour = match tone {
+            Tone::Good => theme.success,
+            Tone::Unknown => theme.success.opacity(0.7),
+            Tone::Warning => theme.warning,
+            Tone::Danger => theme.danger,
+            Tone::Muted => theme.muted_foreground,
+        };
+        let details = SharedString::from(details);
+        let value = div()
+            .id("detail-signature")
+            .test_support()
+            .text_color(colour)
+            .child(text)
+            .tooltip(move |window, cx| Tooltip::new(details.clone()).build(window, cx))
+            .into_any_element();
+        Some((tr!("detail.signature"), value))
+    }
+
     pub(super) fn render_detail(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let Some(open) = &self.open else {
@@ -199,6 +374,8 @@ impl RepoView {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
+        let signature = self.render_signature(cx);
+        let message = self.render_message(d);
         v_flex()
             .gap_1()
             .child(field(
@@ -228,6 +405,7 @@ impl RepoView {
                 tr!("detail.committer"),
                 person("detail-committer", &s.committer_name, &s.committer_email),
             ))
+            .children(signature.map(|(label, value)| field(label, value)))
             .child(
                 div()
                     .id("detail-message")
@@ -236,10 +414,7 @@ impl RepoView {
                     .mt_1()
                     .border_t_1()
                     .border_color(theme.border)
-                    .child(SelectableText::new(
-                        "detail-message-text",
-                        s.message.clone(),
-                    )),
+                    .child(message),
             )
             .into_any_element()
     }
@@ -388,5 +563,34 @@ fn counts(theme: &gpui_kit::component::Theme, lines: Lines) -> AnyElement {
             .child(tr!("detail.binary"))
             .into_any_element(),
         Lines::Unknown => div().into_any_element(),
+    }
+}
+
+impl RepoView {
+    /// A subject in the graph (stories 46 and 47): emoji and marks; links
+    /// are plain text there.
+    pub(super) fn subject_text(&self, subject: &str, cx: &App) -> StyledText {
+        let theme = cx.theme();
+        let flat = flatten(&spans(subject, self.message_format()));
+        let highlights = flat.marks.into_iter().map(|(range, m)| {
+            let mut style = HighlightStyle::default();
+            if m.bold {
+                style.font_weight = Some(FontWeight::BOLD);
+            }
+            if m.italic {
+                style.font_style = Some(FontStyle::Italic);
+            }
+            if m.strike {
+                style.strikethrough = Some(StrikethroughStyle {
+                    thickness: px(1.),
+                    color: None,
+                });
+            }
+            if m.code {
+                style.background_color = Some(theme.muted);
+            }
+            (range, style)
+        });
+        StyledText::new(flat.text).with_highlights(highlights)
     }
 }

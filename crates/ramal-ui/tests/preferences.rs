@@ -108,6 +108,14 @@ fn a_change_is_saved_and_applies_to_every_tab(cx: &mut TestAppContext) {
     type_in(cx, p, "pref-more-commits", "7");
     type_in(cx, p, "pref-search-depth", "4");
     type_in(cx, p, "pref-graph-colours", "#112233, #445566");
+    // The last ones are below the fold of the window.
+    in_window(cx, p, |w, cx| {
+        let down = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-2000.)));
+        w.scroll("pref-only-current-branch", down, cx);
+    });
+    for id in ["pref-show-signature", "pref-shortcodes", "pref-markdown"] {
+        click(cx, p, id);
+    }
 
     let (s, warnings) = file(&o).load();
     assert!(warnings.is_empty());
@@ -119,6 +127,7 @@ fn a_change_is_saved_and_applies_to_every_tab(cx: &mut TestAppContext) {
     assert_eq!((s.initial_commits, s.more_commits), (2, 7));
     assert_eq!(s.search_depth, 4);
     assert_eq!(s.graph_colours, [0x112233, 0x445566]);
+    assert!(!s.messages.signature && !s.messages.shortcodes && !s.messages.markdown);
 
     for v in [va, vb] {
         v.read_with(cx, |v, _| {
@@ -127,6 +136,7 @@ fn a_change_is_saved_and_applies_to_every_tab(cx: &mut TestAppContext) {
             assert_eq!(c.graph_style, GraphStyle::Angular);
             assert_eq!(c.palette[..], [0x112233, 0x445566]);
             assert_eq!((c.history.initial, c.history.more), (2, 7));
+            assert!(!c.messages.signature && !c.messages.markdown);
             assert_eq!(v.uncommitted(), None, "the row is hidden");
         });
     }
@@ -229,4 +239,43 @@ fn the_menus_do_what_the_shortcuts_do(cx: &mut TestAppContext) {
         click_point(w, at.center(), cx);
     });
     assert_eq!(others(cx, &o).len(), 1);
+}
+
+#[gpui_kit::test]
+fn the_view_menu_turns_shortcodes_and_markdown_off_and_on(cx: &mut TestAppContext) {
+    let t = repo();
+    let o = open(cx, t.path());
+    wait_for_label(cx, &o, "branch", "topic");
+    let ticked = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let menus = gpui_kit::base::GlobalState::global(cx).app_menus().to_vec();
+            let view = &menus.iter().find(|m| m.name == "View").unwrap().items;
+            view.iter()
+                .filter_map(|i| match i {
+                    gpui_kit::OwnedMenuItem::Action { name, checked, .. } => {
+                        Some((name.to_string(), *checked))
+                    }
+                    _ => None,
+                })
+                .filter(|(n, _)| n.contains("Markdown") || n.contains("gitmoji"))
+                .map(|(_, c)| c)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(ticked(cx), [true, true]);
+    act(cx, &o, |w, cx| {
+        w.dispatch_action(Box::new(ramal_ui::ToggleMarkdown), cx)
+    });
+    cx.run_until_parked();
+    let (s, _) = file(&o).load();
+    assert!(!s.messages.markdown && s.messages.shortcodes);
+    assert_eq!(ticked(cx), [true, false]);
+    act(cx, &o, |w, cx| {
+        w.dispatch_action(Box::new(ramal_ui::ToggleShortcodes), cx);
+        w.dispatch_action(Box::new(ramal_ui::ToggleMarkdown), cx);
+    });
+    cx.run_until_parked();
+    let (s, _) = file(&o).load();
+    assert!(s.messages.markdown && !s.messages.shortcodes);
+    assert_eq!(ticked(cx), [false, true]);
 }

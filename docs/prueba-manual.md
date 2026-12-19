@@ -74,6 +74,25 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 - [ ] **Stashes:** vértice y carril, base lejano sin cargar, rama filtrada, detalle con no seguidos, Apply/Pop con y sin Reinstate Index, Pop con conflicto, Drop, Create Branch, Ctrl+S y Ctrl+Shift+S.
 - [ ] **Cambios sin confirmar:** clic derecho en la fila: Stash… con mensaje y sin él, con y sin "Include Untracked" (marcada la primera vez y recordada al reabrir Ramal; sin marcar y solo con no seguidos, el botón se desactiva con su aviso); Reset… empieza en Mixed cada vez (quita lo preparado y deja los ficheros) y Hard pide otra confirmación antes de descartar; Clean Untracked… dice cuántos ficheros o carpetas borrará (una carpeta cuenta una vez) y deja los ignorados; sin cambios con seguimiento Reset está desactivado y sin no seguidos Clean también; con un merge parado, Stash y Reset desactivados con su tooltip y Clean disponible; textos en español completos.
 
+## Fase 2 (v0.3), solo Windows
+
+- [ ] **Mensajes** (corte 7, [#105](https://github.com/fcohermoso/ramal/issues/105)). Prepara un repo con commits firmados: GPG con la clave en el anillo, GPG con la clave borrada (`gpg --delete-keys`), con una clave caducada o revocada, un commit firmado y luego modificado con `git hash-object` (firma mala), y SSH (`gpg.format=ssh`) con y sin `gpg.ssh.allowedSignersFile`.
+  - [ ] **Firma:** el detalle de un commit firmado enseña la fila "Firma" justo después de Committer, **un instante después** que el resto (autor, mensaje y ficheros no esperan a gpg). Verificada: "✔ Verificada: <firmante>" en verde; clave sin confianza o SSH fuera de `allowedSignersFile`: "✔ Válida, confianza desconocida" en verde atenuado; caducada: ámbar; revocada y firma mala: rojo.
+  - [ ] Sin la clave: "Firmado, sin verificar: falta la clave" en gris. SSH sin `allowedSignersFile`: "…: falta gpg.ssh.allowedSignersFile". Con `git config gpg.program C:/no/existe.exe`: "…: no se puede lanzar C:/no/existe.exe"; con `gpg.ssh.program` inexistente, lo mismo y **nunca** "Firma no válida". En ningún caso dice "sin firma".
+  - [ ] El tooltip de la fila da la huella, la clave y la confianza (— si git no la sabe).
+  - [ ] Un commit sin firmar no tiene fila "Firma"; un stash tampoco.
+  - [ ] Preferencias → "Mostrar la firma de un commit en su detalle" desmarcada: la fila desaparece del detalle abierto y no vuelve a pedirse (sin procesos `gpg` en el Administrador de tareas); al marcarla, aparece sin cerrar el detalle.
+  - [ ] Con `git config --global log.showSignature true`, el detalle y la firma siguen funcionando.
+  - [ ] **Mailmap:** con un `.mailmap` que reescribe un autor (`Nombre Bueno <bueno@x> <viejo@x>`), la columna Autor, el detalle (Autor y Committer, y su `mailto:`) usan el nombre canónico, también con `git config log.mailmap false`.
+  - [ ] **gitmoji:** `:sparkles: Añadir`, `:bug::fire:` y `:t-rex:` se ven como ✨, 🐛🔥 y 🦖 en el grafo y en el detalle; `:no_existe:` y `10:30:00` se quedan tal cual; dentro de `` `código` `` y de una URL no se convierten.
+  - [ ] Ver → "Mostrar los shortcodes de gitmoji como emoji" (marcada al empezar) los apaga y los enciende en todas las pestañas al momento; Preferencias refleja el cambio y se recuerda al reabrir Ramal.
+  - [ ] **Markdown en línea:** en el asunto del grafo y en el detalle, `` `código` `` (fondo; en el detalle, además, letra de código), `**negrita**`, `*cursiva*`, `_cursiva_` y `~~tachado~~`. `# título`, `- lista`, `> cita`, `1. uno`, una línea con 4 espacios y `<b>html</b>` se ven tal cual; `snake_case_name` y `2 * 3 * 4` no cambian.
+  - [ ] El cuerpo conserva los saltos de línea, las líneas vacías (también dos seguidas) y la sangría.
+  - [ ] Ver → "Mostrar el Markdown de los mensajes" (marcada al empezar) enseña las marcas tal cual (`**x**`) y las vuelve a aplicar; los enlaces siguen funcionando.
+  - [ ] **URLs:** en el detalle, `https://…` y `http://…` son enlaces (también entre paréntesis y con un punto final, que se queda fuera); clic abre el navegador. Clic derecho sobre un enlace: "Abrir enlace" y "Copiar enlace" (pegar da la URL exacta); clic derecho fuera de un enlace no abre ese menú. `www.ejemplo.com`, `correo@ejemplo.com` y `ftp://…` no son enlaces. En el grafo las URLs no se enlazan.
+  - [ ] Seleccionar y copiar texto del mensaje sigue funcionando (Ctrl+C), con emoji y marcas.
+  - [ ] Textos en español completos (fila Firma, motivos, tooltip, menú del enlace, menú Ver y Preferencias).
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

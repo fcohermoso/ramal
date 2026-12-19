@@ -46,6 +46,8 @@ menu:
   view: "View"
   toggle_remotes: "Show or Hide Remote Branches"
   toggle_graph_style: "Graph Style: Rounded or Angular"
+  toggle_shortcodes: "Show gitmoji Shortcodes as Emoji"
+  toggle_markdown: "Show Markdown in Messages"
   repository: "Repository"
   refresh: "Refresh"
   help: "Help"
@@ -229,6 +231,21 @@ detail:
   untracked: "Untracked"
   # The base of a stash that is not loaded yet.
   not_loaded: "not loaded"
+  signature: "Signature"
+  signature_good: "✔ Verified: %{signer}"
+  signature_good_unknown: "✔ Valid, unknown trust: %{signer}"
+  signature_expired: "Signature or key expired: %{signer}"
+  signature_revoked: "Key revoked: %{signer}"
+  signature_bad: "Signature not valid: %{signer}"
+  signature_unverified: "Signed, not verified: %{reason}"
+  signature_missing_key: "the key is missing"
+  signature_no_allowed_signers: "gpg.ssh.allowedSignersFile is not set"
+  signature_cannot_spawn: "%{program} cannot be started"
+  signature_unknown_reason: "unknown reason"
+  signature_unknown_signer: "unknown signer"
+  signature_details: "Fingerprint: %{fingerprint}\nKey: %{key}\nTrust: %{trust}"
+  open_link: "Open Link"
+  copy_link: "Copy Link"
 
 # The operation in progress: a merge, cherry-pick or revert that git stopped.
 operation:
@@ -401,6 +418,9 @@ prefs:
   centre_detail: "Centre the detail of a commit when it opens"
   show_uncommitted: "Show uncommitted changes"
   only_current_branch: "Show only the current branch when a repository opens"
+  show_signature: "Show the signature of a commit in its detail"
+  shortcodes: "Show gitmoji shortcodes as emoji"
+  markdown: "Show Markdown marks in messages (code, bold, italic, struck)"
   warning:
     not_valid: "%{value} is not valid; the default is used"
     unknown: "unknown setting"

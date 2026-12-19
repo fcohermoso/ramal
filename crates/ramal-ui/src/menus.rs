@@ -4,10 +4,12 @@
 use gpui_kit::base::GlobalState;
 use gpui_kit::*;
 
+use ramal_core::settings::MessageSettings;
+
 use crate::i18n::tr;
 use crate::{
     About, CloseTab, NextStash, OpenFolder, OpenPreferences, OpenWebsite, PreviousStash, Quit,
-    Refresh, ToggleGraphStyle, ToggleRemotes,
+    Refresh, ToggleGraphStyle, ToggleMarkdown, ToggleRemotes, ToggleShortcodes,
 };
 
 pub(crate) const WEBSITE: &str = "https://github.com/fcohermoso/ramal";
@@ -15,9 +17,15 @@ pub(crate) const WEBSITE: &str = "https://github.com/fcohermoso/ramal";
 /// Whether the system shows the menus, so the window must not.
 pub(crate) const SYSTEM_BAR: bool = cfg!(target_os = "macos");
 
-/// The menus of this platform: on macOS the preferences, "About" and "Quit"
-/// go in the menu of the app.
+/// The menus of this platform, with the default ticks.
 pub fn menus() -> Vec<Menu> {
+    menus_ticked(MessageSettings::default())
+}
+
+/// The menus of this platform: on macOS the preferences, "About" and "Quit"
+/// go in the menu of the app. View ticks how messages show (PRD 02, stories
+/// 46 and 47).
+fn menus_ticked(messages: MessageSettings) -> Vec<Menu> {
     let preferences = || MenuItem::action(tr!("menu.preferences"), OpenPreferences);
     let about = || MenuItem::action(tr!("menu.about"), About);
     let quit = |label: SharedString| MenuItem::action(label, Quit);
@@ -50,6 +58,11 @@ pub fn menus() -> Vec<Menu> {
         Menu::new(tr!("menu.view")).items([
             MenuItem::action(tr!("menu.toggle_remotes"), ToggleRemotes),
             MenuItem::action(tr!("menu.toggle_graph_style"), ToggleGraphStyle),
+            MenuItem::separator(),
+            MenuItem::action(tr!("menu.toggle_shortcodes"), ToggleShortcodes)
+                .checked(messages.shortcodes),
+            MenuItem::action(tr!("menu.toggle_markdown"), ToggleMarkdown)
+                .checked(messages.markdown),
         ]),
         Menu::new(tr!("menu.repository")).items([MenuItem::action(tr!("menu.refresh"), Refresh)]),
         Menu::new(tr!("menu.help")).items(help),
@@ -70,6 +83,15 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new(key("cmd-s", "ctrl-s"), NextStash, None),
         KeyBinding::new(key("cmd-shift-s", "ctrl-shift-s"), PreviousStash, None),
     ]);
-    cx.set_menus(menus());
-    GlobalState::global_mut(cx).set_app_menus(menus().into_iter().map(Menu::owned).collect());
+    tick(MessageSettings::default(), cx);
+}
+
+/// Sets the menus again with these ticks.
+pub(crate) fn tick(messages: MessageSettings, cx: &mut App) {
+    cx.set_menus(menus_ticked(messages));
+    let owned = menus_ticked(messages)
+        .into_iter()
+        .map(Menu::owned)
+        .collect();
+    GlobalState::global_mut(cx).set_app_menus(owned);
 }

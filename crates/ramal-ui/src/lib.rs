@@ -11,6 +11,7 @@ pub mod graph_shapes;
 pub mod i18n;
 pub mod labels;
 mod menus;
+pub mod message_text;
 pub mod pager;
 mod preferences;
 mod repo_view;
@@ -36,6 +37,8 @@ actions!(
         Quit,
         ToggleGraphStyle,
         ToggleRemotes,
+        ToggleShortcodes,
+        ToggleMarkdown,
         Refresh,
         OpenPreferences,
         OpenWebsite,
