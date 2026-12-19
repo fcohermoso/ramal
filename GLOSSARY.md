@@ -21,7 +21,7 @@ La vista que sustituye el contenido de la pestaña para mostrar los diffs de un 
 _Avoid_: diff viewer, editor de diffs
 
 **Comparación**:
-El detalle entre dos commits cualesquiera: los ficheros que cambian de uno a otro.
+El detalle entre dos commits cualesquiera (o un commit y la fila de cambios sin confirmar): los ficheros que cambian del más antiguo al más nuevo, sin pasar por su merge-base.
 _Avoid_: diff range, compare view
 
 **Revisión de código**:
