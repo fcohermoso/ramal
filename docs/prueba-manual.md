@@ -74,6 +74,18 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 - [ ] **Stashes:** vértice y carril, base lejano sin cargar, rama filtrada, detalle con no seguidos, Apply/Pop con y sin Reinstate Index, Pop con conflicto, Drop, Create Branch, Ctrl+S y Ctrl+Shift+S.
 - [ ] **Cambios sin confirmar:** clic derecho en la fila: Stash… con mensaje y sin él, con y sin "Include Untracked" (marcada la primera vez y recordada al reabrir Ramal; sin marcar y solo con no seguidos, el botón se desactiva con su aviso); Reset… empieza en Mixed cada vez (quita lo preparado y deja los ficheros) y Hard pide otra confirmación antes de descartar; Clean Untracked… dice cuántos ficheros o carpetas borrará (una carpeta cuenta una vez) y deja los ignorados; sin cambios con seguimiento Reset está desactivado y sin no seguidos Clean también; con un merge parado, Stash y Reset desactivados con su tooltip y Clean disponible; textos en español completos.
 
+## Fase 2 (v0.3), solo Windows
+
+- [ ] **Registro de acciones (corte 1):**
+  - [ ] "Menús y diálogos" y "Menú de commit" de arriba siguen pasando igual: mismas entradas, en el mismo orden, con los mismos diálogos.
+  - [ ] Menús de stash, de cambios sin confirmar y de rama remota: mismas entradas que en la v0.2, también "Fetch en la rama local…" solo cuando hay una rama local con ese nombre que no es la actual.
+  - [ ] Con un merge parado, las entradas bloqueadas de los menús de commit, rama, rama remota, stash y cambios sin confirmar dicen "Hay un merge en curso" en su tooltip, y Pull, en el suyo.
+  - [ ] Con una acción en marcha (un fetch lento), las entradas de escritura de los menús salen desactivadas con "Espera a que termine la acción en marcha" en su tooltip; las de copiar siguen activas.
+  - [ ] Durante un merge, doble clic en una rama: no hace checkout y sale un aviso con "Hay un merge en curso".
+  - [ ] Atajos: Ctrl+R, Ctrl+O, Ctrl+W, Ctrl+, , Ctrl+S y Ctrl+Shift+S, y las entradas de File, View, Repository y Help, siguen funcionando con el foco en la lista, en el detalle y en la vista de diff.
+  - [ ] Botones Fetch, Pull y Push, y Continuar, Saltar y Abortar de la barra de operación en curso: igual que en la v0.2; Continuar con conflictos dice cuántos quedan.
+  - [ ] Textos en español completos en los tooltips y en el aviso.
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

@@ -1,19 +1,20 @@
-//! Menus and dialogs of branches and tags (PRD stories 26, 37-40, 42-44),
-//! and the indicator and errors of the action that runs.
+//! The dialogs of the commands (PRD stories 26, 37-40, 42-44), the ref
+//! labels whose menus select them, and the indicator and errors of the
+//! action that runs.
 
 use gpui_kit::base::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::radio::Radio;
 use ramal_core::state::DialogChoices;
 use ramal_core::{ActionEvent, ActionQueue};
 use ramal_git::{Action, ActionError, OperationKind, ResetMode};
 
-use std::rc::Rc;
-
+use super::commands::Selection;
 use super::network::Running;
 use super::*;
+use crate::commands::Command;
 use crate::i18n::tr;
 use crate::labels::RefLabel;
 
@@ -701,26 +702,21 @@ impl RepoView {
     }
 
     /// A double click on a label checks the branch out (story 26).
+    /// It selects the label and runs its Checkout command, so it waits as
+    /// the menu entry does.
     fn label_double_clicked(&mut self, l: &RefLabel, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_busy() || self.blocked().is_some() {
-            return;
-        }
-        match l.kind {
-            LabelKind::Branch if !l.current => self.run(
-                Action::CheckoutBranch {
-                    name: l.text.clone(),
-                },
-                cx,
-            ),
-            LabelKind::Remote => self.open_dialog(
-                Ask::CheckoutRemote {
-                    remote_branch: l.text.clone(),
-                },
-                window,
-                cx,
-            ),
-            _ => {}
-        }
+        let command = match l.kind {
+            LabelKind::Branch => Command::CheckoutBranch,
+            LabelKind::Remote => Command::CheckoutRemoteBranch,
+            LabelKind::Tag => return,
+        };
+        self.selection = Some(Selection::Ref {
+            label: l.clone(),
+            remote: self
+                .remote_menu(&l.text)
+                .filter(|_| l.kind == LabelKind::Remote),
+        });
+        self.command(command, window, cx);
     }
 
     /// A ref label of a row, with its menu (stories 42-44).
@@ -758,22 +754,16 @@ impl RepoView {
                 }
             }))
             .context_menu(move |menu, _, cx| {
-                let (busy, no_remotes, blocked) = view.upgrade().map_or((false, true, None), |v| {
-                    let v = v.read(cx);
-                    (v.is_busy(), v.remotes.is_empty(), v.blocked())
-                });
                 // What a remote branch offers (PRD 01, stories 20-23).
                 let remote = (menu_label.kind == LabelKind::Remote)
                     .then(|| view.upgrade())
                     .flatten()
                     .and_then(|v| v.read(cx).remote_menu(&menu_label.text));
-                let state = MenuState {
-                    busy,
-                    no_remotes,
-                    blocked,
+                let selection = Selection::Ref {
+                    label: menu_label.clone(),
                     remote,
                 };
-                label_menu(menu, &menu_label, state, view.clone())
+                Self::select_for_menu(&view, selection, menu, cx)
             })
             .into_any_element()
     }
@@ -1168,221 +1158,11 @@ fn name(d: &Dialog, cx: &App) -> Option<String> {
     (!v.is_empty()).then_some(v)
 }
 
-/// What a menu item does to the view.
-type MenuAction = Rc<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
-
-/// What the menu of a label needs to know of the view.
-#[derive(Clone)]
-struct MenuState {
-    busy: bool,
-    no_remotes: bool,
-    /// The operation in progress, which keeps some writes waiting.
-    blocked: Option<OperationKind>,
-    /// The menu of a remote branch whose remote is known.
-    remote: Option<super::remote::RemoteMenu>,
-}
-
-fn label_menu(
-    menu: PopupMenu,
-    l: &RefLabel,
-    state: MenuState,
-    view: WeakEntity<RepoView>,
-) -> PopupMenu {
-    let MenuState {
-        busy,
-        no_remotes,
-        blocked,
-        remote,
-    } = state;
-    let item = |label: SharedString, disabled: bool, f: MenuAction| {
-        let view = view.clone();
-        PopupMenuItem::new(label)
-            .disabled(disabled)
-            .on_click(move |_, window, cx| {
-                let f = f.clone();
-                let _ = view.update(cx, |v, cx| f(v, window, cx));
-            })
-    };
-    // Writes that wait for the operation in progress (story 35).
-    let guarded = |label: SharedString, disabled: bool, f: MenuAction| match blocked {
-        Some(kind) => super::operation::blocked_item(label, kind),
-        None => item(label, disabled, f),
-    };
-    let name = l.text.clone();
-    let copy = {
-        let name = name.clone();
-        move |label: SharedString| {
-            let name = name.clone();
-            item(
-                label,
-                false,
-                Rc::new(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(name.clone()))
-                }),
-            )
-        }
-    };
-    match l.kind {
-        LabelKind::Branch => {
-            let (n1, n2, n3, n4, n5) = (
-                name.clone(),
-                name.clone(),
-                name.clone(),
-                name.clone(),
-                name.clone(),
-            );
-            menu.item(guarded(
-                tr!("menu.branch.checkout"),
-                busy || l.current,
-                Rc::new(move |v, _, cx| v.run(Action::CheckoutBranch { name: n1.clone() }, cx)),
-            ))
-            .item(item(
-                tr!("menu.branch.rename"),
-                busy,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::Rename { from: n2.clone() }, w, cx)),
-            ))
-            .item(item(
-                tr!("menu.branch.delete"),
-                busy,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::Delete { name: n3.clone() }, w, cx)),
-            ))
-            .item(guarded(
-                tr!("menu.branch.merge"),
-                busy || l.current,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::Merge { rev: n4.clone() }, w, cx)),
-            ))
-            // Not a write of the working tree: allowed during an operation.
-            .item(item(
-                tr!("menu.branch.push"),
-                busy || no_remotes,
-                Rc::new(move |v, w, cx| {
-                    v.open_dialog(Ask::PushBranch { branch: n5.clone() }, w, cx)
-                }),
-            ))
-            .separator()
-            .item(copy(tr!("menu.branch.copy")))
-        }
-        LabelKind::Remote => {
-            let n1 = name.clone();
-            let menu = menu.item(guarded(
-                tr!("menu.branch.checkout_remote"),
-                busy,
-                Rc::new(move |v, w, cx| {
-                    v.open_dialog(
-                        Ask::CheckoutRemote {
-                            remote_branch: n1.clone(),
-                        },
-                        w,
-                        cx,
-                    )
-                }),
-            ));
-            let menu = match &remote {
-                Some(r) => RepoView::remote_menu_items(menu, r, busy, blocked, view.clone()),
-                None => menu,
-            };
-            menu.separator().item(copy(tr!("menu.branch.copy")))
-        }
-        LabelKind::Tag => {
-            let (n1, n2) = (name.clone(), name.clone());
-            menu.item(item(
-                tr!("menu.tag.delete"),
-                busy,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::DeleteTag { name: n1.clone() }, w, cx)),
-            ))
-            .item(item(
-                tr!("menu.tag.push"),
-                busy || no_remotes,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::PushTag { name: n2.clone() }, w, cx)),
-            ))
-            .separator()
-            .item(copy(tr!("menu.tag.copy")))
-        }
-    }
-}
-
-/// What the commit menu needs of a row.
-#[derive(Clone)]
+/// What the commands of a commit row need of it.
+#[derive(Clone, Debug)]
 pub(super) struct MenuCommit {
     pub hash: String,
     pub subject: String,
     /// The parents of a merge, as the dialogs name them; empty otherwise.
     pub sides: Vec<String>,
-}
-
-impl RepoView {
-    /// The menu of a commit row (story 41).
-    pub(super) fn commit_menu(
-        menu: PopupMenu,
-        c: &MenuCommit,
-        busy: bool,
-        blocked: Option<OperationKind>,
-        view: WeakEntity<RepoView>,
-    ) -> PopupMenu {
-        let item = |label: SharedString, disabled: bool, f: MenuAction| {
-            let view = view.clone();
-            PopupMenuItem::new(label)
-                .disabled(disabled)
-                .on_click(move |_, window, cx| {
-                    let f = f.clone();
-                    let _ = view.update(cx, |v, cx| f(v, window, cx));
-                })
-        };
-        let ask = |label: SharedString, make: fn(&MenuCommit) -> Ask| {
-            let c = c.clone();
-            item(
-                label,
-                busy,
-                Rc::new(move |v, w, cx| v.open_dialog(make(&c), w, cx)),
-            )
-        };
-        // Writes that wait for the operation in progress (story 35).
-        let guarded = |label: SharedString, make: fn(&MenuCommit) -> Ask| match blocked {
-            Some(kind) => super::operation::blocked_item(label, kind),
-            None => ask(label, make),
-        };
-        let copy = |label: SharedString, text: String| {
-            item(
-                label,
-                false,
-                Rc::new(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
-                }),
-            )
-        };
-        menu.item(ask(tr!("menu.commit.add_tag"), |c| Ask::AddTag {
-            commit: c.hash.clone(),
-        }))
-        .item(ask(tr!("menu.commit.create_branch"), |c| {
-            Ask::CreateBranch {
-                commit: c.hash.clone(),
-            }
-        }))
-        .separator()
-        .item(guarded(tr!("menu.commit.checkout"), |c| {
-            Ask::CheckoutCommit {
-                commit: c.hash.clone(),
-            }
-        }))
-        .item(guarded(tr!("menu.commit.cherry_pick"), |c| {
-            Ask::CherryPick {
-                commit: c.hash.clone(),
-                sides: c.sides.clone(),
-            }
-        }))
-        .item(guarded(tr!("menu.commit.revert"), |c| Ask::Revert {
-            commit: c.hash.clone(),
-            sides: c.sides.clone(),
-        }))
-        .separator()
-        .item(guarded(tr!("menu.commit.merge"), |c| Ask::MergeCommit {
-            commit: c.hash.clone(),
-        }))
-        .item(guarded(tr!("menu.commit.reset"), |c| Ask::Reset {
-            commit: c.hash.clone(),
-        }))
-        .separator()
-        .item(copy(tr!("menu.commit.copy_hash"), c.hash.clone()))
-        .item(copy(tr!("menu.commit.copy_subject"), c.subject.clone()))
-    }
 }

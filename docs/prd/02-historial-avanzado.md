@@ -287,6 +287,19 @@ Según [Paleta de comandos y registro de acciones](https://github.com/fcohermoso
   - Recientes: 5, globales, en `state.json`.
 - **Atajos:** Ctrl+Shift+P no choca con los actuales (Ctrl+O/W/R/S/Shift+S/coma, Ctrl+F, Ctrl+H) ni con el Shift+F10 del Kit.
 
+**Decidido en el corte 1 ([#99](https://github.com/fcohermoso/ramal/issues/99)):**
+- **Dónde vive:** `ramal-ui/src/commands.rs`. Una macro declara a la vez las acciones de gpui (`ramal::CheckoutCommit`…), el enum `Command` y la tabla `TABLE`, así que no puede haber una acción sin fila ni una fila sin acción. Las acciones que ya existían (`Refresh`, `OpenFolder`, `Quit`…) se mueven ahí y se reexportan con el mismo nombre.
+- **Predicado sin ventana:** `availability(comando, &Facts)`, sobre una foto plana de la pestaña (hay repo, acción en marcha, operación en curso, conflictos, remotos, upstream, cambios, selección). Se prueba con tests de tabla, sin gpui.
+- **Orden del predicado:** primero si aplica (`NoAplica`), luego la operación en curso y luego la acción en marcha (`Bloqueado`). Así, Checkout de la rama actual durante un merge sale desactivado sin tooltip, porque no aplica, en vez de con "Hay un merge en curso".
+- **La acción en marcha es un motivo:** `Bloqueado(AcciónEnMarcha)`, con el texto "Espera a que termine la acción en marcha". Hasta ahora esas entradas salían desactivadas sin tooltip; ahora lo llevan, como pide la historia 12. Continuar con conflictos es `Bloqueado(Conflictos(n))`, con el texto de siempre.
+- **Selección:** la pestaña guarda qué fila o etiqueta abrió su último menú (y la que recibe un doble clic), con lo que el menú mostraba (hash, asunto, nombre, padres de un merge), no el número de fila, para que un refresco no cambie el objetivo. El corte 2 decidirá si abrir el detalle también selecciona.
+- **Menús de fila:** su contenido es una lista de entradas de la tabla por tipo de fila (`RowMenu`). Una entrada que no aplica sale desactivada, salvo "Fetch en la rama local…", que no sale (como hasta ahora). Cada entrada despacha su acción desde el foco de la pestaña (`PopupMenu::action_context`).
+- **Despacho:** todas las acciones llegan al `Workspace`, que ejecuta las globales y pasa las demás a la pestaña activa. La pestaña vuelve a consultar la tabla antes de ejecutar, así que un atajo, un botón y un menú se comportan igual.
+- **Motivo al pulsar el atajo:** una notificación de aviso del Kit con el mismo texto que el tooltip, una a la vez.
+- **Botones:** Fetch, Pull, Push, Refresh y los de la barra de operación en curso lanzan su comando. Los de la barra toman su etiqueta, su estado y su tooltip de la tabla.
+- **Fuera de la tabla, por ahora:** el desplegable de Fetch (un remoto concreto y casillas de opciones), el menú de columnas de la cabecera, Marcar resuelto y Abrir de cada fichero en conflicto, y los botones de los errores. Llevan un parámetro (remoto, columna o fichero) o son opciones, no comandos.
+- **Grupos:** Global, Repositorio, Commit, Rama, Rama remota, Tag, Stash, Cambios sin confirmar y Operación en curso. La paleta solo lista Global, Repositorio, Commit y Operación en curso. Cambiar de pestaña aún no es un comando: lo añade el corte 2 con la paleta.
+
 ### Buscador e ir a HEAD
 
 Según [Buscador e ir a HEAD](https://github.com/fcohermoso/ramal/issues/88).
