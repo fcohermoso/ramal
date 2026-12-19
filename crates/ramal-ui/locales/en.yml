@@ -491,3 +491,25 @@ error:
   spawn: "could not run `%{command}`: %{error}"
   failed: "`%{command}` failed (%{code}): %{output}"
   parse: "git gave an unexpected answer: %{error}"
+
+# The palette of commands (PRD 02, stories 9-14).
+palette:
+  open: "Command Palette…"
+  go_to_ref: "Go to Branch or Tag…"
+  next_tab: "Next Tab"
+  previous_tab: "Previous Tab"
+  placeholder: "Type a command…"
+  empty: "No command matches"
+  heading:
+    recent: "Recent"
+    global: "Global"
+    repository: "Repository"
+    commit: "Selected commit «%{subject}»"
+    commit_plain: "Selected commit"
+    operation: "Operation in progress"
+  refs:
+    placeholder: "Choose a branch or a tag…"
+    branches: "Branches"
+    remotes: "Remote branches"
+    tags: "Tags"
+    not_shown: "%{name} is not in the current filter"

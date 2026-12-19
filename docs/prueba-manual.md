@@ -86,6 +86,21 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] Botones Fetch, Pull y Push, y Continuar, Saltar y Abortar de la barra de operación en curso: igual que en la v0.2; Continuar con conflictos dice cuántos quedan.
   - [ ] Textos en español completos en los tooltips y en el aviso.
 
+- [ ] **Paleta de comandos** (corte 2, [#100](https://github.com/fcohermoso/ramal/issues/100)):
+  - [ ] Ctrl+Shift+P y Ver → "Paleta de comandos…" abren un diálogo centrado con el campo enfocado, con el foco en la lista, en el detalle, en la vista de diff y en la pantalla de bienvenida. Esc borra lo escrito y, con el campo vacío, cierra; clic fuera también cierra.
+  - [ ] Sin pestañas: solo el grupo Global (Abrir carpeta, Preferencias, Acerca de, web, Salir); sin Cerrar pestaña ni cambiar de pestaña.
+  - [ ] Con un repo: Global, Repositorio (Actualizar, Fetch, Pull, Push, mostrar u ocultar remotas, tags, stashes y `origin/HEAD`, órdenes, first parent, estilo del grafo, shortcodes, Markdown, "Ir a rama o tag…", stash siguiente y anterior). Fetch no sale sin remotos; Pull, sin upstream.
+  - [ ] Abrir el detalle de un commit (o su menú) y abrir la paleta: sale "Commit seleccionado «asunto»" con las entradas de su menú; cada una abre el mismo diálogo que desde el menú. Con el detalle de un stash o de los cambios sin confirmar, ese grupo no sale.
+  - [ ] Con un merge parado: grupo "Operación en curso" con Continuar y Abortar (sin Saltar); con conflictos, Continuar sale atenuado con "Resuelve primero…"; Checkout, Cherry Pick, Revert y Pull salen atenuados con "Hay un merge en curso". Las filas atenuadas no se pueden elegir ni con Enter ni con clic.
+  - [ ] Con una acción en marcha (un fetch lento), las escrituras salen atenuadas con "Espera a que termine la acción en marcha".
+  - [ ] Cada fila muestra su atajo a la derecha (Ctrl+R, Ctrl+O, Ctrl+W, Ctrl+, , Ctrl+S, Ctrl+Shift+S, Ctrl+Tab, Ctrl+Shift+Tab).
+  - [ ] Filtro: "cherry-pick", "reset", "stash", "fetch" encuentran sus comandos; "pestana" encuentra "Cerrar pestaña" (sin tilde) y "close tab" también (en inglés); dos palabras ("copiar hash") tienen que estar las dos. Sin coincidencias: "Ningún comando coincide".
+  - [ ] Recientes: tras lanzar 6 comandos distintos desde la paleta, salen arriba los 5 últimos, el más nuevo primero y sin repetirse en su grupo. Se recuerdan al cerrar y reabrir Ramal (`state.json`, `recent_commands`). Un reciente que ahora no aplica no sale.
+  - [ ] Ctrl+Tab y Ctrl+Shift+Tab (y "Pestaña siguiente/anterior" en la paleta) cambian de pestaña dando la vuelta; con una sola pestaña no salen.
+  - [ ] "Ir a rama o tag…": la lista pasa a Ramas (la actual primero), Ramas remotas y Tags, sin `origin/HEAD`; con las remotas o los tags ocultos no salen. Elegir una abre el detalle de su commit y lo centra.
+  - [ ] Con un repo grande, una rama o tag muy antiguo (fuera de lo cargado) se encuentra tras cargar el resto; con el filtro en una sola rama, una rama que no alcanza dice "<rama> no está en el filtro actual".
+  - [ ] Textos en español completos (grupos, placeholder, filas, avisos).
+
 - [ ] **Qué se carga:**
   - [ ] El combobox de ramas marca varias a la vez: "Todas" desmarca las demás, y desmarcarlo todo vuelve a "Todas". El resumen dice p. ej. "main, release/* +2". El filtro se aplica al cerrar la lista.
   - [ ] "Rama actual" sigue a HEAD: tras un checkout desde la terminal, la historia es la de la rama nueva; con HEAD desenganchado, la de HEAD.

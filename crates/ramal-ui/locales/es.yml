@@ -473,3 +473,25 @@ error:
   spawn: "no se ha podido ejecutar `%{command}`: %{error}"
   failed: "`%{command}` ha fallado (%{code}): %{output}"
   parse: "git ha dado una respuesta inesperada: %{error}"
+
+# La paleta de comandos (PRD 02, historias 9-14).
+palette:
+  open: "Paleta de comandos…"
+  go_to_ref: "Ir a rama o tag…"
+  next_tab: "Pestaña siguiente"
+  previous_tab: "Pestaña anterior"
+  placeholder: "Escribe un comando…"
+  empty: "Ningún comando coincide"
+  heading:
+    recent: "Recientes"
+    global: "Global"
+    repository: "Repositorio"
+    commit: "Commit seleccionado «%{subject}»"
+    commit_plain: "Commit seleccionado"
+    operation: "Operación en curso"
+  refs:
+    placeholder: "Elige una rama o un tag…"
+    branches: "Ramas"
+    remotes: "Ramas remotas"
+    tags: "Tags"
+    not_shown: "%{name} no está en el filtro actual"

@@ -34,6 +34,9 @@ pub struct AppState {
     pub detail_height: Option<f32>,
     /// The last choice of each dialog, for all repos (story 37).
     pub dialogs: DialogChoices,
+    /// The commands last launched from the palette, by the name of their
+    /// action, newest first (PRD 02, story 10).
+    pub recent_commands: Vec<String>,
 }
 
 impl AppState {
