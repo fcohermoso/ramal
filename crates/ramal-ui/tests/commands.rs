@@ -353,6 +353,56 @@ fn the_operation_in_progress_continues_once_its_conflicts_are_resolved() {
     );
 }
 
+/// The options of View (PRD 02, stories 18-23): in the table, in the
+/// palette's Repository group, and they change what the tab loads, not the
+/// repo, so they never wait.
+const VIEW_OPTIONS: [Command; 7] = [
+    Command::ToggleTags,
+    Command::ToggleStashes,
+    Command::ToggleRemoteHead,
+    Command::OrderByCommitDate,
+    Command::OrderByAuthorDate,
+    Command::OrderTopologically,
+    Command::ToggleFirstParent,
+];
+
+#[test]
+fn the_options_of_view_need_a_repo_and_never_wait() {
+    for c in VIEW_OPTIONS {
+        assert!(TABLE.iter().any(|s| s.command == c), "{c:?}");
+        assert_eq!(c.group(), Group::Repository, "{c:?}");
+        assert_eq!(
+            availability(c, &Facts::default()),
+            Availability::NotApplicable,
+            "{c:?}"
+        );
+        let stuck = Facts {
+            busy: true,
+            operation: Some(OperationKind::Merge),
+            conflicts: 1,
+            ..repo_facts(None)
+        };
+        assert_eq!(availability(c, &stuck), Availability::Available, "{c:?}");
+    }
+}
+
+#[test]
+fn origin_head_only_offers_its_name() {
+    assert_eq!(
+        RowMenu::RemoteHead.entries(),
+        &[Entry::Command(Command::CopyBranchName)]
+    );
+    let head = repo_facts(Some(Selected::RemoteHead));
+    assert_eq!(
+        availability(Command::CopyBranchName, &head),
+        Availability::Available
+    );
+    assert_eq!(
+        availability(Command::CheckoutRemoteBranch, &head),
+        Availability::NotApplicable
+    );
+}
+
 /// `main` and `topic` change `f.txt` each their own way.
 fn diverged() -> TestRepo {
     let mut t = TestRepo::new();

@@ -123,6 +123,15 @@ commands! {
     Push: Repository, "sync.push", ["push"];
     ToggleRemotes: Repository, "menu.toggle_remotes", ["remote", "branches"];
     ToggleGraphStyle: Repository, "menu.toggle_graph_style", ["graph", "style"];
+    // What the tab loads (PRD 02, stories 18-23): the options of View. The
+    // order is one command per value, as the table has no parameters.
+    ToggleTags: Repository, "menu.toggle_tags", ["tags", "show", "hide", "view"];
+    ToggleStashes: Repository, "menu.toggle_stashes", ["stash", "stashes", "show", "hide"];
+    ToggleRemoteHead: Repository, "menu.toggle_remote_head", ["origin/HEAD", "remote", "head"];
+    OrderByCommitDate: Repository, "command.order_date", ["order", "sort", "date", "--date-order"];
+    OrderByAuthorDate: Repository, "command.order_author_date", ["order", "sort", "author", "--author-date-order"];
+    OrderTopologically: Repository, "command.order_topo", ["order", "sort", "topological", "--topo-order"];
+    ToggleFirstParent: Repository, "menu.first_parent", ["first-parent", "--first-parent", "mainline", "merges"];
     NextStash: Repository, "command.next_stash", ["stash", "next"];
     PreviousStash: Repository, "command.previous_stash", ["stash", "previous"];
     // The commit selected.
@@ -204,6 +213,26 @@ impl Command {
                 | PopStash
                 | StashChanges
                 | ResetChanges
+        )
+    }
+
+    /// Commands that change what the tab shows or loads, not the repo:
+    /// they never wait.
+    fn views(self) -> bool {
+        use Command::*;
+        matches!(
+            self,
+            Refresh
+                | ToggleRemotes
+                | NextStash
+                | PreviousStash
+                | ToggleTags
+                | ToggleStashes
+                | ToggleRemoteHead
+                | OrderByCommitDate
+                | OrderByAuthorDate
+                | OrderTopologically
+                | ToggleFirstParent
         )
     }
 
@@ -320,6 +349,8 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         }
         CloseTab => facts.tabs,
         Refresh | ToggleRemotes | NextStash | PreviousStash => facts.repo,
+        ToggleTags | ToggleStashes | ToggleRemoteHead | OrderByCommitDate | OrderByAuthorDate
+        | OrderTopologically | ToggleFirstParent => facts.repo,
         Fetch => facts.repo && facts.remotes,
         Pull => facts.repo && facts.pull,
         Push => facts.repo && facts.push,
@@ -354,7 +385,7 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     if !applies {
         return NotApplicable;
     }
-    if command.reads() || matches!(command, Refresh | ToggleRemotes | NextStash | PreviousStash) {
+    if command.reads() || command.views() {
         return Available;
     }
     if command.waits_for_operation()

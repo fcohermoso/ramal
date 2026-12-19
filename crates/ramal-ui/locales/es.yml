@@ -263,8 +263,12 @@ operation:
     cherry_pick: "Hay un cherry-pick en curso"
     revert: "Hay un revert en curso"
 
-# Los comandos de la tabla (ADR 0005) que no nombra ningún menú.
+# Los comandos de la tabla (ADR 0005) que no nombra ningún menú, o que un
+# menú solo nombra dentro de un submenú (Ver → Orden).
 command:
+  order_date: "Ordenar por fecha de commit"
+  order_author_date: "Ordenar por fecha de autor"
+  order_topo: "Ordenar topológicamente"
   next_stash: "Ir al stash siguiente"
   previous_stash: "Ir al stash anterior"
   # Por qué espera un comando, en su entrada de menú y al pulsar su atajo.

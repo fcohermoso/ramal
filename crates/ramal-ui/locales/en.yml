@@ -272,8 +272,12 @@ operation:
     cherry_pick: "A cherry-pick is in progress"
     revert: "A revert is in progress"
 
-# The commands of the table (ADR 0005) that no menu names.
+# The commands of the table (ADR 0005) that no menu names, or that a
+# menu names only inside a submenu (View → Order).
 command:
+  order_date: "Order by Commit Date"
+  order_author_date: "Order by Author Date"
+  order_topo: "Order Topologically"
   next_stash: "Go to Next Stash"
   previous_stash: "Go to Previous Stash"
   # Why a command waits, in its menu entry and when its shortcut is pressed.

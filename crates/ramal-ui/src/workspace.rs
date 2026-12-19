@@ -23,11 +23,6 @@ use crate::i18n::{error_text, format_number, tr, warning_text};
 use crate::menus;
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
-use crate::{
-    OrderByAuthorDate, OrderByCommitDate, OrderTopologically, ToggleFirstParent, ToggleRemoteHead,
-    ToggleStashes, ToggleTags,
-};
-use ramal_core::LogOrder;
 
 /// How long the window must stay put before its bounds are saved.
 const BOUNDS_SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -459,18 +454,6 @@ impl Workspace {
                 tabs: !self.tabs.is_empty(),
                 ..Facts::default()
             },
-        }
-    }
-
-    /// Runs `f` on the tab on screen, also when its list does not have the
-    /// focus.
-    fn with_active(
-        &self,
-        cx: &mut Context<Self>,
-        f: impl FnOnce(&mut RepoView, &mut Context<RepoView>),
-    ) {
-        if let Some(v) = self.active_view() {
-            v.update(cx, f);
         }
     }
 
@@ -1081,27 +1064,6 @@ impl Render for Workspace {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .on_action(cx.listener(|this, _: &ToggleTags, _, cx| {
-                this.with_active(cx, RepoView::toggle_tags);
-            }))
-            .on_action(cx.listener(|this, _: &ToggleStashes, _, cx| {
-                this.with_active(cx, RepoView::toggle_stashes);
-            }))
-            .on_action(cx.listener(|this, _: &ToggleRemoteHead, _, cx| {
-                this.with_active(cx, RepoView::toggle_remote_head);
-            }))
-            .on_action(cx.listener(|this, _: &ToggleFirstParent, _, cx| {
-                this.with_active(cx, RepoView::toggle_first_parent);
-            }))
-            .on_action(cx.listener(|this, _: &OrderByCommitDate, _, cx| {
-                this.with_active(cx, |v, cx| v.set_order(LogOrder::Date, cx));
-            }))
-            .on_action(cx.listener(|this, _: &OrderByAuthorDate, _, cx| {
-                this.with_active(cx, |v, cx| v.set_order(LogOrder::AuthorDate, cx));
-            }))
-            .on_action(cx.listener(|this, _: &OrderTopologically, _, cx| {
-                this.with_active(cx, |v, cx| v.set_order(LogOrder::Topo, cx));
-            }))
             .drag_over::<ExternalPaths>(|s, _, _, cx| s.bg(cx.theme().drop_target))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.open_paths(paths.paths().to_vec(), window, cx);

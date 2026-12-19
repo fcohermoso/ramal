@@ -346,6 +346,7 @@ Según [Qué commits se cargan](https://github.com/fcohermoso/ramal/issues/90) y
   - Stashes en `Topo`: van solo justo encima de su base; en los otros órdenes siguen la regla de antes con la fecha del orden (de autor en `AuthorDate`).
   - Persistencia en `RepoState`: `filter` es `None` hasta que el usuario elige uno (y entonces manda `only_current_branch`); el orden se guarda por nombre (`date`, `author_date`, `topo`) y uno desconocido vuelve a `date`.
   - Las marcas del menú Ver salen de la pestaña activa y el menú solo se rehace cuando cambian.
+  - Las opciones de Ver son comandos de la tabla del corte 1, en el grupo Repositorio: mostrar u ocultar tags, stashes y `origin/HEAD`, first parent y el orden, que es un comando por valor (Ordenar por fecha de commit, por fecha de autor, topológicamente) porque la tabla no lleva parámetros; en el submenú Orden siguen con su nombre corto. Aplican con un repo abierto y nunca esperan: cambian lo que carga la pestaña, no el repo. La etiqueta `origin/HEAD` tiene su menú de fila (`RowMenu::RemoteHead`), con solo Copiar nombre.
   - El generador de historias saca las fechas de autor de una secuencia aparte, así cada semilla conserva su forma. Los stashes con `Topo` y con filtro se prueban con `TestRepo` y una instantánea ASCII; el proptest del layout ya cubre stashes en cualquier posición por encima de su base.
 
 ### Presentación
