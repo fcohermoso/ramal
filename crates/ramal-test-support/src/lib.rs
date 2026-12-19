@@ -20,6 +20,8 @@ pub struct TestRepo {
     dir: TempDir,
     git: Git,
     clock: i64,
+    /// A fixed author date, apart from the commit date (PRD 02, story 21).
+    author_clock: Option<i64>,
 }
 
 impl Default for TestRepo {
@@ -49,6 +51,7 @@ impl TestRepo {
             dir,
             git,
             clock: EPOCH,
+            author_clock: None,
         };
         let mut args = vec!["init", "-q"];
         args.extend_from_slice(extra);
@@ -94,7 +97,10 @@ impl TestRepo {
     fn cmd(&self) -> Command {
         let mut cmd = self.git.command(Some(self.path()));
         let date = format!("{} +0000", self.clock);
-        cmd.env("GIT_AUTHOR_DATE", &date)
+        let author = self
+            .author_clock
+            .map_or_else(|| date.clone(), |a| format!("{a} +0000"));
+        cmd.env("GIT_AUTHOR_DATE", &author)
             .env("GIT_COMMITTER_DATE", &date);
         cmd.env_remove("GIT_DIR").env_remove("GIT_WORK_TREE");
         cmd
@@ -203,6 +209,12 @@ impl TestRepo {
     /// Moves the clock: the next commit or stash is one minute after `secs`.
     pub fn set_clock(&mut self, secs: i64) {
         self.clock = secs;
+    }
+
+    /// Gives the next commits this author date (`None`: the commit date), so
+    /// `--author-date-order` and `--date-order` differ.
+    pub fn set_author_clock(&mut self, secs: Option<i64>) {
+        self.author_clock = secs;
     }
 
     /// Stashes the changes with a message (`git stash push -m`), the

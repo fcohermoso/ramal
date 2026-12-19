@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use ramal_git::LogOrder;
+
+use crate::filter::BranchFilter;
 use crate::settings::VisibleColumns;
 
 /// Unpinned recent repos kept on the welcome screen.
@@ -69,6 +72,43 @@ pub struct RepoState {
     /// The options of Fetch and the periodic fetch (PRD 01, stories 11
     /// and 12).
     pub fetch: FetchChoices,
+    /// The branch filter (PRD 02, story 25). `None` until one is picked:
+    /// till then the repo opens as `only_current_branch` says.
+    pub filter: Option<BranchFilter>,
+    /// The branch patterns saved in this repo, ticked or not (story 17).
+    pub patterns: Vec<String>,
+    /// View → Tags, Stashes and `origin/HEAD` unticked (stories 18 and 19).
+    pub hide_tags: bool,
+    pub hide_stashes: bool,
+    pub hide_remote_head: bool,
+    /// View → Order (story 21).
+    #[serde(with = "order_name")]
+    pub order: LogOrder,
+    /// View → First Parent (story 23).
+    pub first_parent: bool,
+}
+
+/// [`LogOrder`] by name in `state.json`; a name it does not know is the
+/// default order.
+mod order_name {
+    use ramal_git::LogOrder;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(o: &LogOrder, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(match o {
+            LogOrder::Date => "date",
+            LogOrder::AuthorDate => "author_date",
+            LogOrder::Topo => "topo",
+        })
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<LogOrder, D::Error> {
+        Ok(match String::deserialize(d)?.as_str() {
+            "author_date" => LogOrder::AuthorDate,
+            "topo" => LogOrder::Topo,
+            _ => LogOrder::Date,
+        })
+    }
 }
 
 /// How a repo fetches (PRD 01, stories 11 and 12): Prune and Prune Tags
