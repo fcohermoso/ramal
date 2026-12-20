@@ -616,7 +616,6 @@ rebase_list:
   foot_unchanged: "ℹ Nothing changed"
   keys: "↑↓ select · Alt+↑↓ move · P R E S F D action · Enter message · Ctrl+Enter launch · Esc cancel"
   launch: "Launch rebase"
-  reading: "Reading the commits of the range…"
   stale: "The branch changed after the editor opened: open it again."
 # The finder and Go to HEAD (PRD 02, stories 1-8).
 find:

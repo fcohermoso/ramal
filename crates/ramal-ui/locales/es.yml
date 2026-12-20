@@ -598,7 +598,6 @@ rebase_list:
   foot_unchanged: "ℹ Sin cambios"
   keys: "↑↓ elegir · Alt+↑↓ mover · P R E S F D acción · Intro mensaje · Ctrl+Intro lanzar · Esc cancelar"
   launch: "Lanzar rebase"
-  reading: "Leyendo los commits del rango…"
   stale: "La rama ha cambiado desde que se abrió el editor: vuelve a abrirlo."
 # El buscador e ir a HEAD (PRD 02, historias 1-8).
 find:
