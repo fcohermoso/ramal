@@ -29,8 +29,16 @@ El detalle entre dos commits cualesquiera (o un commit y la fila de cambios sin 
 _Avoid_: diff range, compare view
 
 **Revisión de código**:
-El seguimiento local de qué ficheros de un commit o de una comparación ya se han revisado. No publica nada en ningún proveedor.
+El seguimiento local de qué ficheros de un commit, de un stash o de una comparación ya se han revisado. Se empieza y se termina a mano y termina sola cuando no quedan ficheros pendientes. No publica nada en ningún proveedor.
 _Avoid_: code review (cuando se refiera a PRs), review
+
+**Fichero pendiente**:
+Un fichero de una revisión de código que aún no se ha marcado como revisado. Sale en negrita, igual que las carpetas que contienen alguno.
+_Avoid_: unreviewed, sin leer
+
+**Último visto**:
+El último fichero de una revisión de código que se pulsó, se abrió o se marcó. Lleva un ojo detrás del nombre.
+_Avoid_: fichero actual (fuera de la vista de diff), last viewed
 
 ## Alcance
 
