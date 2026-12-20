@@ -29,6 +29,8 @@ impl RepoView {
     /// Selects `target` and shows its detail: in the list, centred if the
     /// preferences say so and `centre`; else only scrolled into view.
     pub(super) fn select_row(&mut self, target: Target, centre: bool, cx: &mut Context<Self>) {
+        // The row with its detail is the one selected now.
+        self.picked = None;
         // Showing the detail selects its row for the commands (PRD 02, story 10).
         if let Some(s) = self.selection_of(target) {
             self.selection = Some(s);
@@ -219,7 +221,8 @@ impl RepoView {
     }
 
     /// Whether row `r` shows at half opacity (story 28): never the one
-    /// selected; with HEAD not loaded, nothing is known to lack it.
+    /// selected nor the current match of the finder (`selected` for both);
+    /// with HEAD not loaded, nothing is known to lack it.
     pub(super) fn dimmed(&self, h: &History, r: usize, selected: bool) -> bool {
         if selected {
             return false;
@@ -344,10 +347,12 @@ impl RepoView {
         let Some(h) = &self.history else {
             return false;
         };
-        let selected = self
-            .open
-            .as_ref()
-            .is_some_and(|o| matches!(o.target, Target::Commit { row: r, .. } if r == row));
-        row < h.len() && self.dimmed(h, row, selected)
+        if row >= h.len() {
+            return false;
+        }
+        let selected =
+            matches!(self.selected_target(), Some(Target::Commit { row: r, .. }) if r == row);
+        let (_, current) = self.finder.row_state(h, row);
+        self.dimmed(h, row, selected || current)
     }
 }

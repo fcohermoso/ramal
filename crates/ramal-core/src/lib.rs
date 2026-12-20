@@ -14,6 +14,7 @@ mod loader;
 pub mod message;
 pub mod rebase_todo;
 mod refresh;
+pub mod search;
 mod session;
 pub mod settings;
 pub mod state;

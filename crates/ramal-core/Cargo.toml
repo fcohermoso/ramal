@@ -18,6 +18,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 interprocess = "2"
 notify = "8"
+# The finder's regular expressions (PRD 02, story 3).
+regex = "1"
 toml_edit = "0.25.21"
 
 [dev-dependencies]

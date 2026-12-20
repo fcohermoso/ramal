@@ -691,11 +691,21 @@ fn counts(theme: &gpui_kit::component::Theme, lines: Lines) -> AnyElement {
 
 impl RepoView {
     /// A subject in the graph (stories 46 and 47): emoji and marks; links
-    /// are plain text there.
-    pub(super) fn subject_text(&self, subject: &str, cx: &App) -> StyledText {
+    /// are plain text there. If its row `matched`, what the finder found in
+    /// the text shown is marked too (story 4).
+    pub(super) fn subject_marked(&self, subject: &str, matched: bool, cx: &App) -> StyledText {
         let theme = cx.theme();
         let flat = flatten(&spans(subject, self.message_format()));
-        let highlights = flat.marks.into_iter().map(|(range, m)| {
+        let found_style = HighlightStyle {
+            background_color: Some(theme.warning.opacity(0.45)),
+            ..HighlightStyle::default()
+        };
+        let found: Vec<_> = self
+            .found_in(matched, &flat.text)
+            .into_iter()
+            .map(|r| (r, found_style))
+            .collect();
+        let marks = flat.marks.into_iter().map(|(range, m)| {
             let mut style = HighlightStyle::default();
             if m.bold {
                 style.font_weight = Some(FontWeight::BOLD);
@@ -714,6 +724,7 @@ impl RepoView {
             }
             (range, style)
         });
+        let highlights: Vec<_> = combine_highlights(marks, found).collect();
         StyledText::new(flat.text).with_highlights(highlights)
     }
 }

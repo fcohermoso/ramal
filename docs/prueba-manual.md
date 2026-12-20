@@ -97,9 +97,23 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] Filtro: "cherry-pick", "reset", "stash", "fetch" encuentran sus comandos; "pestana" encuentra "Cerrar pestaña" (sin tilde) y "close tab" también (en inglés); dos palabras ("copiar hash") tienen que estar las dos. Sin coincidencias: "Ningún comando coincide".
   - [ ] Recientes: tras lanzar 6 comandos distintos desde la paleta, salen arriba los 5 últimos, el más nuevo primero y sin repetirse en su grupo. Se recuerdan al cerrar y reabrir Ramal (`state.json`, `recent_commands`). Un reciente que ahora no aplica no sale.
   - [ ] Ctrl+Tab y Ctrl+Shift+Tab (y "Pestaña siguiente/anterior" en la paleta) cambian de pestaña dando la vuelta; con una sola pestaña no salen.
-  - [ ] "Ir a rama o tag…": la lista pasa a Ramas (la actual primero), Ramas remotas y Tags, sin `origin/HEAD`; con las remotas o los tags ocultos no salen. Elegir una abre el detalle de su commit y lo centra.
+  - [ ] "Ir a rama o tag…": la lista pasa a Ramas (la actual primero), Ramas remotas y Tags, sin `origin/HEAD`; con las remotas o los tags ocultos no salen. Elegir una selecciona su commit y lo centra; abre su detalle solo si había un detalle abierto (corte 3).
   - [ ] Con un repo grande, una rama o tag muy antiguo (fuera de lo cargado) se encuentra tras cargar el resto; con el filtro en una sola rama, una rama que no alcanza dice "<rama> no está en el filtro actual".
   - [ ] Textos en español completos (grupos, placeholder, filas, avisos).
+
+- [ ] **Buscador e ir a HEAD** (corte 3, [#101](https://github.com/fcohermoso/ramal/issues/101)). Usa un repo grande (CPython) y otro pequeño con ramas, tags, un stash, un autor con `.mailmap` y HEAD en una rama que no está arriba.
+  - [ ] Ctrl+F y Ver → "Buscar…" abren la barra bajo la de filtros con el campo enfocado: campo, "n de m", ↑ ↓, Aa, .*, "Abrir detalle" y ✕. Con la barra abierta, Ctrl+F vuelve a enfocarla y selecciona su texto (también con el foco en la lista o en el detalle).
+  - [ ] Busca mientras escribes (con una pausa corta, sin trabarse al teclear deprisa en CPython): asunto, nombre y correo del autor (el de `.mailmap`), fecha tal como se ve en la columna (prueba los formatos de Preferencias, también el relativo), nombres de rama, rama remota, tag y `stash@{0}`, y un prefijo de hash de 4 o más caracteres (3 no basta). El cuerpo del mensaje no cuenta.
+  - [ ] Sin distinguir mayúsculas por defecto; Aa las distingue y .* busca por regex (`^fix|feat`). Una regex inválida (`fix(`) pone el campo y el contador en rojo con "Expresión regular no válida" y no marca nada. Aa, .* y "Abrir detalle" se recuerdan al cerrar la barra, en otras pestañas y al reabrir Ramal.
+  - [ ] Las filas que coinciden tienen un fondo tenue y la actual uno más fuerte; el texto encontrado (asunto, fecha, autor, hash) sale resaltado, también en un asunto con emoji o Markdown. Con "Atenuar merges" o "Atenuar lo que no es de HEAD", la coincidencia actual se ve normal.
+  - [ ] Enter va a la siguiente (más antigua) y Shift+Enter a la anterior, igual que ↓ y ↑ de la barra; cada salto selecciona la fila y la centra. Con todo cargado, al pasar de la última vuelve a la primera con "Vuelta al principio" (y con Shift+Enter, "Vuelta al final").
+  - [ ] En CPython (sin todo cargado), al acabarse las coincidencias cargadas sale "No hay más coincidencias en lo cargado" con "Buscar en todo el historial", sin cargar nada por su cuenta (el scroll y la barra de desplazamiento no cambian). Pulsarlo carga el resto y salta a la siguiente coincidencia.
+  - [ ] Con "Abrir detalle" marcada, cada salto abre el detalle de la coincidencia; sin marcar, solo la selecciona (sin detalle) y un detalle abierto se cierra. Con el detalle abajo, el panel sigue a la coincidencia.
+  - [ ] Un refresco (Ctrl+R, o un commit desde la terminal) conserva el texto, las marcas y la coincidencia actual, aunque cambie de fila.
+  - [ ] Esc con el foco en la barra la cierra (las marcas se van y la fila sigue seleccionada); ✕ también. Esc con el foco en la lista quita la selección.
+  - [ ] Ctrl+H y Ver → "Ir a HEAD": selecciona HEAD y lo centra, sin detalle; con un detalle abierto, pasa al de HEAD. Con HEAD muy atrás (`git checkout` de un commit antiguo de CPython), carga hasta encontrarlo. Con el filtro en una rama que no contiene HEAD, avisa "HEAD no está en el filtro actual". Con el foco en el campo del buscador, Ctrl+H también va a HEAD y el foco se queda en el campo.
+  - [ ] La paleta lista "Buscar…" e "Ir a HEAD" con sus atajos (Ctrl+F, Ctrl+H).
+  - [ ] Textos en español completos (placeholder, contador, tooltips, avisos y menú Ver).
 
 - [ ] **Qué se carga:**
   - [ ] El combobox de ramas marca varias a la vez: "Todas" desmarca las demás, y desmarcarlo todo vuelve a "Todas". El resumen dice p. ej. "main, release/* +2". El filtro se aplica al cerrar la lista.

@@ -416,9 +416,11 @@ fn go_to_a_branch_selects_its_commit(cx: &mut TestAppContext) {
     });
     let topic = t.rev_parse("topic");
     v.read_with(cx, |v, _| {
-        let Some(ramal_ui::DetailTarget::Commit(row)) = v.open_detail() else {
-            panic!("no detail open");
+        // Selected and centred, without its detail (PRD 02, corte 3).
+        let Some(ramal_ui::DetailTarget::Commit(row)) = v.selected_row() else {
+            panic!("no row selected");
         };
+        assert_eq!(v.open_detail(), None);
         assert_eq!(v.commit_id(row).map(|id| id.to_string()), Some(topic));
         assert_eq!(v.selected_subject().as_deref(), Some("topic work"));
     });

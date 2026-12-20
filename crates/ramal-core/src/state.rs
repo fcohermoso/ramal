@@ -37,6 +37,9 @@ pub struct AppState {
     /// The commands last launched from the palette, by the name of their
     /// action, newest first (PRD 02, story 10).
     pub recent_commands: Vec<String>,
+    /// Aa, .* and "Open Detail" of the finder, for all repos (PRD 02,
+    /// stories 3 and 6).
+    pub find: FindChoices,
 }
 
 impl AppState {
@@ -185,6 +188,19 @@ impl Default for DialogChoices {
             pull_no_ff: false,
         }
     }
+}
+
+/// The options of the finder as they were last left (PRD 02, stories 3
+/// and 6): all start unticked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FindChoices {
+    /// Aa.
+    pub match_case: bool,
+    /// .*.
+    pub regex: bool,
+    /// Each jump opens the detail of the match.
+    pub open_detail: bool,
 }
 
 /// What a diff marks inside changed lines (story 34).
