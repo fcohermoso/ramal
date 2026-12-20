@@ -49,9 +49,17 @@ fn on_remote(t: &TestRepo, bare: &Path, branch: &str) -> bool {
         .contains(&format!("refs/heads/{branch}"))
 }
 
-/// Opens `t` and waits for its labels and what Pull and Push read.
+/// Opens `t` and waits for its labels and what Pull and Push read. The
+/// labels are not combined, so that `origin/topic` has its own.
 fn open_tracked(cx: &mut TestAppContext, t: &TestRepo) -> Open {
-    let o = open(cx, t.path());
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.toml"),
+        "[presentation]\ncombine_labels = false\n",
+    )
+    .unwrap();
+    let store = StateFile::at(dir.path().join("state.json"));
+    let o = open_with(cx, t.path(), store, dir);
     wait_for_label(cx, &o, "remote", "origin/topic");
     wait_until(cx, &o, "the sync state", |_, cx| {
         o.ws.read(cx)

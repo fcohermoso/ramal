@@ -6,11 +6,8 @@
 //! Deleting on the remote and Force Fetch always start unticked and are
 //! not remembered (story 47); No fast-forward of the pull is.
 
-use std::rc::Rc;
-
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use ramal_git::{Action, OperationKind, SyncState, split_remote_branch};
+use ramal_git::{Action, split_remote_branch};
 
 use super::actions::{Ask, Dialog};
 use super::*;
@@ -42,8 +39,6 @@ impl DeleteToo {
         format!("{}/{}", self.remote, self.branch)
     }
 }
-
-type MenuAction = Rc<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
 
 impl RepoView {
     /// What the menu of the remote branch `name` (`origin/x`) offers;
@@ -91,12 +86,7 @@ impl RepoView {
 
     /// The writes a remote-branch dialog confirms, with `check` its tick
     /// box; `None` for the other dialogs.
-    pub(super) fn remote_actions(
-        &mut self,
-        ask: &Ask,
-        check: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<Vec<Action>> {
+    pub(super) fn remote_actions(ask: &Ask, check: bool) -> Option<Vec<Action>> {
         Some(match ask {
             Ask::DeleteRemoteBranch { remote, branch } => vec![Action::DeleteRemoteBranch {
                 remote: remote.clone(),
@@ -108,10 +98,7 @@ impl RepoView {
                 local: branch.clone(),
                 force: check,
             }],
-            Ask::PullInto { remote, branch } => {
-                self.remember_choice(|c| c.pull_no_ff = check, cx);
-                SyncState::pull_from(remote, branch, check)
-            }
+            // Pull into current branch goes with Merge, for its Squash.
             _ => return None,
         })
     }
@@ -152,55 +139,6 @@ impl RepoView {
                 tr!("remote_branch.pull_into_ok"),
             ),
             _ => return None,
-        })
-    }
-
-    /// The items of the menu of a remote branch after Checkout (stories
-    /// 20, 22 and 23). Pull waits for the operation in progress (story
-    /// 35); deleting it and fetching into a branch that is not the current
-    /// one do not.
-    pub(super) fn remote_menu_items(
-        menu: PopupMenu,
-        r: &RemoteMenu,
-        busy: bool,
-        blocked: Option<OperationKind>,
-        view: WeakEntity<RepoView>,
-    ) -> PopupMenu {
-        let item = |label: SharedString, disabled: bool, ask: Ask| {
-            let view = view.clone();
-            let f: MenuAction = Rc::new(move |v, w, cx| v.open_dialog(ask.clone(), w, cx));
-            PopupMenuItem::new(label)
-                .disabled(busy || disabled)
-                .on_click(move |_, window, cx| {
-                    let f = f.clone();
-                    let _ = view.update(cx, |v, cx| f(v, window, cx));
-                })
-        };
-        let (remote, branch) = (r.remote.clone(), r.branch.clone());
-        let menu = menu.item(item(
-            tr!("remote_branch.delete"),
-            false,
-            Ask::DeleteRemoteBranch {
-                remote: remote.clone(),
-                branch: branch.clone(),
-            },
-        ));
-        let menu = if r.fetch_into {
-            menu.item(item(
-                tr!("remote_branch.fetch_into"),
-                false,
-                Ask::FetchInto {
-                    remote: remote.clone(),
-                    branch: branch.clone(),
-                },
-            ))
-        } else {
-            menu
-        };
-        let pull = Ask::PullInto { remote, branch };
-        menu.item(match blocked {
-            Some(kind) => super::operation::blocked_item(tr!("remote_branch.pull_into"), kind),
-            None => item(tr!("remote_branch.pull_into"), r.detached, pull),
         })
     }
 

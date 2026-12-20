@@ -66,12 +66,23 @@ pub fn classify(paths: &GitPaths, path: &Path) -> Option<Change> {
     (!in_git).then_some(Change::WorkTree)
 }
 
-/// The files of the git dir that say an operation is in progress.
+/// The files of the git dir that say an operation is in progress: the
+/// marks of merge, cherry-pick and revert, the state of a rebase or `git
+/// am`, and the messages of a squash or a cherry-pick without commit (PRD
+/// 02, stories 49-53).
 fn is_operation_file(rel: &Path) -> bool {
-    ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]
-        .iter()
-        .any(|f| rel == Path::new(f))
-        || rel.starts_with("sequencer")
+    [
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "SQUASH_MSG",
+        "MERGE_MSG",
+    ]
+    .iter()
+    .any(|f| rel == Path::new(f))
+        || ["sequencer", "rebase-merge", "rebase-apply"]
+            .iter()
+            .any(|d| rel.starts_with(d))
 }
 
 /// Quiet time after the last change to refs before the graph reloads.

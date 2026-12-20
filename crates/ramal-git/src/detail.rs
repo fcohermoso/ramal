@@ -22,7 +22,8 @@ pub struct CommitSummary {
     pub message: String,
 }
 
-const SUMMARY_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%cn%x00%ce%x00%ct%x00%B";
+/// The capitals apply the `.mailmap` of the repo (PRD 02, story 45).
+const SUMMARY_FORMAT: &str = "--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%cN%x00%cE%x00%ct%x00%B";
 
 pub fn commit_summary_command(git: &Git, repo: &Path, id: &ObjectId) -> Command {
     let mut cmd = git.command(Some(repo));
@@ -141,6 +142,47 @@ pub fn name_status_command(git: &Git, repo: &Path, id: &ObjectId) -> Command {
 
 pub fn numstat_command(git: &Git, repo: &Path, id: &ObjectId) -> Command {
     diff_tree(git, repo, id, "--numstat")
+}
+
+/// Arguments that compare commit `from` with commit `to`, tree against
+/// tree, or with the working tree when `to` is `None` (PRD 02, stories 35
+/// and 37). Never through their merge-base.
+fn compare(
+    git: &Git,
+    repo: &Path,
+    from: &ObjectId,
+    to: Option<&ObjectId>,
+    format: &str,
+) -> Command {
+    let mut cmd = git.command(Some(repo));
+    match to {
+        Some(_) => cmd.args(["diff-tree", "-r"]),
+        None => cmd.args(["diff", "--no-ext-diff"]),
+    };
+    cmd.args(["-z", "--find-renames", "--diff-filter=AMDR", format])
+        .arg(from.to_string());
+    if let Some(to) = to {
+        cmd.arg(to.to_string());
+    }
+    cmd
+}
+
+pub fn compare_name_status_command(
+    git: &Git,
+    repo: &Path,
+    from: &ObjectId,
+    to: Option<&ObjectId>,
+) -> Command {
+    compare(git, repo, from, to, "--name-status")
+}
+
+pub fn compare_numstat_command(
+    git: &Git,
+    repo: &Path,
+    from: &ObjectId,
+    to: Option<&ObjectId>,
+) -> Command {
+    compare(git, repo, from, to, "--numstat")
 }
 
 /// Line counts of the uncommitted changes against HEAD, staged or not.

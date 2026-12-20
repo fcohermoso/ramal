@@ -2,17 +2,22 @@
 //! gpui lives in plain modules, tested without a window.
 
 pub mod columns;
+pub mod commands;
 pub mod detail_layout;
 pub mod diff_options;
 mod diff_view;
 pub mod file_tree;
+mod file_view;
 mod graph_paint;
 pub mod graph_shapes;
 pub mod i18n;
 pub mod labels;
 mod menus;
+pub mod message_text;
 pub mod pager;
+pub mod palette;
 mod preferences;
+mod rebase_editor;
 mod repo_view;
 mod workspace;
 
@@ -25,29 +30,23 @@ use ramal_core::settings::SettingsFile;
 use ramal_core::state::StateFile;
 
 pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
+pub use file_view::{FileTarget, FileView, FileViewEvent};
+pub use rebase_editor::{RebaseEditor, RebaseEditorEvent};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
-pub use workspace::{CloseTab, OpenFolder, Workspace, WorkspaceConfig, window_bounds};
+pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 
+pub use commands::{
+    About, CloseTab, NextStash, NextTab, OpenCommandPalette, OpenFolder, OpenPreferences,
+    OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically, PreviousStash,
+    PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
+    ToggleRemoteHead, ToggleRemotes, ToggleShortcodes, ToggleStashes, ToggleTags,
+};
 pub use menus::menus;
-
-actions!(
-    ramal,
-    [
-        Quit,
-        ToggleGraphStyle,
-        ToggleRemotes,
-        Refresh,
-        OpenPreferences,
-        OpenWebsite,
-        About,
-        NextStash,
-        PreviousStash
-    ]
-);
 
 /// The shortcuts and menus of Ramal. Called once at startup (and by tests).
 pub fn init(cx: &mut App) {
     menus::init(cx);
+    rebase_editor::init(cx);
 }
 
 /// Opens the Ramal window: the tabs of the last session, plus `paths`.
@@ -150,4 +149,11 @@ fn percent_decode(s: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The program git runs as its sequence editor, in place of Ramal itself
+/// (`ramal --rebase-todo`, PRD 02 "Rebase y Drop"). For tests, whose own
+/// binary is not Ramal.
+pub fn use_rebase_todo_program(program: std::path::PathBuf, cx: &mut App) {
+    cx.set_global(repo_view::RebaseTodoProgram(program));
 }

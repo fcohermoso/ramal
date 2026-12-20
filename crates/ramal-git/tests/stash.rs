@@ -1,7 +1,7 @@
 //! Stashes (PRD 01, stories 36-42): the list, the history of their bases,
 //! the menu's actions and the fingerprint.
 
-use ramal_git::{Action, LogReader, LogScope, ObjectId, Repo, Stash, log_command};
+use ramal_git::{Action, LogOptions, LogReader, LogScope, ObjectId, Repo, Stash, log_command};
 use ramal_test_support::TestRepo;
 
 fn id(hex: &str) -> ObjectId {
@@ -81,12 +81,15 @@ fn the_log_also_walks_the_bases_of_stashes() {
     t.git(&["branch", "-D", "gone"]);
 
     let subjects = |also: Vec<ObjectId>| {
-        let scope = LogScope {
+        let scope = LogScope::All {
+            tags: true,
+            remotes: true,
             also,
-            ..LogScope::default()
         };
         let git = t.git_exe();
-        let out = git.run(log_command(git, t.path(), scope)).unwrap();
+        let out = git
+            .run(log_command(git, t.path(), &scope, LogOptions::default()))
+            .unwrap();
         let mut reader = LogReader::new(&out.stdout[..]);
         let mut found = Vec::new();
         while let Some(r) = reader.next_record().unwrap() {
@@ -206,4 +209,40 @@ fn apply_pop_drop_and_branch_against_real_git() {
         std::fs::read_to_string(t.path().join("b.txt")).unwrap(),
         "b\nchanged\n"
     );
+}
+
+#[test]
+fn any_of_several_refs_may_contain_a_base() {
+    let mut t = TestRepo::new();
+    let first = t.commit("first");
+    t.branch("topic");
+    t.branch("other");
+    let second = t.commit("second");
+    let r = Repo::open(t.git_exe(), t.path()).unwrap();
+    let refs = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    assert!(
+        r.any_contains(
+            &id(&first),
+            &refs(&["refs/heads/topic", "refs/heads/other"])
+        )
+        .unwrap()
+    );
+    assert!(
+        !r.any_contains(
+            &id(&second),
+            &refs(&["refs/heads/topic", "refs/heads/other"])
+        )
+        .unwrap()
+    );
+    assert!(
+        r.any_contains(
+            &id(&second),
+            &refs(&["refs/heads/topic", "refs/heads/main"])
+        )
+        .unwrap()
+    );
+    t.git(&["checkout", "-q", "--detach", "topic"]);
+    assert!(!r.any_contains(&id(&second), &refs(&["HEAD"])).unwrap());
+    assert!(r.any_contains(&id(&first), &refs(&["HEAD"])).unwrap());
+    assert!(!r.any_contains(&id(&first), &[]).unwrap());
 }

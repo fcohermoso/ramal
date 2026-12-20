@@ -1,49 +1,169 @@
-//! `git log -z --date-order` with a fixed format: one record per commit,
-//! fields separated by US (0x1f), records terminated by NUL.
+//! `git log -z` in one of three orders with a fixed format: one record per
+//! commit, fields separated by US (0x1f), records terminated by NUL.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 
-use crate::{Git, ObjectId, ParseError};
+use crate::{Git, GitError, ObjectId, ParseError};
 
 /// Hash, parents, author name, author email, author time, commit time, subject.
-pub const LOG_FORMAT: &str = "%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%ct%x1f%s";
+/// `%aN` and `%aE` apply the `.mailmap` of the repo (PRD 02, story 45), whatever
+/// `log.mailmap` says.
+pub const LOG_FORMAT: &str = "%H%x1f%P%x1f%aN%x1f%aE%x1f%at%x1f%ct%x1f%s";
 const FIELDS: usize = 7;
 const SEP: u8 = 0x1f;
 
-/// Which refs the history starts from (PRD story 12 and 22).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LogScope {
-    pub remotes: bool,
-    /// Only what this ref reaches. Its full name (`refs/heads/main`), so
-    /// that a tag with the same name is not taken for it.
-    pub branch: Option<String>,
-    /// Commits whose history is loaded too when all branches are: the bases
-    /// of the stashes (PRD 01, story 38).
-    pub also: Vec<ObjectId>,
+/// The order of the history (PRD 02, story 21). All three show no parent
+/// before all of its children, which the graph layout needs (ADR 0001).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LogOrder {
+    /// `--date-order`: by commit date.
+    #[default]
+    Date,
+    /// `--author-date-order`: by author date. Slow to start even with a
+    /// commit-graph, which does not store the author date.
+    AuthorDate,
+    /// `--topo-order`: each line of history shown in one piece.
+    Topo,
 }
 
-/// `git log -z --date-order --format=… --branches --tags [--remotes]
-/// [<also>…]`, or one branch instead of all of them.
-pub fn log_command(git: &Git, repo: &Path, scope: LogScope) -> Command {
-    let mut cmd = git.command(Some(repo));
-    cmd.args(["log", "-z", "--date-order", "--no-show-signature"]);
-    cmd.arg(format!("--format={LOG_FORMAT}"));
-    match scope.branch {
-        Some(branch) => {
-            cmd.arg(branch);
+impl LogOrder {
+    pub fn flag(self) -> &'static str {
+        match self {
+            Self::Date => "--date-order",
+            Self::AuthorDate => "--author-date-order",
+            Self::Topo => "--topo-order",
         }
-        None => {
-            cmd.args(["--branches", "--tags"]);
-            if scope.remotes {
+    }
+}
+
+/// Which refs the history starts from (PRD story 12 and 22; PRD 02,
+/// stories 16-20).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LogScope {
+    /// `--branches`, plus the tags and the remote branches unless hidden.
+    All {
+        tags: bool,
+        remotes: bool,
+        /// Commits whose history is loaded too: the bases of the stashes
+        /// (PRD 01, story 38).
+        also: Vec<ObjectId>,
+    },
+    /// Only what these refs reach, by their full names (`refs/heads/main`,
+    /// so a tag with the same name is not taken for it) or `HEAD`. Passed
+    /// on the standard input: no limit of the command line, and no rules of
+    /// `--exclude` to follow.
+    Refs(Vec<String>),
+}
+
+impl Default for LogScope {
+    fn default() -> Self {
+        Self::All {
+            tags: true,
+            remotes: true,
+            also: Vec::new(),
+        }
+    }
+}
+
+/// How the log is read besides its refs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LogOptions {
+    pub order: LogOrder,
+    /// `--first-parent`: from each merge, only its first parent is
+    /// followed. `%P` still lists all the parents (PRD 02, story 23).
+    pub first_parent: bool,
+}
+
+/// `git log -z <order> [--first-parent] --format=… <refs> --`. With
+/// [`LogScope::Refs`] the refs go on the standard input: start it with
+/// [`spawn_log`], which writes them.
+pub fn log_command(git: &Git, repo: &Path, scope: &LogScope, options: LogOptions) -> Command {
+    let mut cmd = git.command(Some(repo));
+    cmd.args(["log", "-z", options.order.flag(), "--no-show-signature"]);
+    if options.first_parent {
+        cmd.arg("--first-parent");
+    }
+    cmd.arg(format!("--format={LOG_FORMAT}"));
+    match scope {
+        LogScope::All {
+            tags,
+            remotes,
+            also,
+        } => {
+            cmd.arg("--branches");
+            if *tags {
+                cmd.arg("--tags");
+            }
+            if *remotes {
                 cmd.arg("--remotes");
             }
-            cmd.args(scope.also.iter().map(ObjectId::to_string));
+            cmd.args(also.iter().map(ObjectId::to_string));
+        }
+        LogScope::Refs(_) => {
+            cmd.arg("--stdin").stdin(Stdio::piped());
         }
     }
     cmd.arg("--");
     cmd
+}
+
+/// The log as said in an error: with the order that was used, and its refs.
+pub fn log_command_line(scope: &LogScope, options: LogOptions) -> String {
+    let mut s = format!("git log {}", options.order.flag());
+    if options.first_parent {
+        s.push_str(" --first-parent");
+    }
+    match scope {
+        LogScope::All { tags, remotes, .. } => {
+            s.push_str(" --branches");
+            if *tags {
+                s.push_str(" --tags");
+            }
+            if *remotes {
+                s.push_str(" --remotes");
+            }
+        }
+        LogScope::Refs(refs) => {
+            s.push_str(" --stdin <");
+            s.push_str(&refs.join(" "));
+            s.push('>');
+        }
+    }
+    s
+}
+
+/// Starts [`log_command`] with its output piped and, for
+/// [`LogScope::Refs`], writes the refs on its input and closes it. git
+/// reads all of them before it writes anything, so this does not block.
+pub fn spawn_log(
+    git: &Git,
+    repo: &Path,
+    scope: &LogScope,
+    options: LogOptions,
+) -> Result<Child, GitError> {
+    let mut cmd = log_command(git, repo, scope, options);
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let spawn_error = |source| GitError::Spawn {
+        command: log_command_line(scope, options),
+        source,
+    };
+    let mut child = cmd.spawn().map_err(spawn_error)?;
+    if let LogScope::Refs(refs) = scope {
+        let mut input = String::with_capacity(refs.iter().map(|r| r.len() + 1).sum());
+        for r in refs {
+            input.push_str(r);
+            input.push('\n');
+        }
+        let mut stdin = child.stdin.take().expect("piped");
+        if let Err(e) = stdin.write_all(input.as_bytes()) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(spawn_error(e));
+        }
+    }
+    Ok(child)
 }
 
 /// One commit of the log, borrowing from the read buffer.

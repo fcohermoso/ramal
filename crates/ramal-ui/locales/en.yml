@@ -46,6 +46,22 @@ menu:
   view: "View"
   toggle_remotes: "Show or Hide Remote Branches"
   toggle_graph_style: "Graph Style: Rounded or Angular"
+  toggle_tags: "Show or Hide Tags"
+  toggle_stashes: "Show or Hide Stashes"
+  toggle_remote_head: "Show or Hide origin/HEAD"
+  order: "Order"
+  order_date: "Commit Date"
+  order_author_date: "Author Date"
+  order_topo: "Topological"
+  first_parent: "First Parent"
+  toggle_shortcodes: "Show gitmoji Shortcodes as Emoji"
+  toggle_markdown: "Show Markdown in Messages"
+  dim_merges: "Dim Merges"
+  dim_not_head: "Dim What Is Not in HEAD"
+  combine_labels: "Combine Local and Remote Branches"
+  detail: "Detail"
+  detail_inline: "Inline"
+  detail_bottom: "Bottom"
   repository: "Repository"
   refresh: "Refresh"
   help: "Help"
@@ -57,6 +73,7 @@ menu:
     rename: "Rename Branch…"
     delete: "Delete Branch…"
     merge: "Merge into current branch…"
+    rebase: "Rebase current branch on Branch…"
     push: "Push Branch…"
     copy: "Copy Branch Name"
   tag:
@@ -71,6 +88,8 @@ menu:
     revert: "Revert…"
     merge: "Merge into current branch…"
     reset: "Reset current branch to this Commit…"
+    rebase: "Rebase current branch on this Commit…"
+    drop: "Drop…"
     copy_hash: "Copy Commit Hash"
     copy_subject: "Copy Commit Subject"
   stash:
@@ -85,6 +104,13 @@ dialog:
   invalid_branch: "Not a valid branch name."
   invalid_tag: "Not a valid tag name."
   no_ff: "Create a new commit even if fast-forward is possible"
+  squash: "Squash Commits"
+  # The first line of the message of a Squash, and what goes after its
+  # list of commits when there are more than 50.
+  squash_title: "Squash of %{source} into %{target}"
+  squash_more:
+    one: "… and %{count} more"
+    other: "… and %{count} more"
   rename:
     ask: "Enter the new name for branch %{name}:"
     ok: "Rename Branch"
@@ -99,6 +125,7 @@ dialog:
     ask: "Are you sure you want to merge branch %{name} into the current branch?"
     ask_commit: "Are you sure you want to merge commit %{commit} into the current branch?"
     ok: "Yes, merge"
+    no_commit: "No Commit: stage the changes and stop before committing"
   delete_tag:
     ask: "Are you sure you want to delete the tag %{name}?"
     ok: "Yes, delete"
@@ -129,6 +156,8 @@ dialog:
   cherry_pick:
     ask: "Are you sure you want to cherry pick commit %{commit}?"
     ok: "Yes, cherry pick commit"
+    no_commit: "No Commit: stage the changes without committing (the commit will be yours)"
+    record_origin: "Record Origin: append \"(cherry picked from commit …)\" to the message"
   revert:
     ask: "Are you sure you want to revert commit %{commit}?"
     ok: "Yes, revert commit"
@@ -186,6 +215,10 @@ filter:
   all: "Show All"
   search: "Filter branches"
   remotes: "Show Remote Branches"
+  current: "Current Branch"
+  add_pattern: "Add Pattern «%{pattern}»"
+  remove_pattern: "Remove the pattern"
+  more: "+%{count}"
 
 fetch:
   button: "Fetch"
@@ -229,8 +262,30 @@ detail:
   untracked: "Untracked"
   # The base of a stash that is not loaded yet.
   not_loaded: "not loaded"
+  signature: "Signature"
+  signature_good: "✔ Verified: %{signer}"
+  signature_good_unknown: "✔ Valid, unknown trust: %{signer}"
+  signature_expired: "Signature or key expired: %{signer}"
+  signature_revoked: "Key revoked: %{signer}"
+  signature_bad: "Signature not valid: %{signer}"
+  signature_unverified: "Signed, not verified: %{reason}"
+  signature_missing_key: "the key is missing"
+  signature_no_allowed_signers: "gpg.ssh.allowedSignersFile is not set"
+  signature_cannot_spawn: "%{program} cannot be started"
+  signature_unknown_reason: "unknown reason"
+  signature_unknown_signer: "unknown signer"
+  signature_details: "Fingerprint: %{fingerprint}\nKey: %{key}\nTrust: %{trust}"
+  open_link: "Open Link"
+  copy_link: "Copy Link"
+  select_commit: "Select a commit"
+  files: "Files"
+  files_tree: "Tree"
+  files_list: "List"
+  # The tooltip of a stash vertex (PRD 02, story 29).
+  vertex_base: "Base: %{commit}"
 
-# The operation in progress: a merge, cherry-pick or revert that git stopped.
+# The operation in progress: a merge, cherry-pick, revert, rebase, git am,
+# squash or cherry-pick without commit that git stopped.
 operation:
   merge: "Merging %{source} into %{target}"
   merge_source: "Merging %{source}"
@@ -239,11 +294,24 @@ operation:
   cherry_pick_unknown: "Cherry-pick in progress"
   revert: "Reverting %{commit}"
   revert_unknown: "Revert in progress"
+  rebase: "Rebasing %{branch} onto %{onto}"
+  rebase_detached: "Rebasing onto %{onto}"
+  rebase_unknown: "Rebase in progress"
+  # A rebase stopped by edit.
+  editing: "Stopped to edit «%{subject}»"
+  am: "Applying patches (git am)"
+  squash_unknown: "Squash not committed yet"
+  cherry_pick_no_commit: "Cherry-picking «%{subject}» without commit"
+  cherry_pick_no_commit_unknown: "Cherry-pick without commit"
+  # A sequence of cherry-pick -n started outside Ramal: only Abort.
+  finish_in_terminal: "Finish it in the terminal"
   # Where a sequence of commits is.
   step: "%{current} of %{total}"
   conflicts: { one: "%{count} file in conflict", other: "%{count} files in conflict" }
   no_conflicts: "No conflicts left"
   continue: "Continue"
+  continue_message: "Continue with Another Message…"
+  message_ask: "The message of the commit (Ctrl+Enter continues):"
   skip: "Skip"
   abort: "Abort"
   resolve_first:
@@ -254,11 +322,39 @@ operation:
     merge: "The changes of the merge will be discarded."
     cherry_pick: "The changes of the cherry-pick will be discarded."
     revert: "The changes of the revert will be discarded."
+    rebase: "The branch goes back to where it was before the rebase."
+    am: "The patches applied so far will be discarded."
+    squash: "Everything staged will be discarded, also what was staged before the squash."
+    cherry_pick_no_commit: "Everything staged will be discarded, also what was staged before the cherry-pick."
   # Why a menu entry is disabled.
   blocked:
     merge: "A merge is in progress"
     cherry_pick: "A cherry-pick is in progress"
     revert: "A revert is in progress"
+    rebase: "A rebase is in progress"
+    am: "git am is in progress"
+    squash: "A squash is in progress"
+
+# The commands of the table (ADR 0005) that no menu names, or that a
+# menu names only inside a submenu (View → Order).
+command:
+  order_date: "Order by Commit Date"
+  order_author_date: "Order by Author Date"
+  order_topo: "Order Topologically"
+  next_stash: "Go to Next Stash"
+  previous_stash: "Go to Previous Stash"
+  detail_inline: "Show the Detail Inline"
+  detail_bottom: "Show the Detail at the Bottom"
+  files_tree: "Show Changed Files as a Tree"
+  files_list: "Show Changed Files as a List"
+  previous_row: "Go to the Previous Row"
+  next_row: "Go to the Next Row"
+  go_to_child: "Go to the Child"
+  go_to_parent: "Go to the Parent"
+  go_to_other_child: "Go to Another Child"
+  go_to_second_parent: "Go to the Second Parent"
+  # Why a command waits, in its menu entry and when its shortcut is pressed.
+  busy: "Wait for the action that is running to end"
 
 conflicts:
   title: "In Conflict"
@@ -401,6 +497,18 @@ prefs:
   centre_detail: "Centre the detail of a commit when it opens"
   show_uncommitted: "Show uncommitted changes"
   only_current_branch: "Show only the current branch when a repository opens"
+  show_signature: "Show the signature of a commit in its detail"
+  shortcodes: "Show gitmoji shortcodes as emoji"
+  markdown: "Show Markdown marks in messages (code, bold, italic, struck)"
+  dim_merges: "Dim merges"
+  dim_not_head: "Dim what is not in HEAD"
+  combine_labels: "Combine local and remote branches"
+  detail_position: "Commit detail"
+  detail_inline: "Inline, under its row"
+  detail_bottom: "At the bottom, under the graph"
+  files: "Changed files"
+  files_tree: "Tree"
+  files_list: "List"
   warning:
     not_valid: "%{value} is not valid; the default is used"
     unknown: "unknown setting"
@@ -448,3 +556,134 @@ error:
   spawn: "could not run `%{command}`: %{error}"
   failed: "`%{command}` failed (%{code}): %{output}"
   parse: "git gave an unexpected answer: %{error}"
+
+# The palette of commands (PRD 02, stories 9-14).
+palette:
+  open: "Command Palette…"
+  go_to_ref: "Go to Branch or Tag…"
+  next_tab: "Next Tab"
+  previous_tab: "Previous Tab"
+  placeholder: "Type a command…"
+  empty: "No command matches"
+  heading:
+    recent: "Recent"
+    global: "Global"
+    repository: "Repository"
+    commit: "Selected commit «%{subject}»"
+    commit_plain: "Selected commit"
+    operation: "Operation in progress"
+  refs:
+    placeholder: "Choose a branch or a tag…"
+    branches: "Branches"
+    remotes: "Remote branches"
+    tags: "Tags"
+    not_shown: "%{name} is not in the current filter"
+
+rebase:
+  # The rebase dialog (PRD 02, stories 59 and 60).
+  ask: "Rebase %{branch} on %{onto}?"
+  checking: "Checking the branch…"
+  ignore_date: "Ignore Date"
+  ignore_date_note: "Rewrites every commit of the range with today's date"
+  interactive: "Launch Interactive Rebase"
+  merges: "The range has merges (%{commit} «%{subject}»): the rebase flattens them and the interactive one is not available."
+  uncommitted: "There are uncommitted changes: stash or discard them"
+  contained: "%{branch} already has %{onto}: there is nothing to rebase."
+  detached: "HEAD is not on a branch."
+  ok: "Rebase"
+  # Drop… (story 69).
+  drop_ask:
+    one: "Drop «%{subject}» from the history of %{branch}; %{count} commit is rewritten."
+    other: "Drop «%{subject}» from the history of %{branch}; %{count} commits are rewritten."
+  drop_ok: "Drop"
+  drop_blocked:
+    detached: "HEAD is not on a branch"
+    not_in_history: "The commit is not in the history of HEAD"
+    merge: "The commit is a merge"
+    merges_after: "There are merges after the commit"
+    uncommitted: "There are uncommitted changes"
+    only_commit: "It is the only commit of the branch"
+# The editor of the rebase list (PRD 02, stories 61-68).
+rebase_list:
+  title: "Interactive rebase of %{branch} on %{onto}"
+  order: "Applied from top to bottom, on %{onto}"
+  drop: "This commit will be dropped"
+  drop_hint: "Its changes do not reach the branch. Press P to keep it."
+  orphan: "There is no commit above to join"
+  orphan_hint: "Move it below another commit or change it to pick."
+  fixup: "fixup: joins «%{subject}» and its message is discarded"
+  go_to_result: "Go to the resulting commit"
+  message: "Message of the resulting commit"
+  combined: "«%{subject}» + %{squash} squash"
+  plus_fixup: " + %{fixup} fixup"
+  edited: " · edited"
+  reset: "Reset message"
+  press_r: "Press R to change the message"
+  press_r_edit: "Press R to change the message. With edit, the rebase stops after applying this commit."
+  foot_orphan: "⛔ %{commit}: there is no commit above to join"
+  foot_empty: "⛔ %{commit}: the message is empty"
+  foot_all_dropped: "⚠ %{branch} will be left on %{onto}"
+  foot_unchanged: "ℹ Nothing changed"
+  keys: "↑↓ select · Alt+↑↓ move · P R E S F D action · Enter message · Ctrl+Enter launch · Esc cancel"
+  launch: "Launch rebase"
+  stale: "The branch changed after the editor opened: open it again."
+# The finder and Go to HEAD (PRD 02, stories 1-8).
+find:
+  open: "Find…"
+  go_to_head: "Go to HEAD"
+  placeholder: "Find subject, author, hash, date, branch, tag…"
+  count: "%{n} of %{m}"
+  none: "No matches"
+  match_case: "Match Case"
+  regex: "Regular Expression"
+  invalid: "Invalid regular expression"
+  previous: "Previous Match (Shift+Enter)"
+  next: "Next Match (Enter)"
+  open_detail: "Open Detail"
+  close: "Close (Esc)"
+  wrapped_top: "Back to the top"
+  wrapped_bottom: "Back to the bottom"
+  end: "No more matches in what is loaded"
+  search_all: "Search the Whole History"
+  searching: "Loading the whole history…"
+  head_not_shown: "HEAD is not in the current filter"
+
+# The comparison of two commits, or of a commit with the uncommitted changes
+# (PRD 02, stories 35-38).
+compare:
+  with_selected: "Compare with Selected"
+  with_uncommitted: "Compare with Uncommitted Changes"
+  title: "Comparison"
+  ends: "%{from} → %{to}"
+  swap: "⇄"
+  swap_hint: "Swap the direction"
+  swap_uncommitted: "With the uncommitted changes the comparison always goes towards them"
+  close_hint: "Back to the detail (Esc)"
+  uncommitted: "Uncommitted Changes"
+  files:
+    one: "%{count} file changes"
+    other: "%{count} files change"
+  same: "Both sides are the same"
+  diff_title: "%{from} → %{to}"
+
+# The menu of a file in the detail, the comparison and the diff view (PRD 02,
+# stories 39-42).
+file_menu:
+  view: "View File at this Revision"
+  diff_working: "Diff with Working File"
+  open: "Open File"
+  show_in_folder: "Show in Folder"
+  reset: "Reset File to this Revision…"
+  copy_relative: "Copy Relative Path"
+  copy_absolute: "Copy Absolute Path"
+  not_in_revision: "The file does not exist in this revision"
+  not_in_worktree: "The file no longer exists in the working tree"
+  reset_ask: "Reset %{path} to %{commit}. The uncommitted changes of %{path} will be lost."
+  reset_ok: "Reset File"
+  diff_title: "%{path}: %{commit} → working tree"
+
+# A file in a revision (PRD 02, story 42).
+file_view:
+  title: "%{path} at %{commit}"
+  binary: "Binary file (%{size})"
+  too_large: "The file is %{size}: it is not loaded because it is over 5 MB"

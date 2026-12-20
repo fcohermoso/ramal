@@ -95,6 +95,13 @@ impl RepoView {
     /// the same commits, and recounts the uncommitted changes (stories 45
     /// and 47).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.reload(false, cx);
+    }
+
+    /// Loads again. With `selection`, what loads changed (PRD 02, story
+    /// 26): the view goes back to the selected commit, or to HEAD, or to
+    /// the top; otherwise to the commits it showed.
+    pub(super) fn reload(&mut self, selection: bool, cx: &mut Context<Self>) {
         if self.session.is_none() {
             return;
         }
@@ -109,7 +116,7 @@ impl RepoView {
                 let rows = (f32::from(self.list.viewport_bounds().size.height) / ROW_HEIGHT).ceil()
                     as usize
                     + 1;
-                let open_row = match self.open.as_ref().map(|o| o.target) {
+                let open_row = match self.selected_target() {
                     Some(Target::Commit { row, .. }) => Some(row),
                     _ => None,
                 };
@@ -117,7 +124,11 @@ impl RepoView {
                 // screen still shows the history it was taken from.
                 if self.reload.is_none() {
                     self.reload = Some(Reload {
-                        anchor: Anchor::capture(h, top_row..top_row + rows, open_row),
+                        anchor: if selection {
+                            Anchor::selection(h, top_row..top_row + rows, open_row)
+                        } else {
+                            Anchor::capture(h, top_row..top_row + rows, open_row)
+                        },
                         keep: h.len(),
                         offset_in_item: top.offset_in_item,
                     });
@@ -253,6 +264,9 @@ impl RepoView {
                 });
             }));
         }
+        // A comparison with the uncommitted changes follows them (PRD 02,
+        // story 37).
+        self.recompare_uncommitted(cx);
     }
 
     /// A snapshot of a refresh: once it has as many rows as before, it
@@ -282,6 +296,19 @@ impl RepoView {
                 }
                 None => self.open = None,
             }
+        }
+        if self.open.is_none() {
+            self.compare = None;
+        }
+        self.refind_compare();
+        // A row selected without its detail stays, by its hash (PRD 02,
+        // story 7).
+        if let Some(Target::Commit { id, .. }) = self.picked {
+            self.picked = self
+                .history
+                .as_ref()
+                .and_then(|h| h.find(&id))
+                .map(|row| Target::Commit { row, id });
         }
         cx.notify();
     }

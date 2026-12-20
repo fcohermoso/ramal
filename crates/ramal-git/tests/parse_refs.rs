@@ -32,6 +32,7 @@ fn classifies_heads_remotes_tags_and_peels_annotated_tags() {
         [
             (RefKind::Branch, "main", 'a'),
             (RefKind::Branch, "feature/ñ-y", 'b'),
+            (RefKind::RemoteHead, "origin/HEAD", 'c'),
             (RefKind::Remote, "origin/main", 'c'),
             (RefKind::Tag, "v1", 'a'),
             (RefKind::Tag, "light", 'b'),

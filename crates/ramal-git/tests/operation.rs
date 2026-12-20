@@ -3,7 +3,7 @@
 //! conflicts, and the commands that continue, skip or abort it.
 
 use ramal_git::{
-    Action, Operation, OperationKind, Repo, Step, has_conflict_markers, parse_conflicts,
+    Action, Operation, OperationKind, Repo, Reword, Step, has_conflict_markers, parse_conflicts,
     parse_merge_msg,
 };
 use ramal_test_support::TestRepo;
@@ -53,6 +53,7 @@ fn a_merge_with_conflicts_says_what_goes_into_what() {
         &Action::Merge {
             rev: "topic".into(),
             no_ff: false,
+            no_commit: false,
         },
     );
     assert_eq!(
@@ -62,6 +63,9 @@ fn a_merge_with_conflicts_says_what_goes_into_what() {
             subject: Some("topic".into()),
             target: Some("main".into()),
             step: None,
+            editing: None,
+            abort_only: false,
+            reword: Some(Reword::Editor),
         })
     );
     assert_eq!(r.conflicts().unwrap(), ["f.txt"]);
@@ -76,6 +80,7 @@ fn continue_commits_the_merge_with_the_message_git_proposes() {
         &Action::Merge {
             rev: "topic".into(),
             no_ff: false,
+            no_commit: false,
         },
     );
     let go_on = Action::Continue {
@@ -110,6 +115,7 @@ fn abort_puts_the_merge_back() {
         &Action::Merge {
             rev: "topic".into(),
             no_ff: false,
+            no_commit: false,
         },
     );
     r.run_action(&Action::Abort {
@@ -145,6 +151,8 @@ fn a_cherry_pick_names_its_commit_and_can_be_skipped() {
         &Action::CherryPick {
             commit: picked,
             parent: None,
+            no_commit: false,
+            record_origin: false,
         },
     );
     assert_eq!(
@@ -154,6 +162,9 @@ fn a_cherry_pick_names_its_commit_and_can_be_skipped() {
             subject: Some(short(&t, "topic")),
             target: None,
             step: None,
+            editing: None,
+            abort_only: false,
+            reword: Some(Reword::Editor),
         })
     );
     r.run_action(&Action::Skip {

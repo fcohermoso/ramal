@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use ramal_git::LogOrder;
+
+use crate::filter::BranchFilter;
 use crate::settings::VisibleColumns;
 
 /// Unpinned recent repos kept on the welcome screen.
@@ -31,6 +34,12 @@ pub struct AppState {
     pub detail_height: Option<f32>,
     /// The last choice of each dialog, for all repos (story 37).
     pub dialogs: DialogChoices,
+    /// The commands last launched from the palette, by the name of their
+    /// action, newest first (PRD 02, story 10).
+    pub recent_commands: Vec<String>,
+    /// Aa, .* and "Open Detail" of the finder, for all repos (PRD 02,
+    /// stories 3 and 6).
+    pub find: FindChoices,
 }
 
 impl AppState {
@@ -69,6 +78,46 @@ pub struct RepoState {
     /// The options of Fetch and the periodic fetch (PRD 01, stories 11
     /// and 12).
     pub fetch: FetchChoices,
+    /// The branch filter (PRD 02, story 25). `None` until one is picked:
+    /// till then the repo opens as `only_current_branch` says.
+    pub filter: Option<BranchFilter>,
+    /// The branch patterns saved in this repo, ticked or not (story 17).
+    pub patterns: Vec<String>,
+    /// View → Tags, Stashes and `origin/HEAD` unticked (stories 18 and 19).
+    pub hide_tags: bool,
+    pub hide_stashes: bool,
+    pub hide_remote_head: bool,
+    /// View → Order (story 21).
+    #[serde(with = "order_name")]
+    pub order: LogOrder,
+    /// View → First Parent (story 23).
+    pub first_parent: bool,
+    /// Ignore Date in the rebase dialog (story 60): per repo, unticked
+    /// until ticked once.
+    pub rebase_ignore_date: bool,
+}
+
+/// [`LogOrder`] by name in `state.json`; a name it does not know is the
+/// default order.
+mod order_name {
+    use ramal_git::LogOrder;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(o: &LogOrder, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(match o {
+            LogOrder::Date => "date",
+            LogOrder::AuthorDate => "author_date",
+            LogOrder::Topo => "topo",
+        })
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<LogOrder, D::Error> {
+        Ok(match String::deserialize(d)?.as_str() {
+            "author_date" => LogOrder::AuthorDate,
+            "topo" => LogOrder::Topo,
+            _ => LogOrder::Date,
+        })
+    }
 }
 
 /// How a repo fetches (PRD 01, stories 11 and 12): Prune and Prune Tags
@@ -131,6 +180,18 @@ pub struct DialogChoices {
     pub stash_untracked: bool,
     /// "No fast-forward" in Pull into current branch (PRD 01, story 23).
     pub pull_no_ff: bool,
+    /// "Launch Interactive Rebase" in the rebase dialog (PRD 02, story 60).
+    pub rebase_interactive: bool,
+    /// Squash in Merge (PRD 02, story 54).
+    pub merge_squash: bool,
+    /// No Commit in Merge (story 55).
+    pub merge_no_commit: bool,
+    /// No Commit in Cherry-pick (story 55).
+    pub cherry_pick_no_commit: bool,
+    /// Record Origin in Cherry-pick (story 56).
+    pub cherry_pick_record_origin: bool,
+    /// Squash in Pull into current branch (story 54).
+    pub pull_squash: bool,
 }
 
 impl Default for DialogChoices {
@@ -140,8 +201,28 @@ impl Default for DialogChoices {
             reinstate_index: false,
             stash_untracked: true,
             pull_no_ff: false,
+            rebase_interactive: false,
+            // Squash, No Commit and Record Origin start unticked (story 57).
+            merge_squash: false,
+            merge_no_commit: false,
+            cherry_pick_no_commit: false,
+            cherry_pick_record_origin: false,
+            pull_squash: false,
         }
     }
+}
+
+/// The options of the finder as they were last left (PRD 02, stories 3
+/// and 6): all start unticked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FindChoices {
+    /// Aa.
+    pub match_case: bool,
+    /// .*.
+    pub regex: bool,
+    /// Each jump opens the detail of the match.
+    pub open_detail: bool,
 }
 
 /// What a diff marks inside changed lines (story 34).

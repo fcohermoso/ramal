@@ -43,6 +43,22 @@ menu:
   view: "Ver"
   toggle_remotes: "Mostrar u ocultar las ramas remotas"
   toggle_graph_style: "Estilo del grafo: redondeado o angular"
+  toggle_tags: "Mostrar u ocultar los tags"
+  toggle_stashes: "Mostrar u ocultar los stashes"
+  toggle_remote_head: "Mostrar u ocultar origin/HEAD"
+  order: "Orden"
+  order_date: "Fecha de commit"
+  order_author_date: "Fecha de autor"
+  order_topo: "Topológico"
+  first_parent: "First parent"
+  toggle_shortcodes: "Mostrar los shortcodes de gitmoji como emoji"
+  toggle_markdown: "Mostrar el Markdown de los mensajes"
+  dim_merges: "Atenuar merges"
+  dim_not_head: "Atenuar lo que no es de HEAD"
+  combine_labels: "Combinar ramas locales y remotas"
+  detail: "Detalle"
+  detail_inline: "En línea"
+  detail_bottom: "Abajo"
   repository: "Repositorio"
   refresh: "Actualizar"
   help: "Ayuda"
@@ -54,6 +70,7 @@ menu:
     rename: "Renombrar rama…"
     delete: "Eliminar rama…"
     merge: "Merge en la rama actual…"
+    rebase: "Rebase de la rama actual sobre esta rama…"
     push: "Push de la rama…"
     copy: "Copiar nombre de la rama"
   tag:
@@ -68,6 +85,8 @@ menu:
     revert: "Revert…"
     merge: "Merge en la rama actual…"
     reset: "Reset de la rama actual a este commit…"
+    rebase: "Rebase de la rama actual sobre este commit…"
+    drop: "Drop…"
     copy_hash: "Copiar hash del commit"
     copy_subject: "Copiar asunto del commit"
   stash:
@@ -82,6 +101,11 @@ dialog:
   invalid_branch: "No es un nombre de rama válido."
   invalid_tag: "No es un nombre de etiqueta válido."
   no_ff: "Crear un commit nuevo aunque el fast-forward sea posible"
+  squash: "Squash de los commits"
+  squash_title: "Squash de %{source} en %{target}"
+  squash_more:
+    one: "… y %{count} más"
+    other: "… y %{count} más"
   rename:
     ask: "Escribe el nuevo nombre de la rama %{name}:"
     ok: "Renombrar rama"
@@ -96,6 +120,7 @@ dialog:
     ask: "¿Seguro que quieres hacer merge de la rama %{name} en la rama actual?"
     ask_commit: "¿Seguro que quieres hacer merge del commit %{commit} en la rama actual?"
     ok: "Sí, hacer merge"
+    no_commit: "No Commit: dejar los cambios preparados y parar antes del commit"
   delete_tag:
     ask: "¿Seguro que quieres eliminar la etiqueta %{name}?"
     ok: "Sí, eliminar"
@@ -126,6 +151,8 @@ dialog:
   cherry_pick:
     ask: "¿Seguro que quieres hacer cherry-pick del commit %{commit}?"
     ok: "Sí, hacer cherry-pick"
+    no_commit: "No Commit: dejar los cambios preparados sin commit (el commit será tuyo)"
+    record_origin: "Record Origin: añadir «(cherry picked from commit …)» al mensaje"
   revert:
     ask: "¿Seguro que quieres hacer revert del commit %{commit}?"
     ok: "Sí, hacer revert"
@@ -178,6 +205,10 @@ filter:
   all: "Todas"
   search: "Filtrar ramas"
   remotes: "Mostrar ramas remotas"
+  current: "Rama actual"
+  add_pattern: "Añadir patrón «%{pattern}»"
+  remove_pattern: "Quitar el patrón"
+  more: "+%{count}"
 
 fetch:
   button: "Fetch"
@@ -220,8 +251,30 @@ detail:
   base: "Base"
   untracked: "Sin seguimiento"
   not_loaded: "sin cargar"
+  signature: "Firma"
+  signature_good: "✔ Verificada: %{signer}"
+  signature_good_unknown: "✔ Válida, confianza desconocida: %{signer}"
+  signature_expired: "Firma o clave caducada: %{signer}"
+  signature_revoked: "Clave revocada: %{signer}"
+  signature_bad: "Firma no válida: %{signer}"
+  signature_unverified: "Firmado, sin verificar: %{reason}"
+  signature_missing_key: "falta la clave"
+  signature_no_allowed_signers: "falta gpg.ssh.allowedSignersFile"
+  signature_cannot_spawn: "no se puede lanzar %{program}"
+  signature_unknown_reason: "motivo desconocido"
+  signature_unknown_signer: "firmante desconocido"
+  signature_details: "Huella: %{fingerprint}\nClave: %{key}\nConfianza: %{trust}"
+  open_link: "Abrir enlace"
+  copy_link: "Copiar enlace"
+  select_commit: "Selecciona un commit"
+  files: "Ficheros"
+  files_tree: "Árbol"
+  files_list: "Lista"
+  # The tooltip of a stash vertex (PRD 02, story 29).
+  vertex_base: "Base: %{commit}"
 
-# La operación en curso: un merge, cherry-pick o revert que git ha detenido.
+# La operación en curso: un merge, cherry-pick, revert, rebase, git am, squash
+# o cherry-pick sin commit que git ha detenido.
 operation:
   merge: "Merge de %{source} en %{target}"
   merge_source: "Merge de %{source}"
@@ -230,11 +283,24 @@ operation:
   cherry_pick_unknown: "Cherry-pick en curso"
   revert: "Revert de %{commit}"
   revert_unknown: "Revert en curso"
+  rebase: "Rebase de %{branch} sobre %{onto}"
+  rebase_detached: "Rebase sobre %{onto}"
+  rebase_unknown: "Rebase en curso"
+  # Un rebase parado por edit.
+  editing: "Parado para editar «%{subject}»"
+  am: "Aplicando parches (git am)"
+  squash_unknown: "Squash sin confirmar"
+  cherry_pick_no_commit: "Cherry-pick de «%{subject}» sin commit"
+  cherry_pick_no_commit_unknown: "Cherry-pick sin commit"
+  # Una secuencia de cherry-pick -n empezada fuera de Ramal: solo Abortar.
+  finish_in_terminal: "Termínalo en la terminal"
   # Por dónde va una secuencia de commits.
   step: "%{current} de %{total}"
   conflicts: { one: "%{count} fichero en conflicto", other: "%{count} ficheros en conflicto" }
   no_conflicts: "Sin conflictos"
   continue: "Continuar"
+  continue_message: "Continuar con otro mensaje…"
+  message_ask: "El mensaje del commit (Ctrl+Enter continúa):"
   skip: "Saltar"
   abort: "Abortar"
   resolve_first:
@@ -245,11 +311,39 @@ operation:
     merge: "Se descartarán los cambios del merge."
     cherry_pick: "Se descartarán los cambios del cherry-pick."
     revert: "Se descartarán los cambios del revert."
+    rebase: "La rama vuelve a donde estaba antes del rebase."
+    am: "Se descartarán los parches ya aplicados."
+    squash: "Se descartará todo lo preparado, también lo que hubiera antes del squash."
+    cherry_pick_no_commit: "Se descartará todo lo preparado, también lo que hubiera antes del cherry-pick."
   # Por qué una entrada del menú está desactivada.
   blocked:
     merge: "Hay un merge en curso"
     cherry_pick: "Hay un cherry-pick en curso"
     revert: "Hay un revert en curso"
+    rebase: "Hay un rebase en curso"
+    am: "Hay un git am en curso"
+    squash: "Hay un squash en curso"
+
+# Los comandos de la tabla (ADR 0005) que no nombra ningún menú, o que un
+# menú solo nombra dentro de un submenú (Ver → Orden).
+command:
+  order_date: "Ordenar por fecha de commit"
+  order_author_date: "Ordenar por fecha de autor"
+  order_topo: "Ordenar topológicamente"
+  next_stash: "Ir al stash siguiente"
+  previous_stash: "Ir al stash anterior"
+  # Por qué espera un comando, en su entrada de menú y al pulsar su atajo.
+  detail_inline: "Mostrar el detalle en línea"
+  detail_bottom: "Mostrar el detalle abajo"
+  files_tree: "Ver los ficheros cambiados en árbol"
+  files_list: "Ver los ficheros cambiados en lista"
+  previous_row: "Ir a la fila anterior"
+  next_row: "Ir a la fila siguiente"
+  go_to_child: "Ir al hijo"
+  go_to_parent: "Ir al padre"
+  go_to_other_child: "Ir a otro hijo"
+  go_to_second_parent: "Ir al segundo padre"
+  busy: "Espera a que termine la acción en marcha"
 
 conflicts:
   title: "En conflicto"
@@ -386,6 +480,18 @@ prefs:
   centre_detail: "Centrar el detalle de un commit al abrirlo"
   show_uncommitted: "Mostrar los cambios sin confirmar"
   only_current_branch: "Mostrar solo la rama actual al abrir un repositorio"
+  show_signature: "Mostrar la firma de un commit en su detalle"
+  shortcodes: "Mostrar los shortcodes de gitmoji como emoji"
+  markdown: "Mostrar las marcas de Markdown de los mensajes (código, negrita, cursiva, tachado)"
+  dim_merges: "Atenuar merges"
+  dim_not_head: "Atenuar lo que no es de HEAD"
+  combine_labels: "Combinar ramas locales y remotas"
+  detail_position: "Detalle de commit"
+  detail_inline: "En línea, bajo su fila"
+  detail_bottom: "Abajo, bajo el grafo"
+  files: "Ficheros cambiados"
+  files_tree: "Árbol"
+  files_list: "Lista"
   warning:
     not_valid: "%{value} no es válido; se usa el valor por defecto"
     unknown: "ajuste desconocido"
@@ -430,3 +536,134 @@ error:
   spawn: "no se ha podido ejecutar `%{command}`: %{error}"
   failed: "`%{command}` ha fallado (%{code}): %{output}"
   parse: "git ha dado una respuesta inesperada: %{error}"
+
+# La paleta de comandos (PRD 02, historias 9-14).
+palette:
+  open: "Paleta de comandos…"
+  go_to_ref: "Ir a rama o tag…"
+  next_tab: "Pestaña siguiente"
+  previous_tab: "Pestaña anterior"
+  placeholder: "Escribe un comando…"
+  empty: "Ningún comando coincide"
+  heading:
+    recent: "Recientes"
+    global: "Global"
+    repository: "Repositorio"
+    commit: "Commit seleccionado «%{subject}»"
+    commit_plain: "Commit seleccionado"
+    operation: "Operación en curso"
+  refs:
+    placeholder: "Elige una rama o un tag…"
+    branches: "Ramas"
+    remotes: "Ramas remotas"
+    tags: "Tags"
+    not_shown: "%{name} no está en el filtro actual"
+
+rebase:
+  # El diálogo del rebase (PRD 02, historias 59 y 60).
+  ask: "¿Rebase de %{branch} sobre %{onto}?"
+  checking: "Comprobando la rama…"
+  ignore_date: "Ignore Date"
+  ignore_date_note: "Reescribe todos los commits del rango con la fecha de hoy"
+  interactive: "Launch Interactive Rebase"
+  merges: "El rango tiene merges (%{commit} «%{subject}»): el rebase los aplana y el interactivo no está disponible."
+  uncommitted: "Hay cambios sin confirmar: haz Stash o descártalos"
+  contained: "%{branch} ya tiene %{onto}: no hay nada que rebasar."
+  detached: "HEAD no está en ninguna rama."
+  ok: "Rebase"
+  # Drop… (historia 69).
+  drop_ask:
+    one: "Quitar «%{subject}» de la historia de %{branch}; se reescribe %{count} commit"
+    other: "Quitar «%{subject}» de la historia de %{branch}; se reescriben %{count} commits"
+  drop_ok: "Drop"
+  drop_blocked:
+    detached: "HEAD no está en ninguna rama"
+    not_in_history: "El commit no está en la historia de HEAD"
+    merge: "El commit es un merge"
+    merges_after: "Hay merges después del commit"
+    uncommitted: "Hay cambios sin confirmar"
+    only_commit: "Es el único commit de la rama"
+# El editor de la lista del rebase (PRD 02, historias 61-68).
+rebase_list:
+  title: "Rebase interactivo de %{branch} sobre %{onto}"
+  order: "Se aplica de arriba abajo, sobre %{onto}"
+  drop: "Este commit se quitará"
+  drop_hint: "Sus cambios no llegan a la rama. Pulsa P para recuperarlo."
+  orphan: "No hay un commit anterior al que unirlo"
+  orphan_hint: "Muévelo debajo de otro commit o cámbialo a pick."
+  fixup: "fixup: se une a «%{subject}» y su mensaje se descarta"
+  go_to_result: "Ir al commit resultante"
+  message: "Mensaje del commit resultante"
+  combined: "«%{subject}» + %{squash} squash"
+  plus_fixup: " + %{fixup} fixup"
+  edited: " · editado"
+  reset: "Restablecer mensaje"
+  press_r: "Pulsa R para cambiar el mensaje"
+  press_r_edit: "Pulsa R para cambiar el mensaje. Con edit, el rebase se para tras aplicar este commit."
+  foot_orphan: "⛔ %{commit}: no hay un commit anterior al que unirlo"
+  foot_empty: "⛔ %{commit}: el mensaje está vacío"
+  foot_all_dropped: "⚠ %{branch} quedará en %{onto}"
+  foot_unchanged: "ℹ Sin cambios"
+  keys: "↑↓ elegir · Alt+↑↓ mover · P R E S F D acción · Intro mensaje · Ctrl+Intro lanzar · Esc cancelar"
+  launch: "Lanzar rebase"
+  stale: "La rama ha cambiado desde que se abrió el editor: vuelve a abrirlo."
+# El buscador e ir a HEAD (PRD 02, historias 1-8).
+find:
+  open: "Buscar…"
+  go_to_head: "Ir a HEAD"
+  placeholder: "Buscar asunto, autor, hash, fecha, rama, tag…"
+  count: "%{n} de %{m}"
+  none: "Sin coincidencias"
+  match_case: "Distinguir mayúsculas"
+  regex: "Expresión regular"
+  invalid: "Expresión regular no válida"
+  previous: "Coincidencia anterior (Mayús+Intro)"
+  next: "Coincidencia siguiente (Intro)"
+  open_detail: "Abrir detalle"
+  close: "Cerrar (Esc)"
+  wrapped_top: "Vuelta al principio"
+  wrapped_bottom: "Vuelta al final"
+  end: "No hay más coincidencias en lo cargado"
+  search_all: "Buscar en todo el historial"
+  searching: "Cargando todo el historial…"
+  head_not_shown: "HEAD no está en el filtro actual"
+
+# La comparación de dos commits, o de un commit con los cambios sin confirmar
+# (PRD 02, historias 35-38).
+compare:
+  with_selected: "Comparar con el seleccionado"
+  with_uncommitted: "Comparar con los cambios sin confirmar"
+  title: "Comparación"
+  ends: "%{from} → %{to}"
+  swap: "⇄"
+  swap_hint: "Invertir el sentido"
+  swap_uncommitted: "Con los cambios sin confirmar se compara siempre hacia ellos"
+  close_hint: "Volver al detalle (Esc)"
+  uncommitted: "Cambios sin confirmar"
+  files:
+    one: "%{count} fichero cambia"
+    other: "%{count} ficheros cambian"
+  same: "Los dos lados son iguales"
+  diff_title: "%{from} → %{to}"
+
+# El menú de un fichero en el detalle, en la comparación y en la vista de diff
+# (PRD 02, historias 39-42).
+file_menu:
+  view: "Ver el fichero en esta revisión"
+  diff_working: "Diff con el fichero de trabajo"
+  open: "Abrir"
+  show_in_folder: "Mostrar en la carpeta"
+  reset: "Reset del fichero a esta revisión…"
+  copy_relative: "Copiar ruta relativa"
+  copy_absolute: "Copiar ruta absoluta"
+  not_in_revision: "El fichero no existe en esta revisión"
+  not_in_worktree: "El fichero ya no existe en el directorio de trabajo"
+  reset_ask: "Reset de %{path} a %{commit}. Se perderán los cambios sin confirmar de %{path}."
+  reset_ok: "Reset del fichero"
+  diff_title: "%{path}: %{commit} → trabajo"
+
+# La vista de un fichero en una revisión (PRD 02, historia 42).
+file_view:
+  title: "%{path} en %{commit}"
+  binary: "Fichero binario (%{size})"
+  too_large: "El fichero ocupa %{size}: no se carga porque pasa de 5 MB"

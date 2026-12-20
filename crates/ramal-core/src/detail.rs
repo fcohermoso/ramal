@@ -6,10 +6,15 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use ramal_git::{
-    ChangedFile, CommitSummary, GitError, ObjectId, Repo, commit_summary_command, merge_changes,
-    name_status_command, numstat_command, parse_commit_summary, parse_conflicts, parse_name_status,
-    parse_numstat, parse_status_entries, status_command, uncommitted_numstat_command,
+    ChangeKind, ChangedFile, CommitSummary, GitError, Lines, ObjectId, Repo, Signature,
+    commit_object_command, commit_summary_command, compare_name_status_command,
+    compare_numstat_command, is_signed, merge_changes, name_status_command, numstat_command,
+    parse_commit_summary, parse_conflicts, parse_name_status, parse_numstat, parse_paths,
+    parse_signature, parse_status_entries, signature_command, signature_command_without_trust,
+    status_command, trust_bug, uncommitted_numstat_command, untracked_files_command,
 };
+
+use crate::compare::{Comparison, Ends};
 
 /// Commit details kept per session.
 pub const DETAIL_CACHE: usize = 50;
@@ -83,6 +88,27 @@ impl DetailReader {
         Ok(detail)
     }
 
+    /// The signature state of a commit (PRD 02, stories 43 and 44), `None` if
+    /// it is not signed. Asked apart from [`Self::commit`], so that checking
+    /// it (≈ 50 ms with gpg or ssh-keygen) does not hold the rest of the
+    /// detail back. Blocks on git; never cached, so a key imported meanwhile
+    /// counts the next time.
+    pub fn signature(&self, id: ObjectId) -> Result<Option<Signature>, GitError> {
+        let git = self.repo.git();
+        let root = self.repo.root();
+        let raw = git.run(commit_object_command(git, root, &id))?;
+        if !is_signed(&raw.stdout) {
+            return Ok(None);
+        }
+        let out = match git.run(signature_command(git, root, &id)) {
+            Err(GitError::Failed { stderr, .. }) if trust_bug(&stderr) => {
+                git.run(signature_command_without_trust(git, root, &id))?
+            }
+            out => out?,
+        };
+        Ok(Some(parse_signature(&out.stdout, &out.stderr)?))
+    }
+
     /// The files of a commit against its first parent.
     fn files(&self, id: &ObjectId) -> Result<Vec<ChangedFile>, GitError> {
         let git = self.repo.git();
@@ -104,6 +130,44 @@ impl DetailReader {
         let d = entry.1.clone();
         cache.push_front(entry);
         Some(d)
+    }
+
+    /// The files that change between the ends of a comparison (PRD 02,
+    /// stories 35-38): tree against tree, or a commit against the working
+    /// tree with its untracked files apart. Blocks on git; never cached.
+    pub fn compare(&self, ends: Ends) -> Result<Comparison, GitError> {
+        let git = self.repo.git();
+        let root = self.repo.root();
+        let to = ends.to.as_ref();
+        let (names, stats, untracked) = std::thread::scope(|s| {
+            let stats = s.spawn(|| git.run(compare_numstat_command(git, root, &ends.from, to)));
+            let untracked = s.spawn(|| match to {
+                Some(_) => None,
+                None => Some(git.run(untracked_files_command(git, root))),
+            });
+            (
+                git.run(compare_name_status_command(git, root, &ends.from, to)),
+                join(stats),
+                join(untracked),
+            )
+        });
+        let files = merge_changes(
+            parse_name_status(&names?.stdout)?,
+            parse_numstat(&stats?.stdout)?,
+        );
+        let untracked = match untracked {
+            Some(out) => parse_paths(&out?.stdout)
+                .into_iter()
+                .map(|path| ChangedFile {
+                    kind: ChangeKind::Added,
+                    path,
+                    old_path: None,
+                    lines: Lines::Unknown,
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        Ok(Comparison { files, untracked })
     }
 
     /// The uncommitted changes against HEAD, untracked files as added

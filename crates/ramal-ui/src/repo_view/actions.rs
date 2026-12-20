@@ -1,19 +1,20 @@
-//! Menus and dialogs of branches and tags (PRD stories 26, 37-40, 42-44),
-//! and the indicator and errors of the action that runs.
+//! The dialogs of the commands (PRD stories 26, 37-40, 42-44), the ref
+//! labels whose menus select them, and the indicator and errors of the
+//! action that runs.
 
 use gpui_kit::base::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::radio::Radio;
 use ramal_core::state::DialogChoices;
 use ramal_core::{ActionEvent, ActionQueue};
-use ramal_git::{Action, ActionError, OperationKind, ResetMode};
+use ramal_git::{Action, ActionError, Operation, OperationKind, ResetMode};
 
-use std::rc::Rc;
-
+use super::commands::Selection;
 use super::network::Running;
 use super::*;
+use crate::commands::Command;
 use crate::i18n::tr;
 use crate::labels::RefLabel;
 
@@ -85,6 +86,12 @@ pub(super) enum Ask {
     AbortOperation {
         kind: OperationKind,
     },
+    /// "Continue with another message…" (PRD 02, story 51), with the
+    /// message git proposes to edit.
+    ContinueMessage {
+        operation: Operation,
+        message: String,
+    },
     /// A file that still has conflict markers (story 34).
     MarkResolved {
         path: String,
@@ -96,6 +103,11 @@ pub(super) enum Ask {
     ResetChanges,
     /// The confirmation of a Reset Hard of the uncommitted changes.
     DiscardChanges,
+    /// Reset of one file to `source`, from its menu (PRD 02, story 41).
+    ResetFile {
+        source: String,
+        path: String,
+    },
     /// Clean of the untracked files, with how many go once counted
     /// (story 45).
     Clean {
@@ -115,6 +127,17 @@ pub(super) enum Ask {
         remote: String,
         branch: String,
     },
+    /// Rebase of the current branch onto `onto`, a branch or a hash, shown
+    /// as `name` (PRD 02, stories 58-60).
+    Rebase {
+        onto: String,
+        name: String,
+    },
+    /// Drop… of `commit` (story 69).
+    Drop {
+        commit: String,
+        subject: String,
+    },
 }
 
 /// The kinds of `git reset`, in the order the dialog lists them, and the keys
@@ -126,7 +149,7 @@ const RESET_MODES: [(ResetMode, &str); 3] = [
 ];
 
 /// The short hash the dialogs show.
-fn short(commit: &str) -> &str {
+pub(super) fn short(commit: &str) -> &str {
     &commit[..commit.len().min(8)]
 }
 
@@ -134,7 +157,7 @@ pub(super) struct Dialog {
     pub(super) ask: Ask,
     input: Option<Entity<InputState>>,
     /// The tick box of the dialog, if it has one.
-    check: Option<bool>,
+    pub(super) check: Option<bool>,
     /// Whether the name typed is valid; `None` while git checks it.
     valid: Option<bool>,
     /// The remotes a tag may go to, and whether each is ticked.
@@ -143,10 +166,126 @@ pub(super) struct Dialog {
     choice: Option<usize>,
     /// The message of a new tag.
     message: Option<Entity<InputState>>,
+    /// The message to go on with an operation, or of a Squash, in several
+    /// lines.
+    textarea: Option<Entity<TextareaState>>,
     /// Delete Branch's "Also delete it on the remote" (PRD 01, story 21).
     pub(super) delete_too: Option<super::remote::DeleteToo>,
+    /// What git said of a rebase or a Drop; `None` while it checks.
+    pub(super) rewrite: Option<super::rebase::Rewriting>,
+    /// Launch Interactive Rebase, ticked or not (PRD 02, story 60).
+    pub(super) interactive: bool,
+    /// Squash, No Commit and Record Origin, as ticked (PRD 02, stories
+    /// 54-57). The message of a Squash goes in `textarea`.
+    pub(super) options: Vec<(DialogOption, bool)>,
     focus: FocusHandle,
     _sub: Option<Subscription>,
+}
+
+/// The tick boxes of Merge, Pull into current branch and Cherry-pick
+/// besides the one of `check` (PRD 02, stories 54-56).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DialogOption {
+    Squash,
+    NoCommit,
+    RecordOrigin,
+}
+
+impl DialogOption {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Squash => "dialog-squash",
+            Self::NoCommit => "dialog-no-commit",
+            Self::RecordOrigin => "dialog-record-origin",
+        }
+    }
+
+    fn label(self, ask: &Ask) -> SharedString {
+        match (self, ask) {
+            (Self::Squash, _) => tr!("dialog.squash"),
+            (Self::NoCommit, Ask::CherryPick { .. }) => tr!("dialog.cherry_pick.no_commit"),
+            (Self::NoCommit, _) => tr!("dialog.merge.no_commit"),
+            (Self::RecordOrigin, _) => tr!("dialog.cherry_pick.record_origin"),
+        }
+    }
+}
+
+impl Dialog {
+    /// Whether `option` is offered and ticked.
+    fn ticked(&self, option: DialogOption) -> bool {
+        self.options.iter().any(|(o, on)| *o == option && *on)
+    }
+
+    /// No fast-forward as Squash or No Commit force it in Merge and Pull
+    /// into current branch: off with Squash, on with No Commit (stories 54
+    /// and 55). `None` when the user decides.
+    fn forced_no_ff(&self) -> Option<bool> {
+        if self.ticked(DialogOption::Squash) {
+            Some(false)
+        } else if self.ticked(DialogOption::NoCommit)
+            && matches!(self.ask, Ask::Merge { .. } | Ask::MergeCommit { .. })
+        {
+            Some(true)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the message of several lines shows: always to continue an
+    /// operation, and with Squash ticked.
+    fn shows_textarea(&self) -> bool {
+        self.textarea.is_some()
+            && (matches!(self.ask, Ask::ContinueMessage { .. })
+                || self.ticked(DialogOption::Squash))
+    }
+
+    /// The message typed in the textarea, without trailing blanks.
+    fn typed_message(&self, cx: &App) -> String {
+        self.textarea
+            .as_ref()
+            .map(|t| t.read(cx).value().trim_end().to_string())
+            .unwrap_or_default()
+    }
+}
+
+/// What a Squash brings and how the dialog names it (PRD 02, story 54):
+/// the rev merged and its name. `None` for the dialogs without Squash.
+fn squash_source(ask: &Ask) -> Option<(String, String)> {
+    match ask {
+        Ask::Merge { rev } => Some((rev.clone(), rev.clone())),
+        Ask::MergeCommit { commit } => Some((commit.clone(), short(commit).to_string())),
+        Ask::PullInto { remote, branch } => {
+            let name = format!("{remote}/{branch}");
+            Some((name.clone(), name))
+        }
+        _ => None,
+    }
+}
+
+/// The most commits a Squash message lists (story 54).
+const SQUASH_LIST: usize = 50;
+
+/// The message a Squash proposes: "Squash of topic into main" and a
+/// `* subject` line per commit it brings, oldest first, at most
+/// [`SQUASH_LIST`] and "… and N more" (PRD 02, story 54).
+pub(crate) fn squash_message(source: &str, target: &str, subjects: &[String]) -> String {
+    let mut m = tr!("dialog.squash_title", source = source, target = target).to_string();
+    if subjects.is_empty() {
+        return m;
+    }
+    m.push('\n');
+    for s in subjects.iter().take(SQUASH_LIST) {
+        m.push_str("\n* ");
+        m.push_str(s);
+    }
+    if subjects.len() > SQUASH_LIST {
+        m.push('\n');
+        m.push_str(&t_count!(
+            "dialog.squash_more",
+            subjects.len() - SQUASH_LIST
+        ));
+    }
+    m
 }
 
 impl RepoView {
@@ -165,6 +304,13 @@ impl RepoView {
 
     pub fn is_busy(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// The message of several lines of the open dialog, as typed: the one
+    /// to continue an operation, or the one of a Squash.
+    pub fn dialog_message(&self, cx: &App) -> Option<String> {
+        let t = self.dialog.as_ref()?.textarea.as_ref()?;
+        Some(t.read(cx).value().to_string())
     }
 
     /// What git said when the last action failed (story 40).
@@ -331,6 +477,9 @@ impl RepoView {
             Ask::FetchInto { .. } => (None, Some(false)),
             Ask::PullInto { .. } => (None, Some(self.dialog_choices.pull_no_ff)),
             Ask::DeleteRemoteBranch { .. } => (None, None),
+            // Ignore Date, as left last time in this repo (story 60).
+            Ask::Rebase { .. } => (None, Some(self.ignore_date)),
+            Ask::Drop { .. } => (None, None),
             Ask::StashBranch { .. } => (Some(String::new()), None),
             Ask::AddTag { .. } | Ask::CreateBranch { .. } => (Some(String::new()), None),
             Ask::DeleteTag { .. }
@@ -341,9 +490,11 @@ impl RepoView {
             | Ask::Reset { .. }
             | Ask::StashDrop { .. }
             | Ask::AbortOperation { .. }
+            | Ask::ContinueMessage { .. }
             | Ask::MarkResolved { .. }
             | Ask::ResetChanges
             | Ask::DiscardChanges
+            | Ask::ResetFile { .. }
             | Ask::Clean { .. } => (None, None),
         };
         // Annotated, the first parent and Mixed, as neo.
@@ -368,6 +519,35 @@ impl RepoView {
         let tag = matches!(ask, Ask::AddTag { .. });
         let stash = matches!(ask, Ask::StashChanges);
         let message = (tag || stash).then(|| cx.new(|cx| InputState::new(window, cx)));
+        let squash = squash_source(&ask);
+        let textarea = match (&ask, &squash) {
+            (Ask::ContinueMessage { message, .. }, _) => Some(cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .rows(10)
+                    .default_value(message.trim_end().to_string())
+            })),
+            // The title at once, and the commits when git lists them.
+            (_, Some((_, source))) => {
+                let title = squash_message(source, &self.squash_target(), &[]);
+                Some(cx.new(|cx| TextareaState::new(window, cx).rows(8).default_value(title)))
+            }
+            _ => None,
+        };
+        // Squash, No Commit and Record Origin, as left last time (PRD 02,
+        // story 57).
+        let c = &self.dialog_choices;
+        let options = match &ask {
+            Ask::Merge { .. } | Ask::MergeCommit { .. } => vec![
+                (DialogOption::Squash, c.merge_squash),
+                (DialogOption::NoCommit, c.merge_no_commit),
+            ],
+            Ask::PullInto { .. } => vec![(DialogOption::Squash, c.pull_squash)],
+            Ask::CherryPick { .. } => vec![
+                (DialogOption::NoCommit, c.cherry_pick_no_commit),
+                (DialogOption::RecordOrigin, c.cherry_pick_record_origin),
+            ],
+            _ => Vec::new(),
+        };
         let remotes = match &ask {
             Ask::PushTag { .. } | Ask::PushBranch { .. } => {
                 // A branch goes first to the remote of its upstream.
@@ -414,14 +594,22 @@ impl RepoView {
                 (Some(input), Some(sub))
             }
             None => {
-                match message.as_ref().filter(|_| stash) {
-                    Some(m) => window.focus(&m.read(cx).focus_handle(cx), cx),
-                    None => window.focus(&focus, cx),
+                // The message of a Squash takes the focus when ticked.
+                let continuing = matches!(ask, Ask::ContinueMessage { .. });
+                match (message.as_ref().filter(|_| stash), &textarea) {
+                    (Some(m), _) => window.focus(&m.read(cx).focus_handle(cx), cx),
+                    (None, Some(t)) if continuing => window.focus(&t.read(cx).focus_handle(cx), cx),
+                    _ => window.focus(&focus, cx),
                 }
-                (None, None)
+                // Continue turns on and off as the message is typed.
+                let typed = textarea
+                    .as_ref()
+                    .map(|t| cx.subscribe(t, |_, _, _: &InputEvent, cx| cx.notify()));
+                (None, typed)
             }
         };
         let clean = matches!(ask, Ask::Clean { .. });
+        let rewrite = matches!(ask, Ask::Rebase { .. } | Ask::Drop { .. });
         self.dialog = Some(Dialog {
             ask,
             input,
@@ -430,12 +618,85 @@ impl RepoView {
             remotes,
             choice,
             message,
+            textarea,
             delete_too,
+            rewrite: None,
+            interactive: self.dialog_choices.rebase_interactive,
+            options,
             focus,
             _sub: sub,
         });
         if clean {
             self.count_clean(cx);
+        }
+        if let Some((rev, source)) = squash {
+            self.list_squash(rev, source, window, cx);
+        }
+        if rewrite {
+            self.check_rewrite(cx);
+        }
+        cx.notify();
+    }
+
+    /// Where a Squash goes: the current branch, or HEAD when detached.
+    fn squash_target(&self) -> String {
+        self.current_branch().unwrap_or_else(|| "HEAD".into())
+    }
+
+    /// Lists in the background the commits a Squash of `rev` brings and
+    /// puts them in its message, unless the user has typed meanwhile (PRD
+    /// 02, story 54). Pull into current branch lists what is known before
+    /// its fetch.
+    fn list_squash(
+        &mut self,
+        rev: String,
+        source: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = &self.session else { return };
+        let repo = s.repo().clone();
+        let target = self.squash_target();
+        let listed = rev.clone();
+        let list = cx.background_spawn(async move { repo.subjects_to_merge(&listed) });
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let Ok(subjects) = list.await else { return };
+            let _ = this.update_in(cx, |v, window, cx| {
+                let Some(d) = &v.dialog else { return };
+                let Some(t) = d.textarea.clone() else { return };
+                let same = squash_source(&d.ask).is_some_and(|(r, _)| r == rev);
+                let untouched =
+                    t.read(cx).value().trim_end() == squash_message(&source, &target, &[]);
+                if same && untouched {
+                    let message = squash_message(&source, &target, &subjects);
+                    t.update(cx, |t, cx| t.set_value(message, window, cx));
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Ticks or unticks `option` in the dialog. The message of a Squash
+    /// takes the focus when it shows.
+    fn tick(
+        &mut self,
+        option: DialogOption,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(d) = &mut self.dialog else { return };
+        for (o, ticked) in &mut d.options {
+            if *o == option {
+                *ticked = on;
+            }
+        }
+        if option == DialogOption::Squash
+            && let Some(t) = d.textarea.as_ref().filter(|_| on)
+        {
+            window.focus(&t.read(cx).focus_handle(cx), cx);
+        } else {
+            window.focus(&d.focus, cx);
         }
         cx.notify();
     }
@@ -490,7 +751,15 @@ impl RepoView {
         let something = match d.ask {
             Ask::StashChanges => d.check == Some(true) || self.tracked_changes() > 0,
             Ask::Clean { files } => files.is_some_and(|n| n > 0),
-            _ => true,
+            // Git has answered and nothing stands in the way.
+            Ask::Rebase { .. } | Ask::Drop { .. } => Self::rewrite_ready(d),
+            // Git refuses an empty message.
+            Ask::ContinueMessage { .. } => d
+                .textarea
+                .as_ref()
+                .is_some_and(|t| !t.read(cx).value().trim().is_empty()),
+            // A Squash needs its message.
+            _ => !d.ticked(DialogOption::Squash) || !d.typed_message(cx).trim().is_empty(),
         };
         !self.is_busy() && named && pushed && something
     }
@@ -528,8 +797,47 @@ impl RepoView {
         let typed = name(&d, cx).unwrap_or_default();
         let check = d.check.unwrap_or(false);
         let choice = d.choice.unwrap_or(0);
+        if let Ask::ContinueMessage { operation, .. } = &d.ask {
+            let mut message = d
+                .textarea
+                .as_ref()
+                .map(|t| t.read(cx).value().trim_end().to_string())
+                .unwrap_or_default();
+            message.push('\n');
+            window.focus(&self.focus, cx);
+            match self.reword_actions(operation, &message) {
+                Ok(actions) => self.run_all(actions, cx),
+                Err(e) => {
+                    self.action_error = Some(e);
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        if Self::opens_rebase_list(&d) {
+            self.read_rebase_list(&d, window, cx);
+            return;
+        }
+        if matches!(d.ask, Ask::Rebase { .. } | Ask::Drop { .. }) {
+            window.focus(&self.focus, cx);
+            match self.rewrite_actions(&d, cx) {
+                Ok(actions) => self.run_all(actions, cx),
+                Err(e) => {
+                    self.action_error = Some(e);
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        // Merge, Pull into current branch and Cherry-pick, with Squash, No
+        // Commit and Record Origin (PRD 02, stories 54-57).
+        if let Some(actions) = self.merge_actions(&d, check, cx) {
+            window.focus(&self.focus, cx);
+            self.run_all(actions, cx);
+            return;
+        }
         // Remote branches (PRD 01, stories 20-24).
-        if let Some(actions) = self.remote_actions(&d.ask, check, cx) {
+        if let Some(actions) = Self::remote_actions(&d.ask, check) {
             window.focus(&self.focus, cx);
             self.run_all(actions, cx);
             return;
@@ -613,10 +921,6 @@ impl RepoView {
                 name: typed,
             },
             Ask::Delete { name } => Action::DeleteBranch { name, force: check },
-            Ask::Merge { rev } => {
-                self.remember_choice(|c| c.merge_no_ff = check, cx);
-                Action::Merge { rev, no_ff: check }
-            }
             Ask::DeleteTag { name } => Action::DeleteTag { name },
             Ask::PushTag { .. } | Ask::PushBranch { .. } => unreachable!("pushed above"),
             Ask::StashApply { .. } => unreachable!("applied above"),
@@ -638,26 +942,16 @@ impl RepoView {
                 commit,
             },
             Ask::CheckoutCommit { commit } => Action::CheckoutCommit { commit },
-            Ask::CherryPick { commit, sides } => Action::CherryPick {
-                commit,
-                parent: side(&sides, choice),
-            },
             Ask::Revert { commit, sides } => Action::Revert {
                 commit,
                 parent: side(&sides, choice),
             },
-            Ask::MergeCommit { commit } => {
-                self.remember_choice(|c| c.merge_no_ff = check, cx);
-                Action::Merge {
-                    rev: commit,
-                    no_ff: check,
-                }
-            }
             Ask::Reset { commit } => Action::Reset {
                 commit,
                 mode: RESET_MODES[choice.min(RESET_MODES.len() - 1)].0,
             },
             Ask::AbortOperation { kind } => Action::Abort { kind },
+            Ask::ContinueMessage { .. } => unreachable!("run above"),
             Ask::MarkResolved { path } => Action::MarkResolved { path },
             Ask::StashChanges => {
                 self.remember_choice(|c| c.stash_untracked = check, cx);
@@ -679,13 +973,97 @@ impl RepoView {
                 commit: "HEAD".into(),
                 mode: ResetMode::Hard,
             },
+            Ask::ResetFile { source, path } => Action::RestoreFile { source, path },
             Ask::Clean { .. } => Action::Clean,
-            Ask::DeleteRemoteBranch { .. } | Ask::FetchInto { .. } | Ask::PullInto { .. } => {
-                unreachable!("run above")
-            }
+            Ask::DeleteRemoteBranch { .. }
+            | Ask::FetchInto { .. }
+            | Ask::PullInto { .. }
+            | Ask::Merge { .. }
+            | Ask::MergeCommit { .. }
+            | Ask::CherryPick { .. }
+            | Ask::Rebase { .. }
+            | Ask::Drop { .. } => unreachable!("run above"),
         };
         window.focus(&self.focus, cx);
         self.run(action, cx);
+    }
+
+    /// The writes of Merge, Pull into current branch and Cherry-pick, with
+    /// `check` their No fast-forward; `None` for the other dialogs. Squash
+    /// is `merge --squash` and, without No Commit, its commit; No Commit
+    /// in Merge forces `--no-ff` (PRD 02, stories 54-57). All their tick
+    /// boxes are remembered.
+    fn merge_actions(
+        &mut self,
+        d: &Dialog,
+        check: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<Action>> {
+        let squash = d.ticked(DialogOption::Squash);
+        let no_commit = d.ticked(DialogOption::NoCommit);
+        let record_origin = d.ticked(DialogOption::RecordOrigin);
+        let message = d.typed_message(cx);
+        Some(match &d.ask {
+            Ask::Merge { .. } | Ask::MergeCommit { .. } => {
+                let (rev, _) = squash_source(&d.ask)?;
+                self.remember_choice(
+                    |c| {
+                        c.merge_no_ff = check;
+                        c.merge_squash = squash;
+                        c.merge_no_commit = no_commit;
+                    },
+                    cx,
+                );
+                vec![if squash {
+                    Action::Squash {
+                        rev,
+                        message,
+                        commit: !no_commit,
+                    }
+                } else {
+                    Action::Merge {
+                        rev,
+                        no_ff: check,
+                        no_commit,
+                    }
+                }]
+            }
+            // Like Pull: fetch, then merge what it brought.
+            Ask::PullInto { remote, branch } => {
+                self.remember_choice(
+                    |c| {
+                        c.pull_no_ff = check;
+                        c.pull_squash = squash;
+                    },
+                    cx,
+                );
+                let mut actions = ramal_git::SyncState::pull_from(remote, branch, check);
+                if squash && let Some(merge) = actions.last_mut() {
+                    *merge = Action::Squash {
+                        rev: format!("{remote}/{branch}"),
+                        message,
+                        commit: true,
+                    };
+                }
+                actions
+            }
+            Ask::CherryPick { commit, sides } => {
+                self.remember_choice(
+                    |c| {
+                        c.cherry_pick_no_commit = no_commit;
+                        c.cherry_pick_record_origin = record_origin;
+                    },
+                    cx,
+                );
+                vec![Action::CherryPick {
+                    commit: commit.clone(),
+                    parent: side(sides, d.choice.unwrap_or(0)),
+                    no_commit,
+                    record_origin,
+                }]
+            }
+            _ => return None,
+        })
     }
 
     pub(super) fn remember_choice(
@@ -701,26 +1079,21 @@ impl RepoView {
     }
 
     /// A double click on a label checks the branch out (story 26).
+    /// It selects the label and runs its Checkout command, so it waits as
+    /// the menu entry does.
     fn label_double_clicked(&mut self, l: &RefLabel, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_busy() || self.blocked().is_some() {
-            return;
-        }
-        match l.kind {
-            LabelKind::Branch if !l.current => self.run(
-                Action::CheckoutBranch {
-                    name: l.text.clone(),
-                },
-                cx,
-            ),
-            LabelKind::Remote => self.open_dialog(
-                Ask::CheckoutRemote {
-                    remote_branch: l.text.clone(),
-                },
-                window,
-                cx,
-            ),
-            _ => {}
-        }
+        let command = match l.kind {
+            LabelKind::Branch => Command::CheckoutBranch,
+            LabelKind::Remote => Command::CheckoutRemoteBranch,
+            LabelKind::Tag | LabelKind::RemoteHead => return,
+        };
+        self.selection = Some(Selection::Ref {
+            label: l.clone(),
+            remote: self
+                .remote_menu(&l.text)
+                .filter(|_| l.kind == LabelKind::Remote),
+        });
+        self.command(command, window, cx);
     }
 
     /// A ref label of a row, with its menu (stories 42-44).
@@ -728,13 +1101,14 @@ impl RepoView {
         let theme = cx.theme().clone();
         let (fg, bd) = match l.kind {
             LabelKind::Branch => (theme.foreground, theme.primary),
-            LabelKind::Remote => (theme.muted_foreground, theme.border),
+            LabelKind::Remote | LabelKind::RemoteHead => (theme.muted_foreground, theme.border),
             LabelKind::Tag => (theme.foreground, theme.warning),
         };
         let kind = match l.kind {
             LabelKind::Branch => "branch",
             LabelKind::Remote => "remote",
             LabelKind::Tag => "tag",
+            LabelKind::RemoteHead => "remote-head",
         };
         let view = cx.entity().downgrade();
         let menu_label = l.clone();
@@ -750,30 +1124,34 @@ impl RepoView {
             .text_xs()
             .text_color(fg)
             .when(l.current, |d| d.font_weight(FontWeight::BOLD))
-            .child(l.text.clone())
+            .child(l.shown())
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 if e.click_count() == 2 {
                     cx.stop_propagation();
                     this.label_double_clicked(&clicked, window, cx);
                 }
             }))
-            .context_menu(move |menu, _, cx| {
-                let (busy, no_remotes, blocked) = view.upgrade().map_or((false, true, None), |v| {
-                    let v = v.read(cx);
-                    (v.is_busy(), v.remotes.is_empty(), v.blocked())
-                });
+            .context_menu(move |menu, window, cx| {
                 // What a remote branch offers (PRD 01, stories 20-23).
                 let remote = (menu_label.kind == LabelKind::Remote)
                     .then(|| view.upgrade())
                     .flatten()
                     .and_then(|v| v.read(cx).remote_menu(&menu_label.text));
-                let state = MenuState {
-                    busy,
-                    no_remotes,
-                    blocked,
+                let selection = Selection::Ref {
+                    label: menu_label.clone(),
                     remote,
                 };
-                label_menu(menu, &menu_label, state, view.clone())
+                let menu = Self::select_for_menu(&view, selection, menu, cx);
+                // A combined label: its remote branch in a submenu (PRD 02,
+                // story 30).
+                let Some(paired) = menu_label.paired.clone() else {
+                    return menu;
+                };
+                let view = view.clone();
+                menu.separator()
+                    .submenu(paired.name.clone(), window, cx, move |sub, _, cx| {
+                        Self::remote_submenu(&view, &paired.name, sub, cx)
+                    })
             })
             .into_any_element()
     }
@@ -813,6 +1191,10 @@ impl RepoView {
         let d = self.dialog.as_ref()?;
         let theme = cx.theme().clone();
         let (message, check_label, ok) = match &d.ask {
+            Ask::Rebase { .. } | Ask::Drop { .. } => {
+                let (message, ok) = Self::rewrite_texts(d);
+                (message, None, ok)
+            }
             Ask::DeleteRemoteBranch { .. } | Ask::FetchInto { .. } | Ask::PullInto { .. } => {
                 self.remote_dialog_texts(&d.ask).unwrap_or_default()
             }
@@ -928,6 +1310,11 @@ impl RepoView {
                 None,
                 tr!("operation.abort_ok"),
             ),
+            Ask::ContinueMessage { .. } => (
+                tr!("operation.message_ask"),
+                None,
+                tr!("operation.continue"),
+            ),
             Ask::MarkResolved { path } => (
                 tr!("conflicts.markers_ask", path = path),
                 None,
@@ -947,6 +1334,11 @@ impl RepoView {
                 tr!("uncommitted.hard_ask"),
                 None,
                 tr!("uncommitted.hard_ok"),
+            ),
+            Ask::ResetFile { source, path } => (
+                tr!("file_menu.reset_ask", path = path, commit = short(source)),
+                None,
+                tr!("file_menu.reset_ok"),
             ),
             Ask::Clean { files } => (
                 match files {
@@ -1031,6 +1423,10 @@ impl RepoView {
             field
         };
         let can_confirm = self.can_confirm(cx);
+        // The message to continue goes under the question; the one of a
+        // Squash, under its tick box.
+        let continuing = matches!(d.ask, Ask::ContinueMessage { .. });
+        let squash_shown = !continuing && d.shows_textarea();
         Some(
             div()
                 .absolute()
@@ -1046,7 +1442,7 @@ impl RepoView {
                         .id("dialog")
                         .test_support()
                         .track_focus(&d.focus)
-                        .w(px(460.))
+                        .w(px(if d.shows_textarea() { 600. } else { 460. }))
                         .p_4()
                         .gap_3()
                         .rounded_lg()
@@ -1054,8 +1450,12 @@ impl RepoView {
                         .border_color(theme.border)
                         .bg(theme.background)
                         .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                            // In a message of several lines Enter is a new
+                            // line, and Ctrl+Enter confirms.
+                            let lines = this.dialog.as_ref().is_some_and(Dialog::shows_textarea);
+                            let m = &e.keystroke.modifiers;
                             match e.keystroke.key.as_str() {
-                                "enter" => {
+                                "enter" if !lines || m.control || m.platform => {
                                     cx.stop_propagation();
                                     this.confirm(window, cx);
                                 }
@@ -1090,6 +1490,13 @@ impl RepoView {
                                 .child(Input::new(m).id("dialog-message"))
                                 .into_any_element()
                         }))
+                        .children(d.textarea.as_ref().filter(|_| continuing).map(|t| {
+                            div()
+                                .id("dialog-textarea")
+                                .test_support()
+                                .child(Textarea::new(t).w_full())
+                                .into_any_element()
+                        }))
                         .when(d.remotes.len() > 1, |c| {
                             c.children(d.remotes.iter().enumerate().map(|(i, (remote, on))| {
                                 Checkbox::new(SharedString::from(format!("dialog-remote:{remote}")))
@@ -1107,9 +1514,13 @@ impl RepoView {
                             }))
                         })
                         .children(check_label.zip(d.check).map(|(label, checked)| {
+                            // Squash and No Commit decide No fast-forward
+                            // (PRD 02, stories 54 and 55).
+                            let forced = d.forced_no_ff();
                             Checkbox::new("dialog-check")
                                 .label(label)
-                                .checked(checked)
+                                .checked(forced.unwrap_or(checked))
+                                .disabled(forced.is_some())
                                 .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                     if let Some(d) = &mut this.dialog {
                                         d.check = Some(*checked);
@@ -1118,7 +1529,27 @@ impl RepoView {
                                 }))
                                 .into_any_element()
                         }))
+                        .children(d.options.iter().map(|(option, on)| {
+                            let option = *option;
+                            Checkbox::new(option.id())
+                                .label(option.label(&d.ask))
+                                .checked(*on)
+                                .on_click(cx.listener(move |this, on: &bool, window, cx| {
+                                    this.tick(option, *on, window, cx)
+                                }))
+                                .into_any_element()
+                        }))
+                        .when(squash_shown, |c| {
+                            c.children(d.textarea.as_ref().map(|t| {
+                                div()
+                                    .id("dialog-squash-message")
+                                    .test_support()
+                                    .child(Textarea::new(t).w_full())
+                                    .into_any_element()
+                            }))
+                        })
                         .children(self.render_delete_too(d, cx))
+                        .children(self.render_rewrite(d, cx))
                         .when(stash_nothing, |c| {
                             c.child(
                                 div()
@@ -1168,141 +1599,8 @@ fn name(d: &Dialog, cx: &App) -> Option<String> {
     (!v.is_empty()).then_some(v)
 }
 
-/// What a menu item does to the view.
-type MenuAction = Rc<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
-
-/// What the menu of a label needs to know of the view.
-#[derive(Clone)]
-struct MenuState {
-    busy: bool,
-    no_remotes: bool,
-    /// The operation in progress, which keeps some writes waiting.
-    blocked: Option<OperationKind>,
-    /// The menu of a remote branch whose remote is known.
-    remote: Option<super::remote::RemoteMenu>,
-}
-
-fn label_menu(
-    menu: PopupMenu,
-    l: &RefLabel,
-    state: MenuState,
-    view: WeakEntity<RepoView>,
-) -> PopupMenu {
-    let MenuState {
-        busy,
-        no_remotes,
-        blocked,
-        remote,
-    } = state;
-    let item = |label: SharedString, disabled: bool, f: MenuAction| {
-        let view = view.clone();
-        PopupMenuItem::new(label)
-            .disabled(disabled)
-            .on_click(move |_, window, cx| {
-                let f = f.clone();
-                let _ = view.update(cx, |v, cx| f(v, window, cx));
-            })
-    };
-    // Writes that wait for the operation in progress (story 35).
-    let guarded = |label: SharedString, disabled: bool, f: MenuAction| match blocked {
-        Some(kind) => super::operation::blocked_item(label, kind),
-        None => item(label, disabled, f),
-    };
-    let name = l.text.clone();
-    let copy = {
-        let name = name.clone();
-        move |label: SharedString| {
-            let name = name.clone();
-            item(
-                label,
-                false,
-                Rc::new(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(name.clone()))
-                }),
-            )
-        }
-    };
-    match l.kind {
-        LabelKind::Branch => {
-            let (n1, n2, n3, n4, n5) = (
-                name.clone(),
-                name.clone(),
-                name.clone(),
-                name.clone(),
-                name.clone(),
-            );
-            menu.item(guarded(
-                tr!("menu.branch.checkout"),
-                busy || l.current,
-                Rc::new(move |v, _, cx| v.run(Action::CheckoutBranch { name: n1.clone() }, cx)),
-            ))
-            .item(item(
-                tr!("menu.branch.rename"),
-                busy,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::Rename { from: n2.clone() }, w, cx)),
-            ))
-            .item(item(
-                tr!("menu.branch.delete"),
-                busy,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::Delete { name: n3.clone() }, w, cx)),
-            ))
-            .item(guarded(
-                tr!("menu.branch.merge"),
-                busy || l.current,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::Merge { rev: n4.clone() }, w, cx)),
-            ))
-            // Not a write of the working tree: allowed during an operation.
-            .item(item(
-                tr!("menu.branch.push"),
-                busy || no_remotes,
-                Rc::new(move |v, w, cx| {
-                    v.open_dialog(Ask::PushBranch { branch: n5.clone() }, w, cx)
-                }),
-            ))
-            .separator()
-            .item(copy(tr!("menu.branch.copy")))
-        }
-        LabelKind::Remote => {
-            let n1 = name.clone();
-            let menu = menu.item(guarded(
-                tr!("menu.branch.checkout_remote"),
-                busy,
-                Rc::new(move |v, w, cx| {
-                    v.open_dialog(
-                        Ask::CheckoutRemote {
-                            remote_branch: n1.clone(),
-                        },
-                        w,
-                        cx,
-                    )
-                }),
-            ));
-            let menu = match &remote {
-                Some(r) => RepoView::remote_menu_items(menu, r, busy, blocked, view.clone()),
-                None => menu,
-            };
-            menu.separator().item(copy(tr!("menu.branch.copy")))
-        }
-        LabelKind::Tag => {
-            let (n1, n2) = (name.clone(), name.clone());
-            menu.item(item(
-                tr!("menu.tag.delete"),
-                busy,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::DeleteTag { name: n1.clone() }, w, cx)),
-            ))
-            .item(item(
-                tr!("menu.tag.push"),
-                busy || no_remotes,
-                Rc::new(move |v, w, cx| v.open_dialog(Ask::PushTag { name: n2.clone() }, w, cx)),
-            ))
-            .separator()
-            .item(copy(tr!("menu.tag.copy")))
-        }
-    }
-}
-
-/// What the commit menu needs of a row.
-#[derive(Clone)]
+/// What the commands of a commit row need of it.
+#[derive(Clone, Debug)]
 pub(super) struct MenuCommit {
     pub hash: String,
     pub subject: String,
@@ -1310,79 +1608,26 @@ pub(super) struct MenuCommit {
     pub sides: Vec<String>,
 }
 
-impl RepoView {
-    /// The menu of a commit row (story 41).
-    pub(super) fn commit_menu(
-        menu: PopupMenu,
-        c: &MenuCommit,
-        busy: bool,
-        blocked: Option<OperationKind>,
-        view: WeakEntity<RepoView>,
-    ) -> PopupMenu {
-        let item = |label: SharedString, disabled: bool, f: MenuAction| {
-            let view = view.clone();
-            PopupMenuItem::new(label)
-                .disabled(disabled)
-                .on_click(move |_, window, cx| {
-                    let f = f.clone();
-                    let _ = view.update(cx, |v, cx| f(v, window, cx));
-                })
-        };
-        let ask = |label: SharedString, make: fn(&MenuCommit) -> Ask| {
-            let c = c.clone();
-            item(
-                label,
-                busy,
-                Rc::new(move |v, w, cx| v.open_dialog(make(&c), w, cx)),
-            )
-        };
-        // Writes that wait for the operation in progress (story 35).
-        let guarded = |label: SharedString, make: fn(&MenuCommit) -> Ask| match blocked {
-            Some(kind) => super::operation::blocked_item(label, kind),
-            None => ask(label, make),
-        };
-        let copy = |label: SharedString, text: String| {
-            item(
-                label,
-                false,
-                Rc::new(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
-                }),
-            )
-        };
-        menu.item(ask(tr!("menu.commit.add_tag"), |c| Ask::AddTag {
-            commit: c.hash.clone(),
-        }))
-        .item(ask(tr!("menu.commit.create_branch"), |c| {
-            Ask::CreateBranch {
-                commit: c.hash.clone(),
-            }
-        }))
-        .separator()
-        .item(guarded(tr!("menu.commit.checkout"), |c| {
-            Ask::CheckoutCommit {
-                commit: c.hash.clone(),
-            }
-        }))
-        .item(guarded(tr!("menu.commit.cherry_pick"), |c| {
-            Ask::CherryPick {
-                commit: c.hash.clone(),
-                sides: c.sides.clone(),
-            }
-        }))
-        .item(guarded(tr!("menu.commit.revert"), |c| Ask::Revert {
-            commit: c.hash.clone(),
-            sides: c.sides.clone(),
-        }))
-        .separator()
-        .item(guarded(tr!("menu.commit.merge"), |c| Ask::MergeCommit {
-            commit: c.hash.clone(),
-        }))
-        .item(guarded(tr!("menu.commit.reset"), |c| Ask::Reset {
-            commit: c.hash.clone(),
-        }))
-        .separator()
-        .item(copy(tr!("menu.commit.copy_hash"), c.hash.clone()))
-        .item(copy(tr!("menu.commit.copy_subject"), c.subject.clone()))
+#[cfg(test)]
+mod tests {
+    use super::{SQUASH_LIST, squash_message};
+
+    #[test]
+    fn a_squash_message_lists_its_commits_up_to_fifty() {
+        assert_eq!(
+            squash_message("topic", "main", &[]),
+            "Squash of topic into main"
+        );
+        let two = ["one".to_string(), "two".to_string()];
+        assert_eq!(
+            squash_message("topic", "main", &two),
+            "Squash of topic into main\n\n* one\n* two"
+        );
+        let many: Vec<String> = (1..=SQUASH_LIST + 3).map(|i| format!("c{i}")).collect();
+        let m = squash_message("topic", "main", &many);
+        let lines: Vec<&str> = m.lines().collect();
+        assert_eq!(lines.len(), 2 + SQUASH_LIST + 1);
+        assert_eq!(lines[2 + SQUASH_LIST - 1], "* c50");
+        assert_eq!(lines.last(), Some(&"… and 3 more"));
     }
 }
