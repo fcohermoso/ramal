@@ -194,7 +194,7 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] Pie: un squash o fixup en la primera fila marca ⛔ en la fila y "⛔ <hash>: no hay un commit anterior al que unirlo", y desactiva "Lanzar rebase"; borrar todo el mensaje de un reword lo desactiva con "el mensaje está vacío"; todo en drop avisa "⚠ topic quedará en main"; sin cambios, "ℹ Sin cambios".
   - [ ] Cancelar o Esc: vuelve al grafo y `git log` no ha cambiado.
   - [ ] Lanzar rebase (o Ctrl+Intro) con un reword de `a` cuyo mensaje tiene una línea que empieza por `#`, `b` como squash, `c` en drop y `d` arriba: sin editor ni consola, `git log` muestra `d`, el reword con su línea `#` y el cuerpo de `b`, y sin `c`. Autor y fecha de autor de los commits se conservan.
-  - [ ] Con un `edit`: la barra dice "Parado para editar «…»"; Continuar termina. Con un orden que choca: la barra muestra el conflicto y, al resolverlo y continuar, el mensaje nuevo sigue ahí.
+  - [ ] Con un `edit`: la barra dice "Parado para editar «…»"; Continuar termina. Con un orden que choca: la barra muestra el conflicto y, al resolverlo y continuar, el mensaje nuevo sigue ahí con su línea `#` y sin "# Conflicts". Lo mismo con un fixup que choca: el commit lleva el mensaje del grupo, sin "# This is a combination…".
   - [ ] Con el editor abierto, un commit hecho desde la terminal en `topic` y después Lanzar rebase: no se lanza y sale "La rama ha cambiado desde que se abrió el editor: vuelve a abrirlo."
   - [ ] Con Ramal en una carpeta con espacio, tilde y apóstrofo, el rebase interactivo funciona igual.
   - [ ] Textos en español completos (título, panel, pie y botones).

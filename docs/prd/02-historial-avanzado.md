@@ -560,6 +560,11 @@ Según [Rebase guiado por git](https://github.com/fcohermoso/ramal/issues/81), [
   - **La acción** es un botón del Kit con `dropdown_menu`, con los colores del prototipo.
   - **El arrastre:** la línea de inserción es el borde de arriba de la fila sobre la que está el puntero, y la fila cae encima de ella. Debajo de la última fila hay una zona para dejarla al final.
   - **No hay comandos nuevos en la tabla:** el editor no es un comando, y Lanzar y Cancelar son botones y teclas de la vista. Desaparece el texto `rebase.interactive_later`.
+  - **Continuar un rebase da a git el mensaje exacto.** Al parar por conflicto, el git reciente (2.56, el del CI de Windows) añade `# Conflicts:` al mensaje que tiene preparado. En un `fixup`, todas las versiones ponen los comentarios de la cadena ("# This is a combination of 2 commits"). Con `core.commentChar=auto`, si el mensaje tiene alguna línea que empieza por `#`, esas líneas acababan dentro del commit (medido con git 2.39 y 2.56). Además, git 2.56 avisa de que `auto` desaparecerá en Git 3.0. Por eso:
+    - `Repo::rebase_stop_message` dice qué mensaje debe llevar el commit cuando hay algo en el índice: el de `REBASE_HEAD` si la última línea de `done` es `pick` o `edit`, y el de HEAD en una cadena de solo `fixup` hasta su `pick`, `edit` o `reword`. Con `squash`, `fixup -C`/`-c`, `reword` o el backend antiguo da `None`. De `done` solo se lee la primera palabra de cada línea, que no cambia entre versiones, y nunca el fichero del mensaje de git.
+    - Continuar en un rebase, desde la barra o el comando, usa ese mensaje como "Continuar con otro mensaje…" del corte 8: `ContinueEdited` con `ramal --rebase-todo --message` y `commit.cleanup=whitespace`. Git sigue haciendo el commit, así que el autor y la fecha (también con Ignore Date) los pone él. Sin ese mensaje, Continuar es `rebase --continue` como antes. El programa es el de `use_rebase_todo_program` si lo hay, como en el Drop.
+    - "Continuar con otro mensaje…" propone ese mismo mensaje, con sus líneas `#`, en vez del fichero de git sin comentarios.
+    - Tests en `ramal-core/tests/rebase_list.rs` (pick y fixup con conflicto, y sin nada que confirmar) y en `ramal-ui/tests/rebase_list.rs` (Continuar desde la barra). No dependen de la versión de git y se han pasado con git 2.39 y 2.56.
 
 ## Decisiones de tests
 

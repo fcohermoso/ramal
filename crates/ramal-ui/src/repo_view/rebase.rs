@@ -8,7 +8,9 @@ use gpui_kit::component::checkbox::Checkbox;
 use ramal_core::lineage::{self, Lineage as _};
 use ramal_core::rebase_list::RebaseList;
 use ramal_core::rebase_todo;
-use ramal_git::{Action, ActionError, DropBlocked, DropPlan, ObjectId, RebaseCheck, RefKind};
+use ramal_git::{
+    Action, ActionError, DropBlocked, DropPlan, ObjectId, OperationKind, RebaseCheck, RefKind,
+};
 
 use super::actions::{Ask, Dialog};
 use super::commands::Selection;
@@ -468,6 +470,60 @@ impl RepoView {
                 Err(e) => {
                     v.action_error = Some(e);
                     cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Continue of a rebase (PRD 02, "Decidido en el corte 11"): when git
+    /// stopped with something to commit and Ramal knows the message the
+    /// commit must have ([`ramal_git::Repo::rebase_stop_message`]), git
+    /// gets it through `ramal --rebase-todo --message`, as with "Continue
+    /// with another message…", instead of the message it wrote itself,
+    /// which may carry `# Conflicts:` or the comments of a fixup chain.
+    pub(super) fn continue_rebase(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = &self.session else { return };
+        let repo = s.repo().clone();
+        let exe = match cx.try_global::<RebaseTodoProgram>() {
+            Some(p) => Ok(p.0.clone()),
+            None => std::env::current_exe(),
+        };
+        let prepare = cx.background_spawn(async move {
+            let fail = |command: &str, output: String| ActionError {
+                command: command.to_string(),
+                output,
+                cancelled: false,
+            };
+            let Some(message) = repo
+                .rebase_stop_message()
+                .map_err(|e| fail("git log", e.to_string()))?
+            else {
+                return Ok(None);
+            };
+            let file = repo
+                .write_message(&message)
+                .map_err(|e| fail("RAMAL_EDITMSG", e.to_string()))?;
+            let exe = exe.map_err(|e| fail("ramal", e.to_string()))?;
+            Ok(Some(ramal_git::editor_command(
+                &exe,
+                &[
+                    rebase_todo::FLAG,
+                    rebase_todo::MESSAGE,
+                    &file.to_string_lossy(),
+                ],
+            )))
+        });
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let editor = prepare.await;
+            let _ = this.update(cx, |v, cx| {
+                let kind = OperationKind::Rebase;
+                match editor {
+                    Ok(Some(editor)) => v.run(Action::ContinueEdited { kind, editor }, cx),
+                    Ok(None) => v.run(Action::Continue { kind }, cx),
+                    Err(e) => {
+                        v.action_error = Some(e);
+                        cx.notify();
+                    }
                 }
             });
         }));

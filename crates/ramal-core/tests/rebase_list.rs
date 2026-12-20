@@ -422,21 +422,62 @@ fn an_edit_stops_the_rebase_on_its_commit() {
     );
 }
 
-#[test]
-fn a_conflict_stops_the_rebase_and_the_new_message_stays() {
+/// Continue as the bar of the operation does (PRD 02, "Decidido en el
+/// corte 11"): with the exact message of the commit when Ramal knows it,
+/// through the editor (here `cp`, as `ramal --rebase-todo --message`
+/// copies it), plain `--continue` otherwise.
+fn continue_rebase(r: &Repo) -> Result<String, ramal_git::ActionError> {
+    let kind = OperationKind::Rebase;
+    match r.rebase_stop_message().unwrap() {
+        Some(m) => {
+            let file = r.write_message(&m).unwrap();
+            let editor = editor_command(std::path::Path::new("cp"), &[file.to_str().unwrap()]);
+            r.run_action(&Action::ContinueEdited { kind, editor })
+        }
+        None => r.run_action(&Action::Continue { kind }),
+    }
+}
+
+/// Resolves `f.txt` with `text` and continues.
+fn resolve(t: &TestRepo, r: &Repo, text: &str) -> Result<String, ramal_git::ActionError> {
+    t.write("f.txt", text);
+    r.run_action(&Action::MarkResolved {
+        path: "f.txt".into(),
+    })
+    .unwrap();
+    continue_rebase(r)
+}
+
+/// `base`, then on `topic` the commits `subjects`, each writing `f.txt`
+/// with its subject, but the first, which adds `g.txt`.
+fn conflict_repo(subjects: &[&str]) -> TestRepo {
     let mut t = TestRepo::new();
     t.write("f.txt", "base\n");
     t.commit_all("base");
     t.git(&["checkout", "-q", "-b", "topic"]);
-    t.write("f.txt", "one\n");
-    t.commit_all("one");
-    t.write("f.txt", "two\n");
-    t.commit_all("two");
+    for (i, s) in subjects.iter().enumerate() {
+        if i == 0 {
+            t.write("g.txt", "g\n");
+        } else {
+            t.write("f.txt", format!("{s}\n"));
+        }
+        t.commit_all(s);
+    }
+    t
+}
+
+/// Newer git (2.56) adds `# Conflicts:` to the message of a pick that
+/// stops on a conflict, and `core.commentChar=auto` keeps it when the
+/// message has lines that start with `#`: Continue gives git the message
+/// itself.
+#[test]
+fn a_conflict_stops_the_rebase_and_the_new_message_stays() {
+    let t = conflict_repo(&["g", "one", "two"]);
     let mut l = rebase_list(&t, "main");
-    // two before one: two does not apply on base.
-    l.move_item(1, 0);
-    l.set_action(0, Reword);
-    let g = l.groups().0.remove(0);
+    // two before one: two does not apply on g.
+    l.move_item(2, 1);
+    l.set_action(1, Reword);
+    let g = l.groups().0.remove(1);
     l.set_message(&g, "# two, reworded\n");
     assert!(launch(&t, "main", &l).is_err());
     let r = Repo::open(t.git_exe(), t.path()).unwrap();
@@ -446,30 +487,62 @@ fn a_conflict_stops_the_rebase_and_the_new_message_stays() {
         t.git(&["diff", "--name-only", "--diff-filter=U"]),
         "f.txt\n"
     );
-
-    t.write("f.txt", "two\n");
-    r.run_action(&Action::MarkResolved {
-        path: "f.txt".into(),
-    })
-    .unwrap();
-    // `one` then conflicts too: resolved the same way.
-    let _ = r.run_action(&Action::Continue {
-        kind: OperationKind::Rebase,
-    });
-    if r.operation().unwrap().is_some() {
-        t.write("f.txt", "one\n");
-        r.run_action(&Action::MarkResolved {
-            path: "f.txt".into(),
-        })
-        .unwrap();
-        r.run_action(&Action::Continue {
-            kind: OperationKind::Rebase,
-        })
-        .unwrap();
-    }
+    // What "Continue with another message…" proposes, too.
+    assert_eq!(r.proposed_message(&op).unwrap(), "# two, reworded\n");
+    // `one` then conflicts too.
+    assert!(resolve(&t, &r, "two\n").is_err());
+    resolve(&t, &r, "one\n").unwrap();
     assert_eq!(r.operation().unwrap(), None);
     assert_eq!(
-        t.git(&["log", "--format=%B", "main..topic"]),
-        "one\n\n# two, reworded\n\n"
+        t.git(&["log", "--format=%B|", "main..topic"]),
+        "one\n|\n# two, reworded\n|\ng\n|\n"
     );
+}
+
+/// A fixup that stops on a conflict: git's message is the comments of the
+/// chain ("# This is a combination of 2 commits"), which `auto` keeps
+/// with a `#` line in the message, in every version.
+#[test]
+fn a_fixup_that_conflicts_keeps_the_message_of_its_group() {
+    let t = conflict_repo(&["head", "one", "two"]);
+    let mut l = rebase_list(&t, "main");
+    // two as a fixup of head: f.txt is base there.
+    l.move_item(2, 1);
+    l.set_action(0, Reword);
+    let g = l.groups().0.remove(0);
+    l.set_message(&g, "# head, reworded\n");
+    l.set_action(1, Fixup);
+    assert!(launch(&t, "main", &l).is_err());
+    let r = Repo::open(t.git_exe(), t.path()).unwrap();
+    assert_eq!(
+        r.rebase_stop_message()
+            .unwrap()
+            .as_deref()
+            .map(str::trim_end),
+        Some("# head, reworded")
+    );
+    assert!(resolve(&t, &r, "two\n").is_err());
+    resolve(&t, &r, "one\n").unwrap();
+    assert_eq!(r.operation().unwrap(), None);
+    assert_eq!(
+        t.git(&["log", "--format=%B|", "main..topic"]),
+        "one\n|\n# head, reworded\n|\n"
+    );
+    assert!(t.path().join("g.txt").exists());
+}
+
+/// Nothing staged, or not a rebase stopped in a pick, edit or fixup: git's
+/// own message.
+#[test]
+fn without_something_to_commit_git_keeps_its_message() {
+    let t = topic_repo();
+    let r = Repo::open(t.git_exe(), t.path()).unwrap();
+    assert_eq!(r.rebase_stop_message().unwrap(), None);
+    let mut l = rebase_list(&t, "main");
+    l.set_action(1, Edit);
+    launch(&t, "main", &l).unwrap();
+    // Stopped by edit, the commit made: nothing staged.
+    assert_eq!(r.rebase_stop_message().unwrap(), None);
+    continue_rebase(&r).unwrap();
+    assert_eq!(r.operation().unwrap(), None);
 }

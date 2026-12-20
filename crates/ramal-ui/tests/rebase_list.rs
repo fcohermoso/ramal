@@ -31,7 +31,11 @@ fn topic_repo() -> TestRepo {
 
 fn fake_ramal(dir: &Path) -> std::path::PathBuf {
     let path = dir.join("fake ramal.sh");
-    std::fs::write(&path, "#!/bin/sh\ncp \"$2\" \"$3\"\n").unwrap();
+    // `--rebase-todo <plan> <file>` and `--rebase-todo --message <message>
+    // <file>`.
+    let script = "#!/bin/sh\n\
+        if [ \"$2\" = --message ]; then cp \"$3\" \"$4\"; else cp \"$2\" \"$3\"; fi\n";
+    std::fs::write(&path, script).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -216,4 +220,65 @@ fn escape_cancels_without_touching_anything(cx: &mut TestAppContext) {
     settle(cx, &o);
     assert_eq!(t.rev_parse("topic"), before);
     assert!(!t.path().join(".git/rebase-merge").exists());
+}
+
+/// A reword that stops on a conflict, resolved and continued from the bar:
+/// the commit gets the message written in the editor, `#` lines and all,
+/// whatever git adds to its own (PRD 02, "Decidido en el corte 11").
+#[gpui_kit::test]
+fn continue_after_a_conflict_keeps_the_message_written(cx: &mut TestAppContext) {
+    let mut t = TestRepo::new();
+    t.write("f.txt", "base\n");
+    t.commit_all("base");
+    t.git(&["checkout", "-q", "-b", "topic"]);
+    t.write("f.txt", "one\n");
+    t.commit_all("one");
+    t.write("f.txt", "two\n");
+    t.commit_all("two");
+    t.checkout("main");
+    t.write("m.txt", "main\n");
+    t.commit_all("main work");
+    t.checkout("topic");
+    let dir = tempfile::tempdir().unwrap();
+    let program = fake_ramal(dir.path());
+    let o = open(cx, t.path());
+    cx.update(|cx| ramal_ui::use_rebase_todo_program(program, cx));
+    open_editor(cx, &o);
+    // two first, reworded: it does not apply on main.
+    press(cx, &o, &["down", "alt-up", "r", select_all()]);
+    act(cx, &o, |w, cx| w.input("# two, reworded", cx));
+    press(cx, &o, &["ctrl-enter"]);
+    wait_until(cx, &o, "the editor to close", |w, _| {
+        w.try_find("rebase-list").is_none()
+    });
+    let v = view(&o, cx);
+    let refresh = if cfg!(target_os = "macos") {
+        "cmd-r"
+    } else {
+        "ctrl-r"
+    };
+    // one stops again after two.
+    for text in ["two\n", "one\n"] {
+        wait_until(cx, &o, "the conflict", |_, _| {
+            t.git(&["diff", "--name-only", "--diff-filter=U"]) == "f.txt\n"
+        });
+        t.write("f.txt", text);
+        t.git(&["add", "f.txt"]);
+        act(cx, &o, |w, cx| w.press(refresh, cx));
+        wait_until(cx, &o, "Continue", |w, cx| {
+            v.read(cx).conflicts().is_empty()
+                && w.try_find("operation-continue")
+                    .is_some_and(|b| b.disabled() != Some(true))
+        });
+        act(cx, &o, |w, cx| w.click("operation-continue", cx));
+        // Git has answered: the next conflict, or the end.
+        wait_until(cx, &o, "the next step", |_, cx| !v.read(cx).is_busy());
+    }
+    wait_until(cx, &o, "the end of the rebase", |w, _| {
+        w.try_find("operation-bar").is_none()
+    });
+    assert_eq!(
+        t.git(&["log", "--format=%B|", "main..topic"]),
+        "one\n|\n# two, reworded\n|\n"
+    );
 }
