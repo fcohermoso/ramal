@@ -11,6 +11,7 @@ mod detail;
 mod errors;
 mod fetch;
 mod filters;
+mod find;
 mod navigate;
 mod network;
 mod operation;
@@ -40,7 +41,7 @@ use ramal_core::settings::{
     DEFAULT_COLOURS, DateFormat, DateType, DetailPosition, MessageSettings, Presentation, Settings,
     VisibleColumns,
 };
-use ramal_core::state::{ColumnWidths, DialogChoices, FetchChoices};
+use ramal_core::state::{ColumnWidths, DialogChoices, FetchChoices, FindChoices};
 use ramal_core::watch::RepoWatcher;
 use ramal_core::{
     ActionQueue, DetailReader, History, HistoryConfig, LoadEvent, ParentRef, RepoSession,
@@ -200,6 +201,9 @@ pub enum RepoViewEvent {
     /// A question of git waits, or no longer: the tab bar marks the tab
     /// (PRD 01, story 26).
     Attention(bool),
+    /// The options of the finder changed: Aa, .* or "Open Detail" (PRD
+    /// 02, stories 3 and 6).
+    Find(FindChoices),
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -219,6 +223,8 @@ pub struct Remembered {
     pub hide_remote_head: bool,
     /// Ignore Date of the rebase dialog (PRD 02, story 60).
     pub ignore_date: bool,
+    /// The options of the finder (PRD 02, stories 3 and 6).
+    pub find: FindChoices,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -313,6 +319,14 @@ pub struct RepoView {
     seek: Option<ramal_git::ObjectId>,
     /// A ref chosen in the palette whose commit is still loading.
     seeking: Option<commands::Seek>,
+    /// The finder (PRD 02, stories 1-7).
+    finder: find::Finder,
+    /// A row selected without its detail, by the finder or Go to HEAD
+    /// (PRD 02, stories 6 and 8).
+    picked: Option<Target>,
+    /// Go to HEAD waits for HEAD to load: its row, or `None` once
+    /// everything has loaded without it.
+    seeking_head: Option<async_channel::Sender<Option<usize>>>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -324,6 +338,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) -> Self {
         let filter = BranchPicker::new(window, cx);
+        let finder = find::Finder::new(window, cx);
         let mut columns = Columns::new(LANE_WIDTH * 3.0);
         columns.set_visible(config.columns);
         let mut view = Self {
@@ -385,6 +400,9 @@ impl RepoView {
             ancestry: None,
             seek: None,
             seeking: None,
+            finder,
+            picked: None,
+            seeking_head: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -415,6 +433,7 @@ impl RepoView {
         self.filter_chosen = r.filter_chosen;
         self.hide_remote_head = r.hide_remote_head;
         self.ignore_date = r.ignore_date;
+        self.finder.set_choices(r.find);
     }
 
     /// The diff layout chosen in another tab.
@@ -642,6 +661,8 @@ impl RepoView {
         }
         self.continue_seek(cx);
         self.seek();
+        self.continue_head();
+        self.find_more(cx);
         cx.notify();
     }
 
@@ -1096,7 +1117,7 @@ impl RepoView {
             .text_sm()
             .hover(|d| d.bg(theme.list_hover));
 
-        let selected_item = self.open.as_ref().and_then(|o| self.item_of(o.target)) == Some(ix);
+        let selected_item = self.selected_target().and_then(|t| self.item_of(t)) == Some(ix);
         let row = row.when(selected_item, |d| d.bg(theme.list_active));
 
         if ix < offset {
@@ -1155,7 +1176,11 @@ impl RepoView {
         {
             labels = combine(labels, &sync.upstreams);
         }
-        let dim = self.dimmed(h, r, selected_item);
+        // The finder marks the rows that match, and the current one more
+        // (PRD 02, story 4); neither is dimmed (story 28).
+        let (matched, current) = self.finder.row_state(h, r);
+        let mark = theme.warning.opacity(0.45);
+        let dim = self.dimmed(h, r, selected_item || current);
         let fade = |d: Div| if dim { d.opacity(0.5) } else { d };
         let tip = SharedString::from(self.vertex_text(h, r, &labels));
         let vertex_x = graph_row.lane as f32 * LANE_WIDTH;
@@ -1180,6 +1205,10 @@ impl RepoView {
         let date = format_date(secs, &self.tz, self.config.date_format, now);
         let full_date = format_date(secs, &self.tz, DateFormat::DateTime, now);
         let show = |c: Column| self.columns.is_visible(c);
+        let hash_marks = match self.found_in_hash(matched, &hash, 8) {
+            0 => self.found_in(matched, &hash[..8]),
+            n => std::iter::once(0..n).collect(),
+        };
 
         row.id(("row", r))
             .test_support()
@@ -1193,6 +1222,8 @@ impl RepoView {
             .when(is_head && !selected_item, |d| {
                 d.bg(theme.accent.opacity(0.5))
             })
+            .when(matched && !current, |d| d.bg(theme.warning.opacity(0.12)))
+            .when(current, |d| d.bg(theme.warning.opacity(0.3)))
             .child(
                 div()
                     .flex_none()
@@ -1237,19 +1268,18 @@ impl RepoView {
                     .overflow_hidden()
                     .children(stash.map(|n| self.render_stash_label(n, cx)))
                     .children(labels.into_iter().map(|l| self.render_label(l, cx)))
-                    .child(fade(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(self.subject_text(h.subject(r), cx)),
-                    )),
+                    .child(fade(div().min_w_0().truncate().child(self.subject_marked(
+                        h.subject(r),
+                        matched,
+                        cx,
+                    )))),
             )
             .when(show(Column::Date), |d| {
                 d.child(
                     fade(fixed(Column::Date))
                         .id("date")
                         .text_color(theme.muted_foreground)
-                        .child(date)
+                        .child(marked(self.found_in(matched, &date), date, mark))
                         .tooltip(move |window, cx| {
                             Tooltip::new(full_date.clone()).build(window, cx)
                         }),
@@ -1259,7 +1289,11 @@ impl RepoView {
                 d.child(
                     fade(fixed(Column::Author))
                         .text_color(theme.muted_foreground)
-                        .child(author.to_string()),
+                        .child(marked(
+                            self.found_in(matched, author),
+                            author.to_string(),
+                            mark,
+                        )),
                 )
             })
             .when(show(Column::Commit), |d| {
@@ -1267,7 +1301,7 @@ impl RepoView {
                     fade(fixed(Column::Commit))
                         .font_family("monospace")
                         .text_color(theme.muted_foreground)
-                        .child(hash[..8].to_string()),
+                        .child(marked(hash_marks, hash[..8].to_string(), mark)),
                 )
             })
             .into_any_element()
@@ -1281,6 +1315,7 @@ impl Render for RepoView {
         let theme = cx.theme().clone();
         self.sync_branch_picker(window, cx);
         let filters = self.render_filters(cx);
+        let finder = self.render_finder(cx);
         let operation = self.render_operation(cx);
         let advice = self.render_advice(cx);
         let status = self.render_action_status(cx);
@@ -1309,8 +1344,23 @@ impl Render for RepoView {
                 if e.keystroke.key == "escape" && this.open.is_some() {
                     this.close_detail(cx);
                     cx.stop_propagation();
+                } else if e.keystroke.key == "escape" && this.picked.take().is_some() {
+                    cx.stop_propagation();
+                    cx.notify();
                 }
             }))
+            // In a field, Ctrl+F and Ctrl+H are the field's: the finder and
+            // Go to HEAD all the same (PRD 02, stories 1 and 8).
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Search, window, cx| {
+                    this.command(crate::commands::Command::Find, window, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &gpui_kit::component::input::Replace, window, cx| {
+                    this.command(crate::commands::Command::GoToHead, window, cx);
+                },
+            ))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 let Some(drag) = &mut this.drag else { return };
                 if e.pressed_button != Some(MouseButton::Left) {
@@ -1367,7 +1417,7 @@ impl Render for RepoView {
             })
             .when_some(self.diff.clone(), |d, diff| d.child(diff))
             .when(opened && self.diff.is_none(), |d| {
-                d.child(filters).child(header).child(body)
+                d.child(filters).children(finder).child(header).child(body)
             })
             .children(bottom)
             .relative()
@@ -1388,4 +1438,14 @@ fn arrow(e: &KeyDownEvent) -> Option<bool> {
 /// Why a repo could not be opened (PRD story 10), with what to do next.
 fn open_error_message(e: &GitError) -> String {
     format!("{}.", error_text(e))
+}
+
+/// `text` with the ranges the finder found on a background (PRD 02, story
+/// 4).
+fn marked(ranges: Vec<std::ops::Range<usize>>, text: String, bg: Hsla) -> StyledText {
+    let style = HighlightStyle {
+        background_color: Some(bg),
+        ..HighlightStyle::default()
+    };
+    StyledText::new(text).with_highlights(ranges.into_iter().map(|r| (r, style)))
 }

@@ -152,6 +152,9 @@ commands! {
     OrderTopologically: Repository, "command.order_topo", ["order", "sort", "topological", "--topo-order"];
     ToggleFirstParent: Repository, "menu.first_parent", ["first-parent", "--first-parent", "mainline", "merges"];
     GoToRef: Repository, "palette.go_to_ref", ["go", "branch", "tag", "ref", "checkout"];
+    // The finder and Go to HEAD (PRD 02, stories 1-8).
+    Find: Repository, "find.open", ["find", "search", "filter", "commit", "hash"];
+    GoToHead: Repository, "find.go_to_head", ["head", "go", "current", "checkout"];
     NextStash: Repository, "command.next_stash", ["stash", "next"];
     PreviousStash: Repository, "command.previous_stash", ["stash", "previous"];
     // The commit selected.
@@ -282,6 +285,8 @@ impl Command {
                 | NextTab
                 | PreviousTab
                 | GoToRef
+                | Find
+                | GoToHead
                 | ToggleRemotes
                 | NextStash
                 | PreviousStash
@@ -466,6 +471,7 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         CloseTab => facts.tabs,
         NextTab | PreviousTab => facts.other_tabs,
         GoToRef => facts.repo,
+        Find | GoToHead => facts.repo,
         Refresh | ToggleRemotes | NextStash | PreviousStash => facts.repo,
         ToggleTags | ToggleStashes | ToggleRemoteHead | OrderByCommitDate | OrderByAuthorDate
         | OrderTopologically | ToggleFirstParent => facts.repo,

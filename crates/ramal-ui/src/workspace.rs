@@ -401,6 +401,7 @@ impl Workspace {
             filter_chosen: repo_state.filter.is_some(),
             hide_remote_head: repo_state.hide_remote_head,
             ignore_date: repo_state.rebase_ignore_date,
+            find: self.state.find,
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
@@ -462,6 +463,10 @@ impl Workspace {
             }
             RepoViewEvent::Fetch(c) => self.state.repo_mut(root).fetch = c,
             RepoViewEvent::IgnoreDate(on) => self.state.repo_mut(root).rebase_ignore_date = on,
+            RepoViewEvent::Find(c) => {
+                self.state.find = c;
+                self.for_other_tabs(from, cx, |v, _| v.set_find_choices(c));
+            }
             // Shown in the tab bar; nothing to remember.
             RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) | RepoViewEvent::Attention(_) => {
                 cx.notify();

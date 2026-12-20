@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use ramal_core::settings::VisibleColumns;
 use ramal_core::state::{
-    AppState, ColumnWidths, DialogChoices, DiffLayout, FetchChoices, InlineMarks, RECENT_LIMIT,
-    Recents, RepoState, StateFile, WindowState, repo_key,
+    AppState, ColumnWidths, DialogChoices, DiffLayout, FetchChoices, FindChoices, InlineMarks,
+    RECENT_LIMIT, Recents, RepoState, StateFile, WindowState, repo_key,
 };
 
 fn file(dir: &Path) -> StateFile {
@@ -38,6 +38,11 @@ fn sample() -> AppState {
             rebase_interactive: true,
         },
         recent_commands: vec!["ramal::Fetch".to_string(), "ramal::Refresh".to_string()],
+        find: FindChoices {
+            match_case: true,
+            regex: false,
+            open_detail: true,
+        },
         ..AppState::default()
     };
     s.recents.opened(Path::new("/repos/a"));
@@ -79,6 +84,9 @@ fn without_a_file_the_state_is_empty() {
     assert_eq!(s.diff.inline, InlineMarks::Words);
     // Dialogs start as neo's: a merge commit always.
     assert!(s.dialogs.merge_no_ff);
+    // The finder starts with its options unticked (PRD 02, stories 3 and 6).
+    assert_eq!(s.find, FindChoices::default());
+    assert!(!s.find.open_detail);
 }
 
 #[test]

@@ -116,7 +116,7 @@ impl RepoView {
                 let rows = (f32::from(self.list.viewport_bounds().size.height) / ROW_HEIGHT).ceil()
                     as usize
                     + 1;
-                let open_row = match self.open.as_ref().map(|o| o.target) {
+                let open_row = match self.selected_target() {
                     Some(Target::Commit { row, .. }) => Some(row),
                     _ => None,
                 };
@@ -293,6 +293,15 @@ impl RepoView {
                 }
                 None => self.open = None,
             }
+        }
+        // A row selected without its detail stays, by its hash (PRD 02,
+        // story 7).
+        if let Some(Target::Commit { id, .. }) = self.picked {
+            self.picked = self
+                .history
+                .as_ref()
+                .and_then(|h| h.find(&id))
+                .map(|row| Target::Commit { row, id });
         }
         cx.notify();
     }

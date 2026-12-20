@@ -211,9 +211,9 @@ impl RepoView {
         }
     }
 
-    /// Selects a commit row: opens its detail, which selects it, and
-    /// centres it.
-    fn go_to_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Selects a commit row and centres it, with its detail if a detail
+    /// was open, as Go to HEAD does (PRD 02, stories 8 and 11).
+    fn go_to_row(&mut self, row: usize, _: &mut Window, cx: &mut Context<Self>) {
         let Some(h) = &self.history else { return };
         if row >= h.len() {
             return;
@@ -222,18 +222,8 @@ impl RepoView {
             row,
             id: h.hash(row),
         };
-        if self.open.as_ref().map(|o| o.target) != Some(target) {
-            self.toggle_detail(target, window, cx);
-        }
-        if let Some(ix) = self.item_of(target) {
-            let viewport = f32::from(self.list.viewport_bounds().size.height);
-            let top = centre_top(ix, ROW_HEIGHT + self.detail_px(), viewport, ROW_HEIGHT);
-            self.list.scroll_to(ListOffset {
-                item_ix: top,
-                offset_in_item: px(0.),
-            });
-        }
-        cx.notify();
+        let detail = self.open.is_some();
+        self.go_to_target(target, detail, cx);
     }
 
     /// What the table of commands needs to know of this tab.
@@ -341,6 +331,15 @@ impl RepoView {
             }
             (Command::ToggleFirstParent, _) => {
                 self.toggle_first_parent(cx);
+                None
+            }
+            // The finder and Go to HEAD (PRD 02, stories 1-8).
+            (Command::Find, _) => {
+                self.open_finder(window, cx);
+                None
+            }
+            (Command::GoToHead, _) => {
+                self.go_to_head(window, cx);
                 None
             }
             (Command::NextStash, _) => {

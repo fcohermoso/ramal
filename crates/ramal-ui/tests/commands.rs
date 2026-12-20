@@ -547,3 +547,25 @@ fn the_presentation_options_are_preferences_of_the_app() {
         );
     }
 }
+
+#[test]
+fn find_and_go_to_head_need_a_repo_never_wait_and_run_in_the_tab() {
+    // PRD 02, stories 1 and 8.
+    for c in [Command::Find, Command::GoToHead] {
+        assert_eq!(c.group(), Group::Repository, "{c:?}");
+        assert!(c.group().in_palette(), "{c:?}");
+        assert!(!c.app_wide(), "{c:?}");
+        assert_eq!(
+            availability(c, &Facts::default()),
+            Availability::NotApplicable,
+            "{c:?}"
+        );
+        let stuck = Facts {
+            busy: true,
+            operation: Some(OperationKind::Rebase),
+            conflicts: 2,
+            ..repo_facts(None)
+        };
+        assert_eq!(availability(c, &stuck), Availability::Available, "{c:?}");
+    }
+}
