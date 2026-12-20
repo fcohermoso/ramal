@@ -27,8 +27,14 @@ const SUMMARY_FORMAT: &str = "--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%cN%x00%
 
 pub fn commit_summary_command(git: &Git, repo: &Path, id: &ObjectId) -> Command {
     let mut cmd = git.command(Some(repo));
-    cmd.args(["show", "-s", "--encoding=UTF-8", SUMMARY_FORMAT])
-        .arg(id.to_string());
+    cmd.args([
+        "show",
+        "-s",
+        "--no-show-signature",
+        "--encoding=UTF-8",
+        SUMMARY_FORMAT,
+    ])
+    .arg(id.to_string());
     cmd
 }
 

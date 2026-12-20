@@ -32,7 +32,7 @@ impl Stash {
 
 pub fn stash_list_command(git: &Git, repo: &Path) -> Command {
     let mut cmd = git.command(Some(repo));
-    cmd.args(["stash", "list", "-z"])
+    cmd.args(["stash", "list", "-z", "--no-show-signature"])
         .arg(format!("--format={LOG_FORMAT}"));
     cmd
 }

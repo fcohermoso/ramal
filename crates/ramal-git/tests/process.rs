@@ -49,7 +49,7 @@ fn every_command_runs_with_c_locale_and_without_prompts() {
     assert!(text.contains("LANGUAGE=\n"), "{text}");
     assert!(text.contains("GIT_TERMINAL_PROMPT=0\n"), "{text}");
     assert!(
-        text.contains("args=-C . --no-pager -c color.ui=never status"),
+        text.contains("args=-C . --no-pager -c color.ui=never -c log.showSignature=false status"),
         "{text}"
     );
 }

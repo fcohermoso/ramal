@@ -406,3 +406,31 @@ fn record_origin_works_with_the_side_of_a_merge() {
         body(&t)
     );
 }
+
+/// With `log.showSignature=true`, `git log` prints what gpg says before the
+/// format unless Ramal turns it off for every command. A signature git
+/// cannot verify is enough.
+#[test]
+fn the_subjects_to_merge_ignore_log_show_signature() {
+    let t = diverged();
+    let tree = t.rev_parse("topic^{tree}");
+    let parent = t.rev_parse("topic");
+    t.write(
+        "signed.txt",
+        format!(
+            "tree {tree}\nparent {parent}\nauthor A <a@ex.com> 1 +0000\n\
+             committer A <a@ex.com> 1 +0000\n\
+             gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ==\n -----END PGP SIGNATURE-----\n\n\
+             Signed\n"
+        ),
+    );
+    let signed = t.git(&["hash-object", "-t", "commit", "-w", "signed.txt"]);
+    std::fs::remove_file(t.path().join("signed.txt")).unwrap();
+    t.git(&["branch", "-f", "topic", signed.trim()]);
+    t.git(&["config", "log.showSignature", "true"]);
+    let r = open(&t);
+    assert_eq!(
+        r.subjects_to_merge("topic").unwrap(),
+        ["topic one", "topic two", "Signed"]
+    );
+}
