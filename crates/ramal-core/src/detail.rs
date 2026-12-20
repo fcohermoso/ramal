@@ -6,12 +6,15 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use ramal_git::{
-    ChangedFile, CommitSummary, GitError, ObjectId, Repo, Signature, commit_object_command,
-    commit_summary_command, is_signed, merge_changes, name_status_command, numstat_command,
-    parse_commit_summary, parse_conflicts, parse_name_status, parse_numstat, parse_signature,
-    parse_status_entries, signature_command, signature_command_without_trust, status_command,
-    trust_bug, uncommitted_numstat_command,
+    ChangeKind, ChangedFile, CommitSummary, GitError, Lines, ObjectId, Repo, Signature,
+    commit_object_command, commit_summary_command, compare_name_status_command,
+    compare_numstat_command, is_signed, merge_changes, name_status_command, numstat_command,
+    parse_commit_summary, parse_conflicts, parse_name_status, parse_numstat, parse_paths,
+    parse_signature, parse_status_entries, signature_command, signature_command_without_trust,
+    status_command, trust_bug, uncommitted_numstat_command, untracked_files_command,
 };
+
+use crate::compare::{Comparison, Ends};
 
 /// Commit details kept per session.
 pub const DETAIL_CACHE: usize = 50;
@@ -127,6 +130,44 @@ impl DetailReader {
         let d = entry.1.clone();
         cache.push_front(entry);
         Some(d)
+    }
+
+    /// The files that change between the ends of a comparison (PRD 02,
+    /// stories 35-38): tree against tree, or a commit against the working
+    /// tree with its untracked files apart. Blocks on git; never cached.
+    pub fn compare(&self, ends: Ends) -> Result<Comparison, GitError> {
+        let git = self.repo.git();
+        let root = self.repo.root();
+        let to = ends.to.as_ref();
+        let (names, stats, untracked) = std::thread::scope(|s| {
+            let stats = s.spawn(|| git.run(compare_numstat_command(git, root, &ends.from, to)));
+            let untracked = s.spawn(|| match to {
+                Some(_) => None,
+                None => Some(git.run(untracked_files_command(git, root))),
+            });
+            (
+                git.run(compare_name_status_command(git, root, &ends.from, to)),
+                join(stats),
+                join(untracked),
+            )
+        });
+        let files = merge_changes(
+            parse_name_status(&names?.stdout)?,
+            parse_numstat(&stats?.stdout)?,
+        );
+        let untracked = match untracked {
+            Some(out) => parse_paths(&out?.stdout)
+                .into_iter()
+                .map(|path| ChangedFile {
+                    kind: ChangeKind::Added,
+                    path,
+                    old_path: None,
+                    lines: Lines::Unknown,
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        Ok(Comparison { files, untracked })
     }
 
     /// The uncommitted changes against HEAD, untracked files as added

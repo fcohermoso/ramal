@@ -3,6 +3,7 @@
 
 mod actions;
 pub mod askpass;
+pub mod compare;
 mod detail;
 mod diff;
 mod discover;

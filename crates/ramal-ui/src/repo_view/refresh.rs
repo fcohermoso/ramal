@@ -264,6 +264,9 @@ impl RepoView {
                 });
             }));
         }
+        // A comparison with the uncommitted changes follows them (PRD 02,
+        // story 37).
+        self.recompare_uncommitted(cx);
     }
 
     /// A snapshot of a refresh: once it has as many rows as before, it
@@ -294,6 +297,10 @@ impl RepoView {
                 None => self.open = None,
             }
         }
+        if self.open.is_none() {
+            self.compare = None;
+        }
+        self.refind_compare();
         // A row selected without its detail stays, by its hash (PRD 02,
         // story 7).
         if let Some(Target::Commit { id, .. }) = self.picked {

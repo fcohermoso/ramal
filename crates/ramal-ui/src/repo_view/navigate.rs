@@ -29,6 +29,10 @@ impl RepoView {
     /// Selects `target` and shows its detail: in the list, centred if the
     /// preferences say so and `centre`; else only scrolled into view.
     pub(super) fn select_row(&mut self, target: Target, centre: bool, cx: &mut Context<Self>) {
+        // Another row leaves the comparison (PRD 02, story 36).
+        if self.open.as_ref().is_some_and(|o| o.target != target) {
+            self.compare = None;
+        }
         // The row with its detail is the one selected now.
         self.picked = None;
         // Showing the detail selects its row for the commands (PRD 02, story 10).

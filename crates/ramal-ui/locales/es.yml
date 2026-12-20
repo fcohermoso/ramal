@@ -596,3 +596,43 @@ find:
   search_all: "Buscar en todo el historial"
   searching: "Cargando todo el historial…"
   head_not_shown: "HEAD no está en el filtro actual"
+
+# La comparación de dos commits, o de un commit con los cambios sin confirmar
+# (PRD 02, historias 35-38).
+compare:
+  with_selected: "Comparar con el seleccionado"
+  with_uncommitted: "Comparar con los cambios sin confirmar"
+  title: "Comparación"
+  ends: "%{from} → %{to}"
+  swap: "⇄"
+  swap_hint: "Invertir el sentido"
+  swap_uncommitted: "Con los cambios sin confirmar se compara siempre hacia ellos"
+  close_hint: "Volver al detalle (Esc)"
+  uncommitted: "Cambios sin confirmar"
+  files:
+    one: "%{count} fichero cambia"
+    other: "%{count} ficheros cambian"
+  same: "Los dos lados son iguales"
+  diff_title: "%{from} → %{to}"
+
+# El menú de un fichero en el detalle, en la comparación y en la vista de diff
+# (PRD 02, historias 39-42).
+file_menu:
+  view: "Ver el fichero en esta revisión"
+  diff_working: "Diff con el fichero de trabajo"
+  open: "Abrir"
+  show_in_folder: "Mostrar en la carpeta"
+  reset: "Reset del fichero a esta revisión…"
+  copy_relative: "Copiar ruta relativa"
+  copy_absolute: "Copiar ruta absoluta"
+  not_in_revision: "El fichero no existe en esta revisión"
+  not_in_worktree: "El fichero ya no existe en el directorio de trabajo"
+  reset_ask: "Reset de %{path} a %{commit}. Se perderán los cambios sin confirmar de %{path}."
+  reset_ok: "Reset del fichero"
+  diff_title: "%{path}: %{commit} → trabajo"
+
+# La vista de un fichero en una revisión (PRD 02, historia 42).
+file_view:
+  title: "%{path} en %{commit}"
+  binary: "Fichero binario (%{size})"
+  too_large: "El fichero ocupa %{size}: no se carga porque pasa de 5 MB"
