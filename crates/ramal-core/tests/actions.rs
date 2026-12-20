@@ -109,6 +109,7 @@ fn merge_makes_a_merge_commit_unless_it_may_fast_forward() {
         Action::Merge {
             rev: "topic".into(),
             no_ff: true,
+            no_commit: false,
         },
     )
     .unwrap();
@@ -122,6 +123,7 @@ fn merge_makes_a_merge_commit_unless_it_may_fast_forward() {
         Action::Merge {
             rev: "topic".into(),
             no_ff: false,
+            no_commit: false,
         },
     )
     .unwrap();
@@ -145,6 +147,7 @@ fn a_merge_conflict_shows_what_git_said() {
         Action::Merge {
             rev: "topic".into(),
             no_ff: true,
+            no_commit: false,
         },
     )
     .unwrap_err();

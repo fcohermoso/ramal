@@ -309,6 +309,7 @@ mod tests {
         let merge = vec![Action::Merge {
             rev: "topic".into(),
             no_ff: false,
+            no_commit: false,
         }];
         assert!(!Running::new(merge, CancelToken::new()).merging());
     }

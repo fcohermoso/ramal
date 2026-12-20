@@ -217,6 +217,21 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] En un fichero borrado en esa revisión, Ver y Reset salen atenuados con "El fichero no existe en esta revisión"; Abrir, con "El fichero ya no existe en el directorio de trabajo" si tampoco está en el trabajo.
   - [ ] Textos en español completos (cabecera, tooltips, menú, diálogo y vista del fichero).
 
+- [ ] **Squash, No Commit y Record Origin** (corte 9, [#107](https://github.com/fcohermoso/ramal/issues/107)). Prepara un repo con `main` y un commit propio, `topic` (dos commits que añaden `a.txt` y `b.txt`), `conf` (cambia una línea que `main` también cambia) y un `origin` con `topic` subida como `feature`.
+  - [ ] Merge de `topic`: salen "Squash de los commits" y "No Commit" desmarcadas la primera vez, debajo de No fast-forward.
+  - [ ] Al marcar Squash, No fast-forward sale desmarcada y desactivada, y aparece el mensaje con el foco: "Squash de topic en main", una línea en blanco y "* asunto" por commit, del más antiguo al más nuevo. Intro es salto de línea y Ctrl+Intro hace el merge. Con el mensaje vacío el botón se desactiva.
+  - [ ] Squash limpio: un solo commit nuevo en `main`, con un padre (`git log --format=%P -1`) y el mensaje tal como se escribió. No queda barra ni `.git/SQUASH_MSG`.
+  - [ ] Squash con `merge.ff=false` en la configuración: funciona igual (Ramal pasa `--ff`).
+  - [ ] Squash con conflictos (rama `conf`): la barra dice "Squash de conf en main", con Continuar, "Continuar con otro mensaje…" y Abortar, sin Saltar. Al resolver y Continuar, el commit lleva el mensaje del diálogo, sin "# Conflicts". Abortar deja `main` como estaba.
+  - [ ] Squash con No Commit: no se confirma; queda la barra Squash con Continuar activo desde el principio.
+  - [ ] Más de 50 commits: el mensaje lista 50 y termina con "… y N más".
+  - [ ] No Commit sin Squash en un merge que podría ser fast-forward (desde una rama detrás de `topic`): No fast-forward sale marcada y desactivada; la rama no avanza y queda la barra de merge con Continuar activo. Continuar crea un merge de dos padres.
+  - [ ] "Pull into current branch…" de `origin/feature`: solo Squash (sin No Commit), desmarcada. Con Squash, trae y confirma un solo commit "Squash de origin/feature en main". El botón Pull de la barra de herramientas no cambia.
+  - [ ] Cherry Pick…: "No Commit" y "Record Origin" desmarcadas la primera vez. Con No Commit, los cambios quedan preparados y la barra dice "Cherry-pick de «asunto» sin commit"; Continuar confirma con el mensaje del commit (el autor pasa a ser el tuyo).
+  - [ ] Record Origin: el commit acaba en "(cherry picked from commit <hash completo>)". También con No Commit (al continuar), con conflictos (tras resolver y continuar) y en un merge con la elección de padre.
+  - [ ] Las cinco casillas se recuerdan al volver a abrir cada diálogo, también tras cerrar y abrir Ramal.
+  - [ ] Textos en español completos (casillas y mensaje del Squash).
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

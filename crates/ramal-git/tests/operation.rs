@@ -53,6 +53,7 @@ fn a_merge_with_conflicts_says_what_goes_into_what() {
         &Action::Merge {
             rev: "topic".into(),
             no_ff: false,
+            no_commit: false,
         },
     );
     assert_eq!(
@@ -79,6 +80,7 @@ fn continue_commits_the_merge_with_the_message_git_proposes() {
         &Action::Merge {
             rev: "topic".into(),
             no_ff: false,
+            no_commit: false,
         },
     );
     let go_on = Action::Continue {
@@ -113,6 +115,7 @@ fn abort_puts_the_merge_back() {
         &Action::Merge {
             rev: "topic".into(),
             no_ff: false,
+            no_commit: false,
         },
     );
     r.run_action(&Action::Abort {
@@ -148,6 +151,8 @@ fn a_cherry_pick_names_its_commit_and_can_be_skipped() {
         &Action::CherryPick {
             commit: picked,
             parent: None,
+            no_commit: false,
+            record_origin: false,
         },
     );
     assert_eq!(

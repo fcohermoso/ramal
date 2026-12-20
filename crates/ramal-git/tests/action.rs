@@ -42,6 +42,7 @@ fn each_action_runs_its_git_command() {
             Action::Merge {
                 rev: "topic".into(),
                 no_ff: true,
+                no_commit: false,
             },
             &["merge", "--no-edit", "--no-ff", "topic"],
         ),
@@ -49,6 +50,7 @@ fn each_action_runs_its_git_command() {
             Action::Merge {
                 rev: "topic".into(),
                 no_ff: false,
+                no_commit: false,
             },
             &["merge", "--no-edit", "topic"],
         ),
@@ -111,6 +113,8 @@ fn each_commit_action_runs_its_git_command() {
             Action::CherryPick {
                 commit: c.into(),
                 parent: None,
+                no_commit: false,
+                record_origin: false,
             },
             &["cherry-pick", c],
         ),
@@ -118,6 +122,8 @@ fn each_commit_action_runs_its_git_command() {
             Action::CherryPick {
                 commit: c.into(),
                 parent: Some(2),
+                no_commit: false,
+                record_origin: false,
             },
             &["cherry-pick", "-m", "2", c],
         ),
@@ -179,6 +185,7 @@ fn the_command_line_is_shown_as_typed() {
     let a = Action::Merge {
         rev: "topic".into(),
         no_ff: true,
+        no_commit: false,
     };
     assert_eq!(a.command_line(), "git merge --no-edit --no-ff topic");
 }

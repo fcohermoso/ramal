@@ -21,10 +21,23 @@ pub enum Action {
         force: bool,
     },
     /// Merge into the current branch. `--no-edit` keeps git from opening
-    /// an editor for the merge message.
+    /// an editor for the merge message. No Commit stops before the commit
+    /// and forces `--no-ff`: a fast-forward would not stop (PRD 02,
+    /// story 55).
     Merge {
         rev: String,
         no_ff: bool,
+        no_commit: bool,
+    },
+    /// Squash (PRD 02, story 54): `merge --squash --ff <rev>` (`--ff`, so
+    /// that `merge.ff=false` does not make git refuse it). `message` goes
+    /// to `SQUASH_MSG`; when `commit` and git merged without conflicts, it
+    /// is committed at once with it (`commit -F`), with one parent.
+    /// Otherwise the squash waits with that message.
+    Squash {
+        rev: String,
+        message: String,
+        commit: bool,
     },
     /// A new local branch that tracks `remote_branch` (`origin/x`).
     CheckoutRemote {
@@ -60,10 +73,14 @@ pub enum Action {
     CheckoutCommit {
         commit: String,
     },
-    /// `parent` (1-based) picks the side of a merge.
+    /// `parent` (1-based) picks the side of a merge. No Commit (`-n`)
+    /// leaves the changes staged; Record Origin (`-x`) appends "(cherry
+    /// picked from commit …)" to the message (PRD 02, stories 55 and 56).
     CherryPick {
         commit: String,
         parent: Option<u32>,
+        no_commit: bool,
+        record_origin: bool,
     },
     /// `--no-edit` keeps git from opening an editor for the message.
     Revert {
@@ -239,14 +256,22 @@ impl Action {
             Self::DeleteBranch { name, force } => {
                 v(&["branch", if *force { "-D" } else { "-d" }, name])
             }
-            Self::Merge { rev, no_ff } => {
+            Self::Merge {
+                rev,
+                no_ff,
+                no_commit,
+            } => {
                 let mut a = v(&["merge", "--no-edit"]);
-                if *no_ff {
+                if *no_ff || *no_commit {
                     a.push("--no-ff".into());
+                }
+                if *no_commit {
+                    a.push("--no-commit".into());
                 }
                 a.push(rev.clone());
                 a
             }
+            Self::Squash { rev, .. } => v(&["merge", "--squash", "--ff", rev]),
             Self::CheckoutRemote {
                 remote_branch,
                 name,
@@ -281,8 +306,19 @@ impl Action {
             },
             Self::CreateBranch { name, commit } => v(&["branch", name, commit]),
             Self::CheckoutCommit { commit } => v(&["checkout", "--detach", commit]),
-            Self::CherryPick { commit, parent } => {
+            Self::CherryPick {
+                commit,
+                parent,
+                no_commit,
+                record_origin,
+            } => {
                 let mut a = v(&["cherry-pick"]);
+                if *no_commit {
+                    a.push("-n".into());
+                }
+                if *record_origin {
+                    a.push("-x".into());
+                }
                 if let Some(p) = parent {
                     a.extend(["-m".into(), p.to_string()]);
                 }
@@ -576,6 +612,30 @@ impl std::fmt::Display for ActionError {
 
 impl std::error::Error for ActionError {}
 
+/// Runs `cmd` to completion and gives everything git printed, stdout and
+/// stderr, as is; `line` names it when it fails.
+fn run_command(mut cmd: Command, line: String) -> Result<String, ActionError> {
+    let fail = |output: String| ActionError {
+        command: line.clone(),
+        output,
+        cancelled: false,
+    };
+    let out = cmd.output().map_err(|e| fail(e.to_string()))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if !stderr.is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&stderr);
+    }
+    if out.status.success() {
+        Ok(text)
+    } else {
+        Err(fail(text.trim_end().to_string()))
+    }
+}
+
 impl Repo {
     /// Runs `action` to completion. Blocks on git. A network action goes
     /// through [`Self::run_network_action`], without progress.
@@ -583,28 +643,69 @@ impl Repo {
         if action.network().is_some() {
             return self.run_network_action(action, &crate::CancelToken::new(), |_| {});
         }
+        if let Action::Squash {
+            message, commit, ..
+        } = action
+        {
+            return self.run_squash(action, message, *commit);
+        }
+        run_command(action.command(self.git(), self), action.command_line())
+    }
+
+    /// `merge --squash`, then Ramal's message in `SQUASH_MSG` and, if git
+    /// merged without conflicts and `commit`, the commit (PRD 02, "Squash,
+    /// No Commit y Record Origin"). With nothing to squash git writes no
+    /// `SQUASH_MSG`, and nothing is written or committed.
+    fn run_squash(
+        &self,
+        action: &Action,
+        message: &str,
+        commit: bool,
+    ) -> Result<String, ActionError> {
+        let merged = run_command(action.command(self.git(), self), action.command_line());
         let fail = |output: String| ActionError {
             command: action.command_line(),
             output,
             cancelled: false,
         };
-        let out = action
-            .command(self.git(), self)
-            .output()
-            .map_err(|e| fail(e.to_string()))?;
-        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        if !stderr.is_empty() {
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
-            }
-            text.push_str(&stderr);
+        let (git_dir, _) = self.git_dirs().map_err(|e| fail(e.to_string()))?;
+        let file = git_dir.join("SQUASH_MSG");
+        if !file.is_file() {
+            return merged;
         }
-        if out.status.success() {
-            Ok(text)
-        } else {
-            Err(fail(text.trim_end().to_string()))
+        let mut text = message.trim_end().to_string();
+        text.push('\n');
+        std::fs::write(&file, text).map_err(|e| fail(e.to_string()))?;
+        let out = merged?;
+        if !commit || !self.index_differs().map_err(|e| fail(e.to_string()))? {
+            return Ok(out);
         }
+        let file = file.to_string_lossy().into_owned();
+        let args = ["commit", "--cleanup=whitespace", "-F", file.as_str()];
+        let mut cmd = self.git().command(Some(self.root()));
+        cmd.args(args).env("GIT_EDITOR", ":");
+        let committed = run_command(cmd, format!("git {}", args.join(" ")))?;
+        Ok(out + &committed)
+    }
+
+    /// The subjects of the commits a merge of `rev` would bring
+    /// (`HEAD..rev`), oldest first: the message of a Squash (PRD 02,
+    /// story 54). Blocks on git.
+    pub fn subjects_to_merge(&self, rev: &str) -> Result<Vec<String>, GitError> {
+        let mut cmd = self.git().command(Some(self.root()));
+        cmd.args([
+            "log",
+            "--no-color",
+            "--format=%s",
+            "--reverse",
+            &format!("HEAD..{rev}"),
+            "--",
+        ]);
+        let out = self.git().run(cmd)?;
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect())
     }
 
     /// Whether git accepts `name` for a new branch (story 38): the rules
