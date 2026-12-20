@@ -186,6 +186,12 @@ impl RebaseList {
         &self.items
     }
 
+    /// The hashes of the range as git gave them, oldest first: before the
+    /// launch, the branch must still have exactly these.
+    pub fn original(&self) -> &[String] {
+        &self.original
+    }
+
     pub fn len(&self) -> usize {
         self.items.len()
     }

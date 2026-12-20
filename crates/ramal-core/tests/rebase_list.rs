@@ -231,7 +231,9 @@ fn git_gets_only_pick_fixup_edit_and_drop() {
         item,
         recommit,
     };
-    let cases: &[(&[TodoAction], &[TodoLine], &[(usize, &str)])] = &[
+    /// The actions, the lines git gets and the copies with a new message.
+    type Case<'a> = (&'a [TodoAction], &'a [TodoLine], &'a [(usize, &'a str)]);
+    let cases: &[Case] = &[
         (
             &[Pick, Drop, Edit],
             &[

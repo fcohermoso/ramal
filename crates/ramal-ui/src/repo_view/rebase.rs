@@ -6,6 +6,7 @@
 use gpui_kit::base::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use ramal_core::lineage::{self, Lineage as _};
+use ramal_core::rebase_list::RebaseList;
 use ramal_core::rebase_todo;
 use ramal_git::{Action, ActionError, DropBlocked, DropPlan, ObjectId, RebaseCheck, RefKind};
 
@@ -14,6 +15,7 @@ use super::commands::Selection;
 use super::*;
 use crate::commands::{Rewrite, drop_reason};
 use crate::i18n::{t_count, tr};
+use crate::rebase_editor::{Dates, RebaseEditor, RebaseEditorEvent};
 
 /// The program git runs as its sequence editor when it is not Ramal
 /// itself ([`crate::use_rebase_todo_program`]).
@@ -199,24 +201,17 @@ impl RepoView {
                     false,
                 ))
                 .into_any_element(),
-            // Remembered, but it waits for the editor of the list (corte 11).
-            v_flex()
-                .gap_1()
-                .child(
-                    Checkbox::new("rebase-interactive")
-                        .label(tr!("rebase.interactive"))
-                        // Off with merges in the range (story 60).
-                        .checked(
-                            self.dialog_choices.rebase_interactive
-                                && !check.is_some_and(|c| c.merge.is_some()),
-                        )
-                        .disabled(true),
-                )
-                .child(note(
-                    "rebase-interactive-note",
-                    tr!("rebase.interactive_later"),
-                    false,
-                ))
+            // Off with merges in the range (story 60).
+            Checkbox::new("rebase-interactive")
+                .label(tr!("rebase.interactive"))
+                .checked(d.interactive && !check.is_some_and(|c| c.merge.is_some()))
+                .disabled(check.is_some_and(|c| c.merge.is_some()))
+                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                    if let Some(d) = &mut this.dialog {
+                        d.interactive = *checked;
+                        cx.notify();
+                    }
+                }))
                 .into_any_element(),
         ];
         match (&d.rewrite, check) {
@@ -262,11 +257,11 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) -> Result<Vec<Action>, ActionError> {
         match (&d.ask, &d.rewrite) {
-            (Ask::Rebase { onto, .. }, _) => {
-                let ignore_date = d.check == Some(true);
-                if ignore_date != self.ignore_date {
-                    self.ignore_date = ignore_date;
-                    cx.emit(RepoViewEvent::IgnoreDate(ignore_date));
+            (Ask::Rebase { onto, .. }, rewrite) => {
+                let ignore_date = self.remember_rebase(d, cx);
+                // With merges it was not up to the person.
+                if matches!(rewrite, Some(Rewriting::Rebase(c)) if c.merge.is_none()) {
+                    self.remember_choice(|c| c.rebase_interactive = false, cx);
                 }
                 Ok(vec![Action::Rebase {
                     onto: onto.clone(),
@@ -301,6 +296,186 @@ impl RepoView {
             }
             _ => Ok(Vec::new()),
         }
+    }
+}
+
+/// The editor of the list while it is open, over the whole tab (PRD 02,
+/// story 61).
+pub(super) struct Editing {
+    pub(super) view: Entity<RebaseEditor>,
+    onto: String,
+    ignore_date: bool,
+    _sub: Subscription,
+}
+
+impl RepoView {
+    /// Ignore Date of the dialog, remembered for the repo.
+    fn remember_rebase(&mut self, d: &Dialog, cx: &mut Context<Self>) -> bool {
+        let ignore_date = d.check == Some(true);
+        if ignore_date != self.ignore_date {
+            self.ignore_date = ignore_date;
+            cx.emit(RepoViewEvent::IgnoreDate(ignore_date));
+        }
+        ignore_date
+    }
+
+    /// Whether the main button of `d` opens the editor of the list: a
+    /// rebase with Launch Interactive ticked and no merges in the range.
+    pub(super) fn opens_rebase_list(d: &Dialog) -> bool {
+        matches!(d.ask, Ask::Rebase { .. })
+            && d.interactive
+            && matches!(&d.rewrite, Some(Rewriting::Rebase(c)) if c.merge.is_none())
+    }
+
+    /// Reads the commits of the range in the background and opens the
+    /// editor of the list with them.
+    pub(super) fn read_rebase_list(
+        &mut self,
+        d: &Dialog,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Ask::Rebase { onto, name } = d.ask.clone() else {
+            return;
+        };
+        let branch = match &d.rewrite {
+            Some(Rewriting::Rebase(RebaseCheck {
+                branch: Some(b), ..
+            })) => b.clone(),
+            _ => return,
+        };
+        let ignore_date = self.remember_rebase(d, cx);
+        self.remember_choice(|c| c.rebase_interactive = true, cx);
+        window.focus(&self.focus, cx);
+        let Some(s) = &self.session else { return };
+        let repo = s.repo().clone();
+        let range = onto.clone();
+        let read = cx.background_spawn(async move { repo.rebase_commits(&range) });
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let commits = read.await;
+            let _ = this.update_in(cx, |v, window, cx| match commits {
+                Ok(c) => {
+                    let list = RebaseList::new(c);
+                    v.open_rebase_list(list, branch, onto, name, ignore_date, window, cx);
+                }
+                Err(e) => {
+                    v.action_error = Some(ActionError {
+                        command: "git log".into(),
+                        output: e.to_string(),
+                        cancelled: false,
+                    });
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn open_rebase_list(
+        &mut self,
+        list: RebaseList,
+        branch: String,
+        onto: String,
+        name: String,
+        ignore_date: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dates = Dates {
+            tz: self.tz.clone(),
+            format: self.config.date_format,
+            now: jiff::Timestamp::now().as_second(),
+        };
+        let view = cx.new(|cx| RebaseEditor::new(list, branch, name, dates, window, cx));
+        let sub = cx.subscribe_in(
+            &view,
+            window,
+            |this, _, e: &RebaseEditorEvent, window, cx| {
+                let editing = this.rebase_list.take();
+                window.focus(&this.focus, cx);
+                cx.notify();
+                if let (RebaseEditorEvent::Launch(list), Some(e)) = (e, editing) {
+                    this.launch_rebase_list(list.clone(), e.onto, e.ignore_date, cx);
+                }
+            },
+        );
+        self.rebase_list = Some(Editing {
+            view,
+            onto,
+            ignore_date,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    /// "Lanzar rebase" (story 68): the copies with a new message and the
+    /// list, in the background, then the interactive rebase. If the branch
+    /// moved after the editor opened, nothing runs.
+    fn launch_rebase_list(
+        &mut self,
+        list: RebaseList,
+        onto: String,
+        ignore_date: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = &self.session else { return };
+        let repo = s.repo().clone();
+        let exe = match cx.try_global::<RebaseTodoProgram>() {
+            Some(p) => Ok(p.0.clone()),
+            None => std::env::current_exe(),
+        };
+        let base = onto.clone();
+        let prepare = cx.background_spawn(async move {
+            let fail = |command: &str, output: String| ActionError {
+                command: command.to_string(),
+                output,
+                cancelled: false,
+            };
+            let now = repo
+                .rebase_commits(&base)
+                .map_err(|e| fail("git log", e.to_string()))?;
+            if now
+                .iter()
+                .map(|c| c.hash.as_str())
+                .ne(list.original().iter().map(String::as_str))
+            {
+                return Err(fail("git log", tr!("rebase_list.stale").to_string()));
+            }
+            let todo = list
+                .prepare(&repo)
+                .map_err(|e| fail("git commit-tree", e.to_string()))?;
+            let file = repo
+                .write_todo(&todo)
+                .map_err(|e| fail("RAMAL_TODO", e.to_string()))?;
+            let exe = exe.map_err(|e| fail("ramal", e.to_string()))?;
+            Ok(ramal_git::editor_command(
+                &exe,
+                &[rebase_todo::FLAG, &file.to_string_lossy()],
+            ))
+        });
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let editor = prepare.await;
+            let _ = this.update(cx, |v, cx| match editor {
+                Ok(editor) => v.run_all(
+                    vec![Action::RebaseInteractive {
+                        base: Some(onto),
+                        ignore_date,
+                        editor,
+                    }],
+                    cx,
+                ),
+                Err(e) => {
+                    v.action_error = Some(e);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The editor of the list, while it is open.
+    pub fn rebase_editor(&self) -> Option<&Entity<RebaseEditor>> {
+        self.rebase_list.as_ref().map(|e| &e.view)
     }
 }
 
