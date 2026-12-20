@@ -6,10 +6,12 @@
 
 mod actions;
 mod commands;
+mod compare;
 mod credentials;
 mod detail;
 mod errors;
 mod fetch;
+mod files;
 mod filters;
 mod find;
 mod navigate;
@@ -330,6 +332,13 @@ pub struct RepoView {
     /// Go to HEAD waits for HEAD to load: its row, or `None` once
     /// everything has loaded without it.
     seeking_head: Option<async_channel::Sender<Option<usize>>>,
+    /// The detail compared with a second row (PRD 02, stories 35-38).
+    compare: Option<compare::Comparison>,
+    /// The file whose menu opened last (story 39).
+    file_target: Option<crate::file_view::FileTarget>,
+    /// A file in a revision, over the tab or the diff view (story 42).
+    file_view: Option<Entity<crate::file_view::FileView>>,
+    _file_sub: Option<Subscription>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -407,6 +416,10 @@ impl RepoView {
             finder,
             picked: None,
             seeking_head: None,
+            compare: None,
+            file_target: None,
+            file_view: None,
+            _file_sub: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -528,8 +541,20 @@ impl RepoView {
     /// A click on a row: selects it with its detail. In the list, a click
     /// on the row whose detail is open closes it; at the bottom, the row
     /// stays selected (PRD 02, story 31).
-    fn toggle_detail(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+    /// With Ctrl and a detail open, the row compares with it instead (PRD 02,
+    /// stories 35 and 36).
+    fn toggle_detail(
+        &mut self,
+        target: Target,
+        compare: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         window.focus(&self.focus, cx);
+        if compare && self.open.is_some() {
+            self.compare_click(target, cx);
+            return;
+        }
         if self.open.as_ref().is_some_and(|o| o.target == target) {
             if !self.bottom() {
                 self.close_detail(cx);
@@ -540,6 +565,7 @@ impl RepoView {
     }
 
     fn close_detail(&mut self, cx: &mut Context<Self>) {
+        self.compare = None;
         if let Some(ix) = self.open.take().and_then(|o| self.item_of(o.target)) {
             self.list.remeasure_items(ix..ix + 1);
         }
@@ -569,11 +595,23 @@ impl RepoView {
     }
 
     /// A click on a file of the open detail: the diff view of the detail,
-    /// with that file in view (story 32).
+    /// with that file in view (story 32), or of the comparison (PRD 02,
+    /// story 35).
     fn open_diff(&mut self, file: String, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(open), Some(session)) = (&self.open, &self.session) else {
+        let Some(open) = &self.open else {
             return;
         };
+        if self.compare.is_some() {
+            if let Some(ends) = self.compare_ends() {
+                let source = DiffSource::Compare {
+                    from: ends.from,
+                    to: ends.to,
+                    title: self.compare_title(ends),
+                };
+                self.show_diff(source, file, window, cx);
+            }
+            return;
+        }
         let stash = self.open_stash();
         let source = match (&open.target, &open.loaded) {
             (Target::Commit { id, .. }, Loaded::Commit(d)) if stash.is_some() => {
@@ -600,9 +638,25 @@ impl RepoView {
             (Target::Uncommitted, Loaded::Uncommitted(_)) => DiffSource::Uncommitted,
             _ => return,
         };
+        self.show_diff(source, file, window, cx);
+    }
+
+    /// The diff view of `source` over the tab, with `file` in view.
+    fn show_diff(
+        &mut self,
+        source: DiffSource,
+        file: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = &self.session else {
+            return;
+        };
         let reader = session.diffs();
         let prefs = self.diff_prefs;
-        let view = cx.new(|cx| DiffView::new(source, reader, file, prefs, window, cx));
+        let menu = Self::file_menu(cx);
+        let view = cx
+            .new(|cx| DiffView::new(source, reader, file, prefs, window, cx).with_file_menu(menu));
         let sub = cx.subscribe_in(
             &view,
             window,
@@ -620,6 +674,7 @@ impl RepoView {
         );
         self._subscriptions = vec![sub];
         self.diff = Some(view);
+        self.file_view = None;
         cx.notify();
     }
 
@@ -974,8 +1029,9 @@ impl RepoView {
         let row = self.render_row(ix, offset, cx);
         let row = div().w_full().child(row).on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.toggle_detail(target, window, cx);
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                let compare = e.modifiers.secondary(cx);
+                this.toggle_detail(target, compare, window, cx);
             }),
         );
         if self.bottom() || self.open.as_ref().is_none_or(|o| o.target != target) {
@@ -1121,7 +1177,9 @@ impl RepoView {
             .text_sm()
             .hover(|d| d.bg(theme.list_hover));
 
-        let selected_item = self.selected_target().and_then(|t| self.item_of(t)) == Some(ix);
+        // The second row of a comparison shows selected too (PRD 02, story 36).
+        let selected_item = self.selected_target().and_then(|t| self.item_of(t)) == Some(ix)
+            || self.compared_item() == Some(ix);
         let row = row.when(selected_item, |d| d.bg(theme.list_active));
 
         if ix < offset {
@@ -1334,8 +1392,9 @@ impl Render for RepoView {
         let opened = self.session.is_some();
         // The detail at the bottom (PRD 02, story 31), once there are rows.
         let rows = self.history.as_ref().is_some_and(|h| !h.is_empty());
-        // The diff view or the editor of the rebase list take the tab.
-        let covered = self.diff.is_some() || self.rebase_list.is_some();
+        // The diff view, a file view or the editor of the rebase list take
+        // the tab.
+        let covered = self.diff.is_some() || self.file_view.is_some() || self.rebase_list.is_some();
         let bottom = (opened && rows && !covered && self.error.is_none() && self.bottom())
             .then(|| self.render_bottom(cx));
         v_flex()
@@ -1346,7 +1405,11 @@ impl Render for RepoView {
             .key_context(crate::menus::GRAPH)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" && this.open.is_some() {
+                // Esc ends a comparison first (PRD 02, story 36).
+                if e.keystroke.key == "escape" && this.compare.is_some() {
+                    this.end_compare(cx);
+                    cx.stop_propagation();
+                } else if e.keystroke.key == "escape" && this.open.is_some() {
                     this.close_detail(cx);
                     cx.stop_propagation();
                 } else if e.keystroke.key == "escape" && this.picked.take().is_some() {
@@ -1420,7 +1483,12 @@ impl Render for RepoView {
                         .child(self.error.clone().unwrap_or_default()),
                 )
             })
-            .when_some(self.diff.clone(), |d, diff| d.child(diff))
+            // A file in a revision goes over the diff view it came from
+            // (PRD 02, story 42).
+            .when_some(self.file_view.clone(), |d, f| d.child(f))
+            .when(self.file_view.is_none(), |d| {
+                d.when_some(self.diff.clone(), |d, diff| d.child(diff))
+            })
             .when_some(self.rebase_editor().cloned(), |d, e| d.child(e))
             .when(opened && !covered, |d| {
                 d.child(filters).children(finder).child(header).child(body)

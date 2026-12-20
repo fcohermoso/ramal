@@ -247,8 +247,14 @@ impl RepoView {
             tracked: self.tracked_changes(),
             untracked: self.untracked(),
             selected: self.selection.as_ref().map(Selection::selected),
-            detail: self.open.is_some() && self.diff.is_none() && self.dialog.is_none(),
+            detail: self.open.is_some()
+                && self.diff.is_none()
+                && self.file_view.is_none()
+                && self.dialog.is_none(),
             rewrite: self.rewrite_facts(),
+            other_selected: self.other_selected(),
+            uncommitted_row: self.uncommitted_row(),
+            file: self.file_facts(),
         }
     }
 
@@ -399,6 +405,28 @@ impl RepoView {
             (Command::AbortOperation, _) => self
                 .blocked()
                 .and_then(|kind| ask(Ask::AbortOperation { kind })),
+            // Comparison (PRD 02, stories 35-37).
+            (Command::CompareWithSelected, Some(Selection::Commit(MenuCommit { hash, .. })))
+            | (Command::CompareWithSelected, Some(Selection::Stash(MenuStash { hash, .. }))) => {
+                self.compare_with_selected(&hash, cx);
+                None
+            }
+            (Command::CompareWithUncommitted, Some(Selection::Commit(MenuCommit { hash, .. })))
+            | (Command::CompareWithUncommitted, Some(Selection::Stash(MenuStash { hash, .. }))) => {
+                self.compare_with_uncommitted(&hash, cx);
+                None
+            }
+            // The file of a menu (stories 38-42).
+            (
+                Command::ViewFileAtRevision
+                | Command::DiffFileWithWorking
+                | Command::OpenFile
+                | Command::ShowFileInFolder
+                | Command::ResetFile
+                | Command::CopyFileRelativePath
+                | Command::CopyFileAbsolutePath,
+                _,
+            ) => self.file_command(command, window, cx),
             // The commit selected.
             (c, Some(Selection::Commit(m))) => {
                 let commit = m.hash.clone();
@@ -533,5 +561,22 @@ impl RepoView {
             focus.dispatch_action(c.action().as_ref(), window, cx);
         });
         commands::row_submenu(menu, kind, &facts, run)
+    }
+}
+
+impl RepoView {
+    /// Whether the commit or stash of the menu is not the row selected, so
+    /// "Compare with Selected" has two ends (story 35).
+    fn other_selected(&self) -> bool {
+        let hash = match &self.selection {
+            Some(Selection::Commit(m)) => &m.hash,
+            Some(Selection::Stash(s)) => &s.hash,
+            _ => return false,
+        };
+        match self.selected_target() {
+            Some(Target::Uncommitted) => true,
+            Some(Target::Commit { id, .. }) => id.to_string() != *hash,
+            None => false,
+        }
     }
 }

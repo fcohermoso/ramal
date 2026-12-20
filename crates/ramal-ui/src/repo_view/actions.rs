@@ -103,6 +103,11 @@ pub(super) enum Ask {
     ResetChanges,
     /// The confirmation of a Reset Hard of the uncommitted changes.
     DiscardChanges,
+    /// Reset of one file to `source`, from its menu (PRD 02, story 41).
+    ResetFile {
+        source: String,
+        path: String,
+    },
     /// Clean of the untracked files, with how many go once counted
     /// (story 45).
     Clean {
@@ -372,6 +377,7 @@ impl RepoView {
             | Ask::MarkResolved { .. }
             | Ask::ResetChanges
             | Ask::DiscardChanges
+            | Ask::ResetFile { .. }
             | Ask::Clean { .. } => (None, None),
         };
         // Annotated, the first parent and Mixed, as neo.
@@ -767,6 +773,7 @@ impl RepoView {
                 commit: "HEAD".into(),
                 mode: ResetMode::Hard,
             },
+            Ask::ResetFile { source, path } => Action::RestoreFile { source, path },
             Ask::Clean { .. } => Action::Clean,
             Ask::DeleteRemoteBranch { .. }
             | Ask::FetchInto { .. }
@@ -1046,6 +1053,11 @@ impl RepoView {
                 tr!("uncommitted.hard_ask"),
                 None,
                 tr!("uncommitted.hard_ok"),
+            ),
+            Ask::ResetFile { source, path } => (
+                tr!("file_menu.reset_ask", path = path, commit = short(source)),
+                None,
+                tr!("file_menu.reset_ok"),
             ),
             Ask::Clean { files } => (
                 match files {

@@ -28,12 +28,15 @@ pub use action::{Action, ActionError, Network, ResetMode};
 pub use credentials::{AskpassProgram, Prompting, UserAskpass, prompting_env};
 pub use detail::{
     ChangeKind, ChangedFile, CommitSummary, FileChange, Lines, NumStat, commit_summary_command,
-    merge_changes, name_status_command, numstat_command, parse_commit_summary, parse_name_status,
-    parse_numstat, parse_status_entries, uncommitted_numstat_command,
+    compare_name_status_command, compare_numstat_command, merge_changes, name_status_command,
+    numstat_command, parse_commit_summary, parse_name_status, parse_numstat, parse_status_entries,
+    uncommitted_numstat_command,
 };
 pub use diff::{
-    DifftoolTarget, EMPTY_TREE, PatchBase, commit_patch_command, difftool_command, parse_paths,
+    DifftoolTarget, EMPTY_TREE, PatchBase, blob_command, blob_size_command, commit_patch_command,
+    compare_patch_command, difftool_command, is_binary, parse_blob_size, parse_paths,
     uncommitted_patch_command, untracked_files_command, untracked_patch,
+    working_file_patch_command,
 };
 pub use error::GitError;
 pub use failure::NetworkFailure;

@@ -569,3 +569,139 @@ fn find_and_go_to_head_need_a_repo_never_wait_and_run_in_the_tab() {
         assert_eq!(availability(c, &stuck), Availability::Available, "{c:?}");
     }
 }
+
+#[test]
+fn comparing_needs_a_commit_or_stash_and_a_second_end() {
+    use Availability::{Available, NotApplicable};
+    for sel in [Selected::Commit, Selected::Stash] {
+        let alone = repo_facts(Some(sel));
+        assert_eq!(
+            availability(Command::CompareWithSelected, &alone),
+            NotApplicable
+        );
+        assert_eq!(
+            availability(Command::CompareWithUncommitted, &alone),
+            NotApplicable
+        );
+        let both = Facts {
+            other_selected: true,
+            uncommitted_row: true,
+            busy: true,
+            operation: Some(OperationKind::Merge),
+            ..alone
+        };
+        // Comparing only reads: it never waits.
+        assert_eq!(availability(Command::CompareWithSelected, &both), Available);
+        assert_eq!(
+            availability(Command::CompareWithUncommitted, &both),
+            Available
+        );
+    }
+    let branch = Facts {
+        other_selected: true,
+        uncommitted_row: true,
+        ..repo_facts(Some(Selected::Branch { current: false }))
+    };
+    assert_eq!(
+        availability(Command::CompareWithSelected, &branch),
+        NotApplicable
+    );
+}
+
+#[test]
+fn the_menu_of_a_file_says_what_it_lacks() {
+    use Availability::{Available, NotApplicable};
+    use ramal_ui::commands::FileFacts;
+    let file = |revision, in_revision, in_worktree| Facts {
+        file: Some(FileFacts {
+            revision,
+            in_revision,
+            in_worktree,
+        }),
+        ..repo_facts(None)
+    };
+    let all = [
+        Command::ViewFileAtRevision,
+        Command::DiffFileWithWorking,
+        Command::OpenFile,
+        Command::ShowFileInFolder,
+        Command::ResetFile,
+        Command::CopyFileRelativePath,
+        Command::CopyFileAbsolutePath,
+    ];
+    for c in all {
+        assert_eq!(availability(c, &file(true, true, true)), Available, "{c:?}");
+        assert_eq!(availability(c, &repo_facts(None)), NotApplicable, "{c:?}");
+    }
+    // In the uncommitted changes there is no revision.
+    let working = file(false, true, true);
+    for c in [
+        Command::ViewFileAtRevision,
+        Command::DiffFileWithWorking,
+        Command::ResetFile,
+    ] {
+        assert_eq!(availability(c, &working), NotApplicable, "{c:?}");
+    }
+    assert_eq!(availability(Command::OpenFile, &working), Available);
+
+    let deleted = file(true, false, false);
+    let not_there = blocked(Blocked::NotInRevision);
+    assert_eq!(
+        availability(Command::ViewFileAtRevision, &deleted),
+        not_there
+    );
+    assert_eq!(availability(Command::ResetFile, &deleted), not_there);
+    assert_eq!(
+        availability(Command::OpenFile, &deleted),
+        blocked(Blocked::NotInWorkingTree)
+    );
+    assert_eq!(
+        availability(Command::DiffFileWithWorking, &deleted),
+        Available
+    );
+    assert_eq!(
+        availability(Command::CopyFileAbsolutePath, &deleted),
+        Available
+    );
+
+    // Reset writes: it waits for the operation in progress.
+    let merge = Facts {
+        operation: Some(OperationKind::Merge),
+        ..file(true, true, true)
+    };
+    assert_eq!(
+        availability(Command::ResetFile, &merge),
+        blocked(Blocked::Operation(OperationKind::Merge))
+    );
+    assert_eq!(availability(Command::ViewFileAtRevision, &merge), Available);
+}
+
+#[test]
+fn the_menu_of_a_file_has_its_commands_and_the_commit_menu_compares() {
+    let entries = |menu: RowMenu| -> Vec<Command> {
+        menu.entries()
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Command(c) | Entry::IfApplicable(c) => Some(*c),
+                Entry::Separator => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        entries(RowMenu::File),
+        [
+            Command::ViewFileAtRevision,
+            Command::DiffFileWithWorking,
+            Command::OpenFile,
+            Command::ShowFileInFolder,
+            Command::ResetFile,
+            Command::CopyFileRelativePath,
+            Command::CopyFileAbsolutePath,
+        ]
+    );
+    for menu in [RowMenu::Commit, RowMenu::Stash] {
+        let e = entries(menu);
+        assert!(e.contains(&Command::CompareWithSelected), "{menu:?}");
+        assert!(e.contains(&Command::CompareWithUncommitted), "{menu:?}");
+    }
+}

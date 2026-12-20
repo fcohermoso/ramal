@@ -637,3 +637,43 @@ find:
   search_all: "Search the Whole History"
   searching: "Loading the whole history…"
   head_not_shown: "HEAD is not in the current filter"
+
+# The comparison of two commits, or of a commit with the uncommitted changes
+# (PRD 02, stories 35-38).
+compare:
+  with_selected: "Compare with Selected"
+  with_uncommitted: "Compare with Uncommitted Changes"
+  title: "Comparison"
+  ends: "%{from} → %{to}"
+  swap: "⇄"
+  swap_hint: "Swap the direction"
+  swap_uncommitted: "With the uncommitted changes the comparison always goes towards them"
+  close_hint: "Back to the detail (Esc)"
+  uncommitted: "Uncommitted Changes"
+  files:
+    one: "%{count} file changes"
+    other: "%{count} files change"
+  same: "Both sides are the same"
+  diff_title: "%{from} → %{to}"
+
+# The menu of a file in the detail, the comparison and the diff view (PRD 02,
+# stories 39-42).
+file_menu:
+  view: "View File at this Revision"
+  diff_working: "Diff with Working File"
+  open: "Open File"
+  show_in_folder: "Show in Folder"
+  reset: "Reset File to this Revision…"
+  copy_relative: "Copy Relative Path"
+  copy_absolute: "Copy Absolute Path"
+  not_in_revision: "The file does not exist in this revision"
+  not_in_worktree: "The file no longer exists in the working tree"
+  reset_ask: "Reset %{path} to %{commit}. The uncommitted changes of %{path} will be lost."
+  reset_ok: "Reset File"
+  diff_title: "%{path}: %{commit} → working tree"
+
+# A file in a revision (PRD 02, story 42).
+file_view:
+  title: "%{path} at %{commit}"
+  binary: "Binary file (%{size})"
+  too_large: "The file is %{size}: it is not loaded because it is over 5 MB"

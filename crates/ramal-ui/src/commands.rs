@@ -32,6 +32,9 @@ pub enum Group {
     Uncommitted,
     /// The operation in progress.
     Operation,
+    /// A file of the detail, of a comparison or of the diff view (PRD 02,
+    /// story 39).
+    File,
 }
 
 impl Group {
@@ -168,6 +171,10 @@ commands! {
     // Rewriting the current branch (PRD 02, stories 58 and 69).
     RebaseOnCommit: Commit, "menu.commit.rebase", ["rebase", "onto", "base"];
     DropCommit: Commit, "menu.commit.drop", ["drop", "remove", "rebase"];
+    // Comparing with the row selected or with the uncommitted changes (PRD
+    // 02, stories 35-38): on a commit or a stash.
+    CompareWithSelected: Commit, "compare.with_selected", ["compare", "diff", "range", "versus"];
+    CompareWithUncommitted: Commit, "compare.with_uncommitted", ["compare", "diff", "working", "uncommitted"];
     CopyCommitHash: Commit, "menu.commit.copy_hash", ["copy", "hash", "sha"];
     CopyCommitSubject: Commit, "menu.commit.copy_subject", ["copy", "subject", "message"];
     // Moving with the detail open (PRD 02, story 34).
@@ -206,6 +213,15 @@ commands! {
     StashChanges: Uncommitted, "uncommitted.stash", ["stash", "save"];
     ResetChanges: Uncommitted, "uncommitted.reset", ["reset", "discard"];
     CleanUntracked: Uncommitted, "uncommitted.clean", ["clean", "untracked"];
+    // A file (PRD 02, stories 39-42), in the revision of where its menu
+    // opened.
+    ViewFileAtRevision: File, "file_menu.view", ["view", "file", "show", "cat-file"];
+    DiffFileWithWorking: File, "file_menu.diff_working", ["diff", "working", "file"];
+    OpenFile: File, "file_menu.open", ["open", "file"];
+    ShowFileInFolder: File, "file_menu.show_in_folder", ["show", "folder", "explorer", "reveal"];
+    ResetFile: File, "file_menu.reset", ["reset", "restore", "file"];
+    CopyFileRelativePath: File, "file_menu.copy_relative", ["copy", "path", "relative"];
+    CopyFileAbsolutePath: File, "file_menu.copy_absolute", ["copy", "path", "absolute"];
     // The operation in progress.
     ContinueOperation: Operation, "operation.continue", ["continue"];
     ContinueWithMessage: Operation, "operation.continue_message", ["continue", "message", "reword", "amend"];
@@ -272,6 +288,7 @@ impl Command {
                 | RebaseOnCommit
                 | RebaseOnBranch
                 | DropCommit
+                | ResetFile
         )
     }
 
@@ -303,6 +320,10 @@ impl Command {
                 | GoToParent
                 | GoToOtherChild
                 | GoToSecondParent
+                | CompareWithSelected
+                | CompareWithUncommitted
+                | ViewFileAtRevision
+                | DiffFileWithWorking
         )
     }
 
@@ -317,6 +338,10 @@ impl Command {
                 | CopyTagName
                 | CopyStashName
                 | CopyStashHash
+                | OpenFile
+                | ShowFileInFolder
+                | CopyFileRelativePath
+                | CopyFileAbsolutePath
         )
     }
 }
@@ -344,6 +369,10 @@ pub enum Blocked {
     Conflicts(usize),
     /// Drop… of a commit it cannot remove cleanly (PRD 02, story 69).
     Drop(DropBlocked),
+    /// A file that the revision of its menu does not have (story 41).
+    NotInRevision,
+    /// Open, of a file no longer in the working tree (story 41).
+    NotInWorkingTree,
 }
 
 impl Blocked {
@@ -362,6 +391,8 @@ impl Blocked {
             Blocked::Busy => tr!("command.busy"),
             Blocked::Conflicts(n) => t_count!("operation.resolve_first", n).into(),
             Blocked::Drop(why) => drop_reason(why),
+            Blocked::NotInRevision => tr!("file_menu.not_in_revision"),
+            Blocked::NotInWorkingTree => tr!("file_menu.not_in_worktree"),
         }
     }
 }
@@ -453,6 +484,26 @@ pub struct Facts {
     pub detail: bool,
     /// Rebase and Drop of the selection (stories 58 and 69).
     pub rewrite: Rewrite,
+    /// A row other than the one of the menu is selected: the commit or
+    /// stash of the menu compares with it (PRD 02, story 35).
+    pub other_selected: bool,
+    /// The uncommitted changes row shows: a commit or stash compares with
+    /// it (story 37).
+    pub uncommitted_row: bool,
+    /// The file whose menu opened last (story 39).
+    pub file: Option<FileFacts>,
+}
+
+/// What the menu of a file needs to know of it (PRD 02, stories 39-41).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FileFacts {
+    /// Its menu opened on a commit, a stash or the new side of a
+    /// comparison; not on the uncommitted changes.
+    pub revision: bool,
+    /// That revision has the file: it was not deleted there.
+    pub in_revision: bool,
+    /// The working tree has it.
+    pub in_worktree: bool,
 }
 
 /// Whether `command` can run, given `facts`. What it acts on comes first,
@@ -518,6 +569,21 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         CleanUntracked => sel == Some(Selected::Uncommitted) && facts.untracked > 0,
         SelectPreviousRow | SelectNextRow | GoToChild | GoToParent | GoToOtherChild
         | GoToSecondParent => facts.repo && facts.detail,
+        // On a commit or a stash (stories 35, 37 and 38).
+        CompareWithSelected => {
+            matches!(sel, Some(Selected::Commit | Selected::Stash)) && facts.other_selected
+        }
+        CompareWithUncommitted => {
+            matches!(sel, Some(Selected::Commit | Selected::Stash)) && facts.uncommitted_row
+        }
+        // In the uncommitted changes only Open, Show in Folder and the
+        // paths (story 39).
+        ViewFileAtRevision | DiffFileWithWorking | ResetFile => {
+            facts.file.is_some_and(|f| f.revision)
+        }
+        OpenFile | ShowFileInFolder | CopyFileRelativePath | CopyFileAbsolutePath => {
+            facts.file.is_some()
+        }
         ContinueOperation => facts.operation.is_some() && !facts.abort_only,
         ContinueWithMessage => facts.operation.is_some() && facts.reword,
         AbortOperation => facts.operation.is_some(),
@@ -525,6 +591,17 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     };
     if !applies {
         return NotApplicable;
+    }
+    // What the file lacks comes before anything else (story 41).
+    if let Some(f) = facts.file {
+        let missing = match command {
+            ViewFileAtRevision | ResetFile if !f.in_revision => Some(Blocked::NotInRevision),
+            OpenFile if !f.in_worktree => Some(Blocked::NotInWorkingTree),
+            _ => None,
+        };
+        if let Some(b) = missing {
+            return Availability::Blocked(b);
+        }
     }
     if command.reads() || command.views() {
         return Available;
@@ -618,10 +695,12 @@ pub enum RowMenu {
     RemoteHead,
     Stash,
     Uncommitted,
+    /// A file (PRD 02, story 39).
+    File,
 }
 
 impl RowMenu {
-    pub const ALL: [RowMenu; 8] = [
+    pub const ALL: [RowMenu; 9] = [
         RowMenu::Commit,
         RowMenu::Branch,
         RowMenu::Remote { known: true },
@@ -630,6 +709,7 @@ impl RowMenu {
         RowMenu::RemoteHead,
         RowMenu::Stash,
         RowMenu::Uncommitted,
+        RowMenu::File,
     ];
 
     pub fn entries(self) -> &'static [Entry] {
@@ -648,6 +728,9 @@ impl RowMenu {
                 C(ResetToCommit),
                 C(RebaseOnCommit),
                 C(DropCommit),
+                Separator,
+                C(CompareWithSelected),
+                C(CompareWithUncommitted),
                 Separator,
                 C(CopyCommitHash),
                 C(CopyCommitSubject),
@@ -685,8 +768,25 @@ impl RowMenu {
                 C(PopStash),
                 C(DropStash),
                 Separator,
+                C(CompareWithSelected),
+                C(CompareWithUncommitted),
+                Separator,
                 C(CopyStashName),
                 C(CopyStashHash),
+            ],
+            // Left out in the uncommitted changes, where there is no
+            // revision (story 39).
+            RowMenu::File => &[
+                IfApplicable(ViewFileAtRevision),
+                IfApplicable(DiffFileWithWorking),
+                Separator,
+                C(OpenFile),
+                C(ShowFileInFolder),
+                Separator,
+                IfApplicable(ResetFile),
+                Separator,
+                C(CopyFileRelativePath),
+                C(CopyFileAbsolutePath),
             ],
             RowMenu::Uncommitted => &[
                 C(StashChanges),
