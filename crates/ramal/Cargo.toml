@@ -35,6 +35,8 @@ before-packaging-command = "cargo build --release --locked -p ramal"
 out-dir = "../../target/packager"
 binaries-dir = "../../target/release"
 icons = ["icons/icon.ico", "icons/icon.icns"]
+# Next to ramal.exe: the licenses of what ships inside it (gitmoji).
+resources = ["../../THIRD-PARTY-NOTICES.txt"]
 
 [package.metadata.packager.nsis]
 installer-mode = "currentUser"
