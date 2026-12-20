@@ -7,7 +7,7 @@
 //! not remembered (story 47); No fast-forward of the pull is.
 
 use gpui_kit::component::checkbox::Checkbox;
-use ramal_git::{Action, SyncState, split_remote_branch};
+use ramal_git::{Action, split_remote_branch};
 
 use super::actions::{Ask, Dialog};
 use super::*;
@@ -86,12 +86,7 @@ impl RepoView {
 
     /// The writes a remote-branch dialog confirms, with `check` its tick
     /// box; `None` for the other dialogs.
-    pub(super) fn remote_actions(
-        &mut self,
-        ask: &Ask,
-        check: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<Vec<Action>> {
+    pub(super) fn remote_actions(ask: &Ask, check: bool) -> Option<Vec<Action>> {
         Some(match ask {
             Ask::DeleteRemoteBranch { remote, branch } => vec![Action::DeleteRemoteBranch {
                 remote: remote.clone(),
@@ -103,10 +98,7 @@ impl RepoView {
                 local: branch.clone(),
                 force: check,
             }],
-            Ask::PullInto { remote, branch } => {
-                self.remember_choice(|c| c.pull_no_ff = check, cx);
-                SyncState::pull_from(remote, branch, check)
-            }
+            // Pull into current branch goes with Merge, for its Squash.
             _ => return None,
         })
     }

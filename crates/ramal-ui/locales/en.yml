@@ -104,6 +104,13 @@ dialog:
   invalid_branch: "Not a valid branch name."
   invalid_tag: "Not a valid tag name."
   no_ff: "Create a new commit even if fast-forward is possible"
+  squash: "Squash Commits"
+  # The first line of the message of a Squash, and what goes after its
+  # list of commits when there are more than 50.
+  squash_title: "Squash of %{source} into %{target}"
+  squash_more:
+    one: "… and %{count} more"
+    other: "… and %{count} more"
   rename:
     ask: "Enter the new name for branch %{name}:"
     ok: "Rename Branch"
@@ -118,6 +125,7 @@ dialog:
     ask: "Are you sure you want to merge branch %{name} into the current branch?"
     ask_commit: "Are you sure you want to merge commit %{commit} into the current branch?"
     ok: "Yes, merge"
+    no_commit: "No Commit: stage the changes and stop before committing"
   delete_tag:
     ask: "Are you sure you want to delete the tag %{name}?"
     ok: "Yes, delete"
@@ -148,6 +156,8 @@ dialog:
   cherry_pick:
     ask: "Are you sure you want to cherry pick commit %{commit}?"
     ok: "Yes, cherry pick commit"
+    no_commit: "No Commit: stage the changes without committing (the commit will be yours)"
+    record_origin: "Record Origin: append \"(cherry picked from commit …)\" to the message"
   revert:
     ask: "Are you sure you want to revert commit %{commit}?"
     ok: "Yes, revert commit"

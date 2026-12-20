@@ -36,6 +36,11 @@ fn sample() -> AppState {
             stash_untracked: false,
             pull_no_ff: true,
             rebase_interactive: true,
+            merge_squash: true,
+            merge_no_commit: true,
+            cherry_pick_no_commit: true,
+            cherry_pick_record_origin: true,
+            pull_squash: true,
         },
         recent_commands: vec!["ramal::Fetch".to_string(), "ramal::Refresh".to_string()],
         find: FindChoices {
@@ -282,4 +287,22 @@ fn ignore_date_is_remembered_per_repo_and_launch_interactive_for_all() {
             .repo(Path::new("/repos/b"))
             .is_some_and(|r| r.rebase_ignore_date)
     );
+}
+
+#[test]
+fn squash_no_commit_and_record_origin_start_unticked_and_are_remembered() {
+    // PRD 02, story 57: unticked at first, also in an older file.
+    let d = DialogChoices::default();
+    assert!(!d.merge_squash && !d.merge_no_commit && !d.pull_squash);
+    assert!(!d.cherry_pick_no_commit && !d.cherry_pick_record_origin);
+    let s: AppState = serde_json::from_str(r#"{ "dialogs": { "merge_no_ff": true } }"#).unwrap();
+    assert_eq!(s.dialogs, DialogChoices::default());
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    let mut state = AppState::default();
+    state.dialogs.merge_squash = true;
+    state.dialogs.cherry_pick_record_origin = true;
+    f.save(&state).unwrap();
+    assert_eq!(f.load().dialogs, state.dialogs);
 }

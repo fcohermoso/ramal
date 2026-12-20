@@ -101,6 +101,11 @@ dialog:
   invalid_branch: "No es un nombre de rama válido."
   invalid_tag: "No es un nombre de etiqueta válido."
   no_ff: "Crear un commit nuevo aunque el fast-forward sea posible"
+  squash: "Squash de los commits"
+  squash_title: "Squash de %{source} en %{target}"
+  squash_more:
+    one: "… y %{count} más"
+    other: "… y %{count} más"
   rename:
     ask: "Escribe el nuevo nombre de la rama %{name}:"
     ok: "Renombrar rama"
@@ -115,6 +120,7 @@ dialog:
     ask: "¿Seguro que quieres hacer merge de la rama %{name} en la rama actual?"
     ask_commit: "¿Seguro que quieres hacer merge del commit %{commit} en la rama actual?"
     ok: "Sí, hacer merge"
+    no_commit: "No Commit: dejar los cambios preparados y parar antes del commit"
   delete_tag:
     ask: "¿Seguro que quieres eliminar la etiqueta %{name}?"
     ok: "Sí, eliminar"
@@ -145,6 +151,8 @@ dialog:
   cherry_pick:
     ask: "¿Seguro que quieres hacer cherry-pick del commit %{commit}?"
     ok: "Sí, hacer cherry-pick"
+    no_commit: "No Commit: dejar los cambios preparados sin commit (el commit será tuyo)"
+    record_origin: "Record Origin: añadir «(cherry picked from commit …)» al mensaje"
   revert:
     ask: "¿Seguro que quieres hacer revert del commit %{commit}?"
     ok: "Sí, hacer revert"

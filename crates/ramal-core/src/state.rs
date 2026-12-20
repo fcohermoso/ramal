@@ -182,6 +182,16 @@ pub struct DialogChoices {
     pub pull_no_ff: bool,
     /// "Launch Interactive Rebase" in the rebase dialog (PRD 02, story 60).
     pub rebase_interactive: bool,
+    /// Squash in Merge (PRD 02, story 54).
+    pub merge_squash: bool,
+    /// No Commit in Merge (story 55).
+    pub merge_no_commit: bool,
+    /// No Commit in Cherry-pick (story 55).
+    pub cherry_pick_no_commit: bool,
+    /// Record Origin in Cherry-pick (story 56).
+    pub cherry_pick_record_origin: bool,
+    /// Squash in Pull into current branch (story 54).
+    pub pull_squash: bool,
 }
 
 impl Default for DialogChoices {
@@ -192,6 +202,12 @@ impl Default for DialogChoices {
             stash_untracked: true,
             pull_no_ff: false,
             rebase_interactive: false,
+            // Squash, No Commit and Record Origin start unticked (story 57).
+            merge_squash: false,
+            merge_no_commit: false,
+            cherry_pick_no_commit: false,
+            cherry_pick_record_origin: false,
+            pull_squash: false,
         }
     }
 }
