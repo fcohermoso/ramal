@@ -181,7 +181,7 @@ Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **
 
 | # | Corte | Historias | Depende de |
 |---|---|---|---|
-| 1 | **Revisión en el detalle:**<br>• modelo `ramal-core::review` y `RepoState::reviews`, con purga<br>• empezar y terminar en el detalle y la comparación<br>• negrita y ojo en el detalle<br>• marcar al pulsar, ver y abrir, y menú de fichero<br>• fin automático con Deshacer | 1–6, 8, 9, 16 | — |
-| 2 | **Revisión en la vista de diff:**<br>• botón y contador en la barra<br>• casilla en la cabecera con plegado<br>• negrita y ojo en la lista<br>• Alt+R y Alt+↑/↓ | 1, 2, 6, 7, 9, 10 | 1 |
-| 3 | **Varias revisiones:**<br>• Retomar, Terminar una y Terminar todas en la paleta<br>• icono en el grafo<br>• vistas abiertas al día | 11–15 | 1 |
-| 4 | **Validación y v0.4.0:** pasada de la lista de prueba manual en Windows y publicación. | — | 1–3 |
+| [1](https://github.com/fcohermoso/ramal/issues/129) | **Revisión en el detalle:**<br>• modelo `ramal-core::review` y `RepoState::reviews`, con purga<br>• empezar y terminar en el detalle y la comparación<br>• negrita y ojo en el detalle<br>• marcar al pulsar, ver y abrir, y menú de fichero<br>• fin automático con Deshacer | 1–6, 8, 9, 16 | — |
+| [2](https://github.com/fcohermoso/ramal/issues/130) | **Revisión en la vista de diff:**<br>• botón y contador en la barra<br>• casilla en la cabecera con plegado<br>• negrita y ojo en la lista<br>• Alt+R y Alt+↑/↓ | 1, 2, 6, 7, 9, 10 | 1 |
+| [3](https://github.com/fcohermoso/ramal/issues/131) | **Varias revisiones:**<br>• Retomar, Terminar una y Terminar todas en la paleta<br>• icono en el grafo<br>• vistas abiertas al día | 11–15 | 1 |
+| [4](https://github.com/fcohermoso/ramal/issues/132) | **Validación y v0.4.0:** pasada de la lista de prueba manual en Windows y publicación. | — | 1–3 |
