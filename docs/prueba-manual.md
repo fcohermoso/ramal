@@ -232,6 +232,10 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] Las cinco casillas se recuerdan al volver a abrir cada diálogo, también tras cerrar y abrir Ramal.
   - [ ] Textos en español completos (casillas y mensaje del Squash).
 
+## Fase 3 (v0.4), solo Windows
+
+Cada corte del [PRD 03](prd/03-revision-de-codigo.md) añade aquí su parte.
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

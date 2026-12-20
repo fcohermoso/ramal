@@ -1,17 +1,187 @@
-# PRD 03 — Fase 3: revisión de código
+# PRD 03 — Fase 3 (v0.4): revisión de código
 
-> PRD corto: alcance y decisiones ya tomadas. Se detalla al empezar la fase.
+Mapa de planificación: [Mapa: Ramal v0.4, revisión de código](https://github.com/fcohermoso/ramal/issues/125). Parte del [PRD del MVP](00-mvp.md), del [PRD 01](01-sincronizar-y-stash.md) y del [PRD 02](02-historial-avanzado.md), cuyas decisiones siguen vigentes. Términos en cursiva o en negrita salen del [glosario](../../GLOSSARY.md).
 
 ## Problema
 
-Al revisar un commit o una comparación con muchos ficheros es fácil perder la cuenta de qué se ha mirado ya.
+Al revisar un commit o una *comparación* con muchos ficheros es fácil perder la cuenta de qué se ha mirado ya. La *vista de diff* enseña todos los ficheros en un solo scroll, y no deja constancia de cuáles se han leído ni conserva nada al cerrarla.
 
-## Alcance
+## Solución
 
-- *Revisión de código* local sobre un commit o una comparación (no sobre cambios sin confirmar): botón para empezar/terminar; los ficheros pendientes en negrita; se marcan al ver su diff o con "Mark as Reviewed / Not Reviewed"; indicador del último fichero visto.
-- Comandos para terminar todas, terminar una o retomar una revisión.
-- Las anotaciones por fichero se apoyan en el componente `Diff` de la vista de diff ([ADR 0003](../adr/0003-visor-de-diff-con-el-componente-de-gpui-kit.md)).
+La **v0.4.0** trae la *revisión de código*: un seguimiento **100 % local** de qué ficheros de un commit, de un stash o de una comparación quedan por revisar.
+- **Empezar y terminar:** se empieza con un botón sobre la lista de ficheros del *detalle de commit* o de la comparación, o desde la barra de la vista de diff. Los *ficheros pendientes* salen en negrita y un ojo marca el *último visto*.
+- **Marcar:** una casilla "Revisado" en la cabecera de cada fichero de la vista de diff, que también lo pliega. También marcan pulsar o abrir un fichero y el menú de fichero. Hacer scroll no marca nada ([ADR 0007](../adr/0007-revision-de-codigo-guarda-revisados-y-no-marca-por-scroll.md)).
+- **Teclado:** Alt+R marca el fichero y salta al siguiente pendiente; Alt+↓ y Alt+↑ recorren los pendientes.
+- **Varias revisiones:** "Retomar una revisión…", "Terminar una revisión…" y "Terminar todas las revisiones" desde la paleta, y un icono en la fila del *grafo* de cada commit o stash con una revisión en curso.
+- **Persistencia:** se guarda en `state.json` por repo y caduca a los 90 días sin actividad ([#14](https://github.com/fcohermoso/ramal/issues/14)).
 
-## Decisiones ya tomadas
+Sale **solo para Windows** (macOS y Linux en pausa), como la v0.3. Toda la fase sale junta como v0.4.0; entretanto solo hay parches 0.3.x.
 
-- 100 % local, sin red. Se guarda en `state.json` por repo (clave: ruta canónica) y por id de revisión (commit o par de commits); caduca a los 90 días sin actividad ([#14](https://github.com/fcohermoso/ramal/issues/14)).
+Investigaciones:
+- [diff-para-revision](../research/diff-para-revision.md): qué da el `Diff` de GPUI Kit 1.0.0 ([#126](https://github.com/fcohermoso/ramal/issues/126));
+- [revision-en-git-graph](../research/revision-en-git-graph.md): cómo lo hace el Git Graph original ([#127](https://github.com/fcohermoso/ramal/issues/127)).
+
+## Historias de usuario
+
+### Empezar y terminar
+
+1. Como usuario, quiero empezar una revisión de código con "Empezar revisión". El botón está:
+   - sobre la lista de ficheros del detalle de un commit o de un stash;
+   - sobre la lista de ficheros de una comparación entre dos commits o stashes;
+   - en la barra de la vista de diff de cualquiera de ellos.
+
+   Con la *fila de cambios sin confirmar*, sola o en una comparación, el botón no sale.
+2. Como usuario, quiero que al empezar todos los ficheros queden pendientes:
+   - salen en negrita, igual que las carpetas que contengan alguno, tanto en el detalle (árbol o lista) como en la lista de la vista de diff;
+   - el botón pasa a "Revisión: 0 de 12 · Terminar".
+3. Como usuario, quiero que "Terminar" acabe la revisión sin preguntar: desaparecen las negritas, el ojo y el icono del grafo.
+4. Como usuario, quiero que la revisión termine sola cuando no quede ningún pendiente, con un aviso discreto, "Revisión terminada: 12 ficheros", que ofrezca "Deshacer" durante unos segundos. Deshacer recupera la revisión tal como estaba antes del último marcado.
+5. Como usuario, quiero que la revisión siga ahí al cerrar el detalle o la vista de diff, al cambiar de commit, al cerrar la pestaña y al cerrar Ramal. Al volver a abrir ese commit, ese stash o esa comparación, en cualquiera de los dos sentidos, la veo como la dejé.
+
+### Marcar ficheros
+
+6. Como usuario, quiero que un fichero quede revisado al:
+   - pulsarlo en el detalle o en la comparación (se abre la vista de diff con él a la vista);
+   - pulsarlo en la lista de la vista de diff;
+   - usar "Ver el fichero en esta revisión" o "Abrir";
+   - usar "Marcar como revisado".
+
+   "Diff con el fichero de trabajo" solo lo deja como último visto. Hacer scroll por la vista de diff no marca nada.
+7. Como usuario, quiero una casilla "Revisado" en la cabecera de cada fichero de la vista de diff mientras hay una revisión en curso:
+   - marcarla lo marca como revisado y pliega su diff;
+   - desmarcarla lo devuelve a pendiente y despliega su diff.
+
+   Al abrir la vista de diff con una revisión en curso, los revisados empiezan plegados. Marcar un fichero de otra forma (pulsarlo, abrirlo, el menú) no lo pliega.
+8. Como usuario, quiero que el menú de fichero del detalle, de la comparación y de la vista de diff tenga "Marcar como revisado" o "Marcar como no revisado", según el estado del fichero. Solo salen con una revisión en curso.
+9. Como usuario, quiero ver un ojo detrás del nombre del último fichero visto, en el detalle y en la lista de la vista de diff. Es el último fichero que se pulsó, se abrió o se marcó, incluido "Diff con el fichero de trabajo".
+10. Como usuario, quiero estos atajos en la vista de diff durante una revisión:
+    - **Alt+R:** marca como revisado el fichero actual (el seleccionado en la lista, que es el último visto), lo pliega y salta al siguiente pendiente. Si ya estaba revisado, lo desmarca y lo despliega.
+    - **Alt+↓ y Alt+↑:** van al pendiente siguiente o anterior sin marcar nada, y dan la vuelta al llegar al final.
+
+    Sin pendientes, Alt+↓ y Alt+↑ no hacen nada. Los tres comandos también están en la paleta.
+
+### Varias revisiones
+
+11. Como usuario, quiero "Retomar una revisión…" en la paleta. Lista las revisiones del repo de la pestaña, la más reciente arriba. Cada una muestra:
+    - el hash corto, o "a1b2c3d4 ↔ e5f6a7b8" si es una comparación;
+    - el asunto, o los dos;
+    - "3 de 12";
+    - la última actividad ("hace 2 horas").
+
+    Al elegir una se abre su vista de diff en el primer pendiente, aunque el commit no esté cargado o lo oculte el filtro. Si el commit ya no existe (por ejemplo, tras un rebase o un gc), lo dice y ofrece terminarla.
+12. Como usuario, quiero "Terminar una revisión…" en la paleta, con la misma lista. Elegir una la termina sin preguntar.
+13. Como usuario, quiero "Terminar todas las revisiones" en la paleta. Pide confirmación: "Se terminarán 4 revisiones de este repo". Sin revisiones en el repo, los tres comandos salen atenuados con el motivo "No hay revisiones en curso".
+14. Como usuario, quiero un icono en la fila del grafo de cada commit o stash con una revisión propia en curso, con "Revisión: 3 de 12" en el tooltip. Las revisiones de comparaciones no ponen icono.
+15. Como usuario, quiero que terminar o retomar desde la paleta se refleje al momento en el detalle, en la vista de diff abierta y en el grafo.
+16. Como usuario, quiero que una revisión sin actividad durante 90 días se borre sola al arrancar Ramal. Cuentan como actividad empezarla, marcar o desmarcar un fichero, ver un fichero y abrir el detalle, la comparación o la vista de diff que la muestran.
+
+## Decisiones de implementación
+
+### Modelo y persistencia
+
+Según el [ADR 0007](../adr/0007-revision-de-codigo-guarda-revisados-y-no-marca-por-scroll.md).
+
+- **Dónde vive:** `ramal-core/src/review.rs`, sin gpui. Sus piezas:
+  - `ReviewId`: `Commit(ObjectId)`, que vale también para los stashes, o `Compare { from, to }`.
+  - `Review`:
+    - `id`;
+    - `total`;
+    - `reviewed: BTreeSet<String>`;
+    - `last_viewed: Option<String>`;
+    - `last_active`, en segundos Unix;
+    - `subjects`, el asunto o los dos, para listarla sin leer git.
+  - Funciones puras: `start`, `mark`, `unmark`, `viewed`, `pending(&files)`, `is_done(&files)` y `purge(now)`.
+- **Clave:** en `RepoState::reviews: BTreeMap<String, Review>` (`#[serde(default)]`), la clave es el hash completo, o `<menor>..<mayor>` en una comparación, con los dos hashes en orden lexicográfico. Así A→B, B→A y ⇄ dan la misma clave. `from` y `to` se guardan tal como estaban al empezar, para abrirla y para elegir el lado nuevo.
+- **Fichero:** se identifica por su ruta en el lado `to` de cuando se empezó.
+  - En un commit o un stash es la ruta nueva.
+  - Si la comparación se ve invertida, el renombrado se busca por la ruta de ese lado.
+  - Un revisado que ya no está en el diff se ignora; uno nuevo sale como pendiente.
+- **Total y pendientes:** el total sale de la lista de ficheros del detalle al empezar. Los pendientes se calculan como los ficheros del diff menos los revisados. "n de m" usa el total guardado, y se corrige solo si la lista cambia.
+- **Quién la tiene:**
+  - El `Workspace` carga el estado, purga las caducadas (90 días) una vez al arrancar y pasa las revisiones del repo a la pestaña en `Remembered`.
+  - La pestaña es dueña de su copia, que comparten el detalle, la comparación y la vista de diff.
+  - Cada cambio emite `RepoViewEvent::Reviews`, y el `Workspace` la copia en `RepoState` y escribe `state.json`.
+  - Hay una pestaña por repo, así que no hace falta sincronizar pestañas.
+- **Escritura:** en cada cambio, también al actualizar `last_active` cuando se abre algo con revisión. `StateFile::save` ya escribe de forma atómica, y el fichero es pequeño porque solo crece con lo revisado.
+
+### Interfaz
+
+- **Botón y contador:** una línea sobre la columna de ficheros del detalle (`repo_view/detail.rs`) y de la comparación (`repo_view/compare.rs`), y en la barra de la vista de diff (`diff_view.rs`, `render_toolbar`). No sale con la fila de cambios sin confirmar ni con `DiffSource::Uncommitted` o `Working`, ni en `Compare` con `to: None`.
+- **Negrita:** `FontWeight::BOLD` en los ficheros pendientes y en las carpetas con algún pendiente, en el árbol o la lista del detalle (`repo_view/files.rs`) y en la lista de la vista de diff (`diff_view.rs`), que es de Ramal.
+- **Ojo:** `IconName::Eye` detrás del nombre del último visto, en las dos listas.
+- **Casilla:**
+  - Va en `render_header_suffix` del `Diff`, con un `Checkbox` y su `on_click`.
+  - El estado de la revisión se captura antes de pintar, porque un hueco no puede leer `DiffState`, y la cabecera se pinta dos veces (la fila y la copia fija).
+  - Plegar y desplegar con `set_file_collapsed`. Al cargar el parche, los revisados se pliegan con `set_files_collapsed`.
+  - No hace falta escuchar `DiffEvent`.
+- **Selección en la lista:** pulsar un fichero de la lista lo selecciona, lo hace último visto y lo marca (historia 6). Alt+↓/↑ y Retomar seleccionan con `scroll_to_file`, sin marcar.
+- **Icono del grafo:** un icono pequeño en la columna de descripción, después de las etiquetas de refs y de stash (`repo_view.rs`, `render_row`), con tooltip. La pestaña tiene un `HashSet<ObjectId>` con los commits y stashes que tienen revisión, que se recalcula en cada cambio.
+- **Aviso de fin:** una notificación del Kit con `action` (un botón "Deshacer"). Como con `action` deja de ocultarse sola, Ramal la cierra con un temporizador de 8 s. Deshacer restaura la `Review` anterior al último marcado.
+
+### Comandos
+
+Siguen el [ADR 0005](../adr/0005-comandos-como-acciones-de-gpui-con-una-tabla-comun.md): cada uno es una acción de gpui sin parámetros con su fila en `TABLE`.
+
+- **Grupo Fichero** (menú de fichero, no sale en la paleta): `MarkFileReviewed` y `MarkFileNotReviewed`, con `IfApplicable` según el estado del fichero de `file_target`. `Facts` gana `review`, que dice si hay revisión y si el fichero está revisado.
+- **Grupo nuevo "Revisión"** (sale en la paleta):
+  - `StartReview` y `EndReview`, sobre el detalle, la comparación o la vista de diff abierta;
+  - `ToggleReviewedAndNext` (Alt+R), `NextPendingFile` (Alt+↓) y `PreviousPendingFile` (Alt+↑), con contexto `DiffView`, sin chocar con los Alt+↑/↓ del editor del rebase, que tiene otro contexto;
+  - `ResumeReview…`, `EndReviewFrom…` y `EndAllReviews`, con repo. Si no hay revisiones, `Bloqueado(SinRevisiones)`.
+- **Listas de Retomar y Terminar una:** un segundo paso de la paleta, como "Ir a rama o tag…", con filas a medida y su propio filtro (hash, asunto).
+- **Retomar:**
+  - Construye el `DiffSource` desde el id sin pasar por el grafo: el commit se resuelve con `rev-parse`, y su padre, o el `base` y `untracked` del stash, se leen con `DetailReader`.
+  - Si el objeto no existe, sale un diálogo: "La revisión de a1b2c3d4 ya no se puede abrir: el commit no existe" con "Terminarla" y "Cancelar".
+- **Terminar todas:** un diálogo de confirmación del Kit. Solo afecta al repo de la pestaña.
+
+## Decisiones de tests
+
+Las del MVP y de los PRD 01 y 02, más:
+
+- **Modelo** (`ramal-core/tests/review.rs`), con tests de tabla:
+  - clave de commit, de stash y de comparación en los dos sentidos;
+  - marcar, desmarcar, último visto y pendientes con renombrados e inversión;
+  - ficheros que desaparecen o aparecen;
+  - `is_done`, Deshacer y purga a 89 y 91 días.
+- **Persistencia** (`ramal-core/tests/state.rs`): ida y vuelta de `RepoState::reviews`, y que un `state.json` sin `reviews` se sigue leyendo.
+- **UI** (`ramal-ui/tests/review.rs`, con `TestRepo` y el `TestAppContext` de gpui):
+  - empezar desde el detalle, la comparación y la vista de diff;
+  - el botón no sale con los cambios sin confirmar;
+  - pulsar marca;
+  - la casilla pliega;
+  - Alt+R salta al siguiente;
+  - fin automático y Deshacer;
+  - Retomar con el commit fuera de lo cargado y con un commit que ya no existe;
+  - Terminar todas;
+  - una vista abierta se entera de lo que se hace desde la paleta.
+- **Registro de acciones:** los comandos nuevos tienen etiqueta en los dos idiomas y no hay atajos repetidos en un mismo contexto.
+- **Lo visual:** en la [lista de prueba manual](../prueba-manual.md), sección "Fase 3 (v0.4), solo Windows". Cada corte añade su parte.
+
+**Hecho de un corte:** como en el PRD 02:
+- tests exigidos en verde;
+- CI de la PR en verde;
+- criterios de aceptación cumplidos;
+- si toca UI, su parte de la lista de prueba manual pasada en Windows.
+
+## Fuera de alcance
+
+- Revisar los cambios sin confirmar, solos o en una comparación.
+- Marcar ficheros al hacer scroll.
+- Comentarios o anotaciones de texto en los ficheros o las líneas, y publicar nada en un proveedor (GitHub, GitLab…).
+- Marcar revisadas partes de un fichero (hunks o líneas).
+- Compartir revisiones entre máquinas o usuarios, o exportarlas.
+- Virtualizar la lista de ficheros de la vista de diff. Hoy no lo está; si un commit con miles de ficheros va lento, se abre aparte.
+- Persistir las opciones de diff por repo y demás ajustes del repo: Fase 4 ([PRD 04](04-configuracion-e-integraciones.md)).
+- Instaladores y validación en macOS y Linux.
+
+## Notas
+
+### Plan de cortes de la v0.4
+
+Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **Fase 3: revisión de código**. No hay corte 0: GPUI Kit 1.0.0 sigue siendo la última versión. El corte 1 va primero; luego, el 2 y el 3 pueden ir en paralelo.
+
+| # | Corte | Historias | Depende de |
+|---|---|---|---|
+| [1](https://github.com/fcohermoso/ramal/issues/129) | **Revisión en el detalle:**<br>• modelo `ramal-core::review` y `RepoState::reviews`, con purga<br>• empezar y terminar en el detalle y la comparación<br>• negrita y ojo en el detalle<br>• marcar al pulsar, ver y abrir, y menú de fichero<br>• fin automático con Deshacer | 1–6, 8, 9, 16 | — |
+| [2](https://github.com/fcohermoso/ramal/issues/130) | **Revisión en la vista de diff:**<br>• botón y contador en la barra<br>• casilla en la cabecera con plegado<br>• negrita y ojo en la lista<br>• Alt+R y Alt+↑/↓ | 1, 2, 6, 7, 9, 10 | 1 |
+| [3](https://github.com/fcohermoso/ramal/issues/131) | **Varias revisiones:**<br>• Retomar, Terminar una y Terminar todas en la paleta<br>• icono en el grafo<br>• vistas abiertas al día | 11–15 | 1 |
+| [4](https://github.com/fcohermoso/ramal/issues/132) | **Validación y v0.4.0:** pasada de la lista de prueba manual en Windows y publicación. | — | 1–3 |
