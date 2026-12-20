@@ -22,13 +22,13 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-packager --version $env:PACKAGER_VERSION --locked
       - run: cargo packager --release -p ramal
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ramal-windows-x64
           path: target/packager/*-setup.exe
@@ -71,13 +71,13 @@ jobs:
     if: false
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-packager --version "$PACKAGER_VERSION" --locked
       - run: cargo packager --release -p ramal
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ramal-macos-arm64
           path: target/packager/*.dmg
