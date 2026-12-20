@@ -69,11 +69,17 @@ impl RepoView {
         let root = self.session.as_ref()?.repo().root().to_path_buf();
         let path = absolute_path(&root, &t.path);
         match command {
-            Command::ViewFileAtRevision => self.view_file(&t, window, cx),
+            Command::ViewFileAtRevision => {
+                // Viewing or opening a file reviews it (PRD 03, story 6).
+                self.review_mark(&t.path, window, cx);
+                self.view_file(&t, window, cx);
+            }
             Command::DiffFileWithWorking => {
                 let rev = t.rev?;
                 let hash = rev.to_string();
                 let title = tr!("file_menu.diff_title", path = t.path, commit = short(&hash));
+                // Only the last viewed (PRD 03, story 6).
+                self.review_viewed(&t.path, cx);
                 let source = DiffSource::Working {
                     rev,
                     path: t.path.clone(),
@@ -81,7 +87,12 @@ impl RepoView {
                 };
                 self.show_diff(source, t.path, window, cx);
             }
-            Command::OpenFile => cx.open_with_system(&path),
+            Command::OpenFile => {
+                self.review_mark(&t.path, window, cx);
+                cx.open_with_system(&path);
+            }
+            Command::MarkFileReviewed => self.review_mark(&t.path, window, cx),
+            Command::MarkFileNotReviewed => self.review_unmark(&t.path, cx),
             Command::ShowFileInFolder => cx.reveal_path(&path),
             Command::ResetFile => {
                 return Some(Ask::ResetFile {

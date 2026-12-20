@@ -306,3 +306,43 @@ fn squash_no_commit_and_record_origin_start_unticked_and_are_remembered() {
     f.save(&state).unwrap();
     assert_eq!(f.load().dialogs, state.dialogs);
 }
+
+#[test]
+fn reviews_are_remembered_per_repo_and_an_older_file_has_none() {
+    use ramal_core::review::{EXPIRY_SECS, Review, ReviewId};
+    use ramal_git::ObjectId;
+    // PRD 03: a state written before has no reviews.
+    let s: RepoState = serde_json::from_str(r#"{"hide_remotes": true}"#).unwrap();
+    assert!(s.reviews.is_empty());
+
+    let hash = |c: &str| ObjectId::from_hex(c.repeat(40).as_bytes()).unwrap();
+    let now = 200 * 24 * 60 * 60;
+    let files = ["a.txt".to_string(), "b.txt".to_string()];
+    let mut commit = Review::start(ReviewId::Commit(hash("a")), &files, vec!["s".into()], now);
+    commit.mark("a.txt", now);
+    let compare = Review::start(
+        ReviewId::Compare {
+            from: hash("c"),
+            to: hash("b"),
+        },
+        &files,
+        vec!["one".into(), "two".into()],
+        now - EXPIRY_SECS - 1,
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    let mut state = AppState::default();
+    let repo = state.repo_mut(Path::new("/repos/a"));
+    for r in [commit.clone(), compare.clone()] {
+        repo.reviews.insert(r.key(), r);
+    }
+    f.save(&state).unwrap();
+    let mut loaded = f.load();
+    assert_eq!(loaded, state);
+
+    // The purge at startup drops the old one only.
+    assert_eq!(loaded.purge_reviews(now), 1);
+    let left = &loaded.repo(Path::new("/repos/a")).unwrap().reviews;
+    assert_eq!(left.values().cloned().collect::<Vec<_>>(), [commit]);
+}

@@ -86,6 +86,8 @@ impl RepoView {
                 if let Some(open) = v.open.as_mut().filter(|o| o.target == target) {
                     open.set_loaded(loaded);
                     v.build_message(cx);
+                    // Opening a commit under review is activity (PRD 03).
+                    v.touch_review(cx);
                     cx.notify();
                 }
             });

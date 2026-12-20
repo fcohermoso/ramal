@@ -222,6 +222,9 @@ commands! {
     ResetFile: File, "file_menu.reset", ["reset", "restore", "file"];
     CopyFileRelativePath: File, "file_menu.copy_relative", ["copy", "path", "relative"];
     CopyFileAbsolutePath: File, "file_menu.copy_absolute", ["copy", "path", "absolute"];
+    // The code review of where the menu opened (PRD 03, story 8).
+    MarkFileReviewed: File, "file_menu.mark_reviewed", ["review", "reviewed", "mark", "done"];
+    MarkFileNotReviewed: File, "file_menu.mark_not_reviewed", ["review", "pending", "unmark"];
     // The operation in progress.
     ContinueOperation: Operation, "operation.continue", ["continue"];
     ContinueWithMessage: Operation, "operation.continue_message", ["continue", "message", "reword", "amend"];
@@ -324,6 +327,8 @@ impl Command {
                 | CompareWithUncommitted
                 | ViewFileAtRevision
                 | DiffFileWithWorking
+                | MarkFileReviewed
+                | MarkFileNotReviewed
         )
     }
 
@@ -492,6 +497,19 @@ pub struct Facts {
     pub uncommitted_row: bool,
     /// The file whose menu opened last (story 39).
     pub file: Option<FileFacts>,
+    /// The code review of the detail, the comparison or the diff view
+    /// shown (PRD 03).
+    pub review: ReviewFacts,
+}
+
+/// What the commands need to know of the code review shown (PRD 03).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReviewFacts {
+    /// One is under way.
+    pub active: bool,
+    /// Whether the file whose menu opened last is reviewed; `None` when it
+    /// is not part of the review.
+    pub file_reviewed: Option<bool>,
 }
 
 /// What the menu of a file needs to know of it (PRD 02, stories 39-41).
@@ -584,6 +602,9 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         OpenFile | ShowFileInFolder | CopyFileRelativePath | CopyFileAbsolutePath => {
             facts.file.is_some()
         }
+        // Only while a review is under way, as the file is (story 8).
+        MarkFileReviewed => facts.file.is_some() && facts.review.file_reviewed == Some(false),
+        MarkFileNotReviewed => facts.file.is_some() && facts.review.file_reviewed == Some(true),
         ContinueOperation => facts.operation.is_some() && !facts.abort_only,
         ContinueWithMessage => facts.operation.is_some() && facts.reword,
         AbortOperation => facts.operation.is_some(),
@@ -774,9 +795,13 @@ impl RowMenu {
                 C(CopyStashName),
                 C(CopyStashHash),
             ],
-            // Left out in the uncommitted changes, where there is no
-            // revision (story 39).
             RowMenu::File => &[
+                // Only during a review (PRD 03, story 8).
+                IfApplicable(MarkFileReviewed),
+                IfApplicable(MarkFileNotReviewed),
+                Separator,
+                // Left out in the uncommitted changes, where there is no
+                // revision (story 39).
                 IfApplicable(ViewFileAtRevision),
                 IfApplicable(DiffFileWithWorking),
                 Separator,

@@ -656,6 +656,8 @@ file_menu:
   reset: "Reset del fichero a esta revisión…"
   copy_relative: "Copiar ruta relativa"
   copy_absolute: "Copiar ruta absoluta"
+  mark_reviewed: "Marcar como revisado"
+  mark_not_reviewed: "Marcar como no revisado"
   not_in_revision: "El fichero no existe en esta revisión"
   not_in_worktree: "El fichero ya no existe en el directorio de trabajo"
   reset_ask: "Reset de %{path} a %{commit}. Se perderán los cambios sin confirmar de %{path}."
@@ -667,3 +669,15 @@ file_view:
   title: "%{path} en %{commit}"
   binary: "Fichero binario (%{size})"
   too_large: "El fichero ocupa %{size}: no se carga porque pasa de 5 MB"
+
+# La revisión de código en el detalle y la comparación (PRD 03).
+review:
+  start: "Empezar revisión"
+  progress: "Revisión: %{done} de %{total}"
+  end: "Terminar"
+  end_hint: "Terminar la revisión"
+  done:
+    one: "Revisión terminada: %{count} fichero"
+    other: "Revisión terminada: %{count} ficheros"
+  undo: "Deshacer"
+  last_viewed: "Último visto"

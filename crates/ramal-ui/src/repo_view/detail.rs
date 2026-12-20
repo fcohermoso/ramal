@@ -13,7 +13,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ramal_core::CommitDetail;
@@ -21,6 +21,7 @@ use ramal_core::message::{MessageFormat, shown_text, spans};
 use ramal_git::{ChangeKind, ChangedFile, Lines, ObjectId, Signature};
 
 use super::RepoView;
+use super::review::ReviewMarks;
 use crate::commands::Command;
 use crate::file_tree::{FileTree, TreeRow, list_rows};
 use crate::file_view::FileTarget;
@@ -496,18 +497,25 @@ impl RepoView {
                 .into_any_element();
         }
         let list = self.config.presentation.files == FileView::List;
+        let marks = self.review_marks();
         let group = |tree: &FileTree,
                      files: &[ChangedFile],
-                     key: &'static str,
+                     group: &'static str,
                      rev: Option<ObjectId>,
                      cx: &mut Context<Self>| {
+            let at = Place {
+                group,
+                rev,
+                marks: marks.as_ref(),
+            };
             if list {
-                self.render_list(files, key, rev, cx)
+                self.render_list(files, at, cx)
             } else {
-                self.render_tree(tree, files, g.collapsed, key, rev, cx)
+                self.render_tree(tree, files, g.collapsed, at, cx)
             }
         };
         v_flex()
+            .children(self.render_review_line(cx))
             .child(self.render_files_header(list, cx))
             .child(group(tree, files, g.group, g.rev, cx))
             .when_some(untracked, |d, (tree, files)| {
@@ -531,11 +539,11 @@ impl RepoView {
         tree: &FileTree,
         files: &[ChangedFile],
         collapsed: &HashSet<String>,
-        group: &'static str,
-        rev: Option<ObjectId>,
+        at: Place<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
+        let group = at.group;
         let collapsed: HashSet<String> = collapsed
             .iter()
             .filter_map(|k| k.strip_prefix(group))
@@ -554,6 +562,10 @@ impl RepoView {
                         added,
                         deleted,
                     } => line
+                        // Bold with a file pending inside (PRD 03, story 2).
+                        .when(at.marks.is_some_and(|m| m.folder_pending(&path)), |d| {
+                            d.font_weight(FontWeight::BOLD)
+                        })
                         .id(SharedString::from(format!("{group}folder:{path}")))
                         .test_support()
                         .pl(px(depth as f32 * 14.))
@@ -575,14 +587,9 @@ impl RepoView {
                                 .then(|| counts(&theme, Lines::Counted { added, deleted })),
                         )
                         .into_any_element(),
-                    TreeRow::File { file, name, depth } => self.render_file(
-                        &files[file],
-                        None,
-                        name,
-                        depth as f32 * 14. + 10.,
-                        (group, rev),
-                        cx,
-                    ),
+                    TreeRow::File { file, name, depth } => {
+                        self.render_file(&files[file], None, name, depth as f32 * 14. + 10., at, cx)
+                    }
                 }
             }))
             .into_any_element()
@@ -599,10 +606,15 @@ impl RepoView {
         folder: Option<String>,
         name: String,
         indent: f32,
-        (group, rev): (&'static str, Option<ObjectId>),
+        at: Place<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
+        let (group, rev) = (at.group, at.rev);
+        let pending = at.marks.is_some_and(|m| m.pending.contains(&f.path));
+        let viewed = at
+            .marks
+            .is_some_and(|m| m.last_viewed.as_deref() == Some(f.path.as_str()));
         let (letter, colour) = match f.kind {
             ChangeKind::Added => ("A", theme.success),
             ChangeKind::Modified => ("M", theme.warning),
@@ -628,6 +640,8 @@ impl RepoView {
             .cursor_pointer()
             .hover(|d| d.bg(theme.list_hover))
             .on_click(cx.listener(move |this, _, window, cx| {
+                // A click reviews it (PRD 03, story 6).
+                this.review_mark(&path, window, cx);
                 this.open_diff(path.clone(), window, cx);
             }))
             .pl(px(indent))
@@ -643,7 +657,28 @@ impl RepoView {
                             .text_color(theme.muted_foreground)
                             .child(d)
                     }))
-                    .child(div().min_w_0().truncate().child(shown)),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .when(pending, |d| d.font_weight(FontWeight::BOLD))
+                            .child(shown),
+                    )
+                    // The last viewed (PRD 03, story 9).
+                    .when(viewed, |d| {
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("{group}viewed:{}", f.path)))
+                                .test_support()
+                                .flex_none()
+                                .pl_1()
+                                .text_color(theme.muted_foreground)
+                                .child(Icon::new(IconName::Eye).xsmall())
+                                .tooltip(|window, cx| {
+                                    Tooltip::new(tr!("review.last_viewed")).build(window, cx)
+                                }),
+                        )
+                    }),
             )
             .child(counts(&theme, f.lines))
             .context_menu(move |menu, _, cx| {
@@ -656,14 +691,13 @@ impl RepoView {
     fn render_list(
         &self,
         files: &[ChangedFile],
-        group: &'static str,
-        rev: Option<ObjectId>,
+        at: Place<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         v_flex()
             .children(list_rows(files).into_iter().map(|r| {
                 let folder = (!r.folder.is_empty()).then_some(r.folder);
-                self.render_file(&files[r.file], folder, r.name, 10., (group, rev), cx)
+                self.render_file(&files[r.file], folder, r.name, 10., at, cx)
             }))
             .into_any_element()
     }
@@ -712,6 +746,15 @@ impl RepoView {
             ))
             .into_any_element()
     }
+}
+
+/// Where a file is drawn: its group, the revision of its menu and the
+/// marks of the review (PRD 03).
+#[derive(Clone, Copy)]
+struct Place<'a> {
+    group: &'static str,
+    rev: Option<ObjectId>,
+    marks: Option<&'a ReviewMarks>,
 }
 
 /// The group of the untracked files of a stash.

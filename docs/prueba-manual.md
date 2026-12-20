@@ -236,6 +236,20 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 
 Cada corte del [PRD 03](prd/03-revision-de-codigo.md) añade aquí su parte.
 
+- [ ] **Revisión en el detalle** (corte 1, [#129](https://github.com/fcohermoso/ramal/issues/129)). Prepara un repo con un commit que cambie varios ficheros en carpetas (`src/a.rs`, `src/ui/b.rs`, `c.txt`), otro que renombre uno, un stash con un fichero sin seguimiento y algún cambio sin confirmar.
+  - [ ] En el detalle del commit sale "Empezar revisión" encima de "Ficheros". Al pulsarlo pasa a "Revisión: 0 de 3 · Terminar" y todos los ficheros y sus carpetas salen en negrita, en árbol y en lista.
+  - [ ] Pulsar `src/a.rs` abre la vista de diff con él a la vista. Al volver (Esc), `src/a.rs` ya no está en negrita, tiene el ojo detrás (tooltip "Último visto") y el contador dice "1 de 3". La carpeta `src` sigue en negrita mientras quede `src/ui/b.rs`.
+  - [ ] Menú de fichero con la revisión en curso: arriba "Marcar como revisado" o "Marcar como no revisado", según el fichero. Sin revisión no sale ninguno de los dos.
+  - [ ] "Ver el fichero en esta revisión" y "Abrir" lo marcan. "Diff con el fichero de trabajo" solo le pone el ojo, sin quitar la negrita.
+  - [ ] Al marcar el último pendiente: la revisión termina sola, vuelve "Empezar revisión" y sale el aviso "Revisión terminada: 3 ficheros" con "Deshacer". Deshacer la deja como antes de ese marcado. Sin pulsarlo, el aviso se va solo a los 8 s.
+  - [ ] "Terminar" la acaba sin preguntar: sin negritas ni ojo.
+  - [ ] La revisión sigue ahí al cerrar el detalle, al ir a otro commit y volver, al cerrar la pestaña y abrirla, y al cerrar Ramal y abrirlo.
+  - [ ] Stash: el detalle tiene el botón, y la revisión incluye los ficheros sin seguimiento del grupo aparte.
+  - [ ] Comparación (Ctrl+clic en otra fila): el botón sale sobre la lista de ficheros de la comparación. Tras marcar el fichero renombrado, ⇄ muestra la misma revisión con el mismo contador, y el renombrado sigue revisado con su otro nombre. Comparar las mismas dos filas empezando por la otra también la encuentra.
+  - [ ] Con la fila de cambios sin confirmar, sola o en una comparación, no sale el botón.
+  - [ ] En `%APPDATA%\Ramal\state.json` hay `reviews` dentro del repo; cambiando a mano el `last_active` de una a hace más de 90 días, desaparece al abrir Ramal.
+  - [ ] Textos en español completos (botón, contador, tooltip, menú y aviso).
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

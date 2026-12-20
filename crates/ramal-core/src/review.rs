@@ -1,0 +1,218 @@
+//! The code review (PRD 03, ADR 0007): which files of a commit, a stash or a
+//! comparison are left to review. Plain data without gpui, kept in
+//! `state.json` inside the [`RepoState`](crate::state::RepoState) of each
+//! repo.
+//!
+//! What is kept are the files reviewed, not the pending ones: the pending
+//! ones are the files of the diff less the reviewed ones. A file is named
+//! by its path on the new side of when the review started.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use ramal_git::ObjectId;
+use serde::{Deserialize, Serialize};
+
+/// A review without activity for this long goes away when Ramal starts
+/// (PRD 03, story 16).
+pub const EXPIRY_SECS: u64 = 90 * 24 * 60 * 60;
+
+/// What a review is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewId {
+    /// A commit or a stash.
+    Commit(#[serde(with = "hex")] ObjectId),
+    /// A comparison, with its ends as they were when it started: A→B, B→A
+    /// and ⇄ are the same review.
+    Compare {
+        #[serde(with = "hex")]
+        from: ObjectId,
+        #[serde(with = "hex")]
+        to: ObjectId,
+    },
+}
+
+impl ReviewId {
+    /// Its key in [`RepoState::reviews`](crate::state::RepoState): the full
+    /// hash, or `<lower>..<higher>` for a comparison, so that both ways
+    /// give the same key.
+    pub fn key(&self) -> String {
+        match self {
+            ReviewId::Commit(id) => id.to_string(),
+            ReviewId::Compare { from, to } => {
+                let (a, b) = if from <= to { (from, to) } else { (to, from) };
+                format!("{a}..{b}")
+            }
+        }
+    }
+
+    /// Whether a comparison seen now from `from` goes the other way round
+    /// from how this review started: its renamed files are then found by
+    /// their other path.
+    pub fn inverted(&self, from: ObjectId) -> bool {
+        matches!(self, ReviewId::Compare { from: f, .. } if *f != from)
+    }
+}
+
+/// The path of a changed file in a review: the path on the new side, or
+/// the old one of a rename when the comparison is seen inverted.
+pub fn review_path<'a>(path: &'a str, old_path: Option<&'a str>, inverted: bool) -> &'a str {
+    match old_path {
+        Some(old) if inverted => old,
+        _ => path,
+    }
+}
+
+/// A review under way.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Review {
+    pub id: ReviewId,
+    /// The files when it started, or when the list was last seen to
+    /// change: "3 of 12" without reading git.
+    pub total: usize,
+    pub reviewed: BTreeSet<String>,
+    /// The last file clicked, opened or marked.
+    #[serde(default)]
+    pub last_viewed: Option<String>,
+    /// Seconds since the Unix epoch.
+    pub last_active: u64,
+    /// The subject of the commit, or both of a comparison, to list it
+    /// without reading git.
+    #[serde(default)]
+    pub subjects: Vec<String>,
+}
+
+impl Review {
+    /// A review of `files` with none of them reviewed yet.
+    pub fn start(id: ReviewId, files: &[String], subjects: Vec<String>, now: u64) -> Self {
+        Self {
+            id,
+            total: files.len(),
+            reviewed: BTreeSet::new(),
+            last_viewed: None,
+            last_active: now,
+            subjects,
+        }
+    }
+
+    pub fn key(&self) -> String {
+        self.id.key()
+    }
+
+    /// `path` is reviewed, and the last one seen.
+    pub fn mark(&mut self, path: &str, now: u64) {
+        self.reviewed.insert(path.to_string());
+        self.viewed(path, now);
+    }
+
+    /// `path` is pending again, and the last one seen.
+    pub fn unmark(&mut self, path: &str, now: u64) {
+        self.reviewed.remove(path);
+        self.viewed(path, now);
+    }
+
+    /// `path` was seen without marking it ("Diff with Working File").
+    pub fn viewed(&mut self, path: &str, now: u64) {
+        self.last_viewed = Some(path.to_string());
+        self.touch(now);
+    }
+
+    /// Something showing the review opened: it counts as activity.
+    pub fn touch(&mut self, now: u64) {
+        self.last_active = now;
+    }
+
+    pub fn is_reviewed(&self, path: &str) -> bool {
+        self.reviewed.contains(path)
+    }
+
+    /// The files of the diff not reviewed yet, in their order. A reviewed
+    /// file no longer in the diff does not count.
+    pub fn pending<'a>(&self, files: &'a [String]) -> Vec<&'a str> {
+        files
+            .iter()
+            .map(String::as_str)
+            .filter(|f| !self.is_reviewed(f))
+            .collect()
+    }
+
+    /// No file of the diff is left to review.
+    pub fn is_done(&self, files: &[String]) -> bool {
+        files.iter().all(|f| self.is_reviewed(f))
+    }
+
+    /// "n of m" for the files of the diff.
+    pub fn progress(&self, files: &[String]) -> (usize, usize) {
+        let done = files.iter().filter(|f| self.is_reviewed(f)).count();
+        (done, files.len())
+    }
+
+    /// The total follows the list of files when it changes. Whether it did.
+    pub fn sync_total(&mut self, files: &[String]) -> bool {
+        let changed = self.total != files.len();
+        self.total = files.len();
+        changed
+    }
+
+    /// Without activity for longer than [`EXPIRY_SECS`] at `now`.
+    pub fn expired(&self, now: u64) -> bool {
+        now.saturating_sub(self.last_active) > EXPIRY_SECS
+    }
+}
+
+/// Marks `path` in the review of `key` and, when nothing is left pending
+/// in `files`, ends it (story 4). Then it returns the review as it was
+/// before this mark, which [`undo`] puts back.
+pub fn mark_file(
+    reviews: &mut BTreeMap<String, Review>,
+    key: &str,
+    path: &str,
+    files: &[String],
+    now: u64,
+) -> Option<Review> {
+    let review = reviews.get_mut(key)?;
+    let before = review.clone();
+    review.mark(path, now);
+    if !review.is_done(files) {
+        return None;
+    }
+    reviews.remove(key);
+    Some(before)
+}
+
+/// Puts back a review that [`mark_file`] ended ("Undo").
+pub fn undo(reviews: &mut BTreeMap<String, Review>, before: Review) {
+    reviews.insert(before.key(), before);
+}
+
+/// Removes the reviews without activity for longer than [`EXPIRY_SECS`]
+/// (story 16). How many went.
+pub fn purge(reviews: &mut BTreeMap<String, Review>, now: u64) -> usize {
+    let before = reviews.len();
+    reviews.retain(|_, r| !r.expired(now));
+    before - reviews.len()
+}
+
+/// Now, in seconds since the Unix epoch.
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// An [`ObjectId`] as its full hash in `state.json`.
+mod hex {
+    use ramal_git::ObjectId;
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(id: &ObjectId, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&id.to_string())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<ObjectId, D::Error> {
+        let text = String::deserialize(d)?;
+        ObjectId::from_hex(text.as_bytes()).ok_or_else(|| D::Error::custom("not a hash"))
+    }
+}
