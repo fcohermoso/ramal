@@ -69,7 +69,15 @@ impl Git {
         if let Some(repo) = repo {
             cmd.arg("-C").arg(repo);
         }
-        cmd.args(["--no-pager", "-c", "color.ui=never"]);
+        // log.showSignature=true puts gpg's output before any --format of
+        // log and show, and nothing of Ramal parses that; %G? still works.
+        cmd.args([
+            "--no-pager",
+            "-c",
+            "color.ui=never",
+            "-c",
+            "log.showSignature=false",
+        ]);
         cmd
     }
 
