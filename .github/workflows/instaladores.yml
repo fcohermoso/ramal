@@ -47,7 +47,8 @@ jobs:
           $dir = "$env:LOCALAPPDATA\Ramal"
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ramal'
           Assert (Test-Path "$dir\ramal.exe") 'se instala en la carpeta del usuario'
-          Assert ((Get-Content -Raw "$dir\THIRD-PARTY-NOTICES.txt") -match 'Carlos Cuesta') 'lleva el aviso de terceros (gitmoji)'
+          $notices = Get-Content -Raw "$dir\THIRD-PARTY-NOTICES.txt"
+          Assert ($notices -match 'Carlos Cuesta' -and $notices -match '- gpui ') 'lleva el aviso de terceros (gitmoji y crates)'
           Assert (Test-Path $key) 'sale en Aplicaciones instaladas'
           $link = { Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu" -Recurse -Filter Ramal.lnk }
           Assert (& $link) 'tiene acceso directo en el menú Inicio'

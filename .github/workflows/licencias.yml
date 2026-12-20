@@ -1,0 +1,49 @@
+# THIRD-PARTY-NOTICES.txt, que el instalador deja junto a ramal.exe, debe
+# coincidir con lo que genera cargo-about a partir de Cargo.lock, about.toml y
+# about.hbs. Corre solo cuando cambia alguno de ellos.
+name: Licencias
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - "**/Cargo.toml"
+      - about.toml
+      - about.hbs
+      - THIRD-PARTY-NOTICES.txt
+      - crates/ramal-core/assets/LICENSE-gitmoji
+      - .github/workflows/licencias.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - "**/Cargo.toml"
+      - about.toml
+      - about.hbs
+      - THIRD-PARTY-NOTICES.txt
+      - crates/ramal-core/assets/LICENSE-gitmoji
+      - .github/workflows/licencias.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  aviso-de-terceros:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: THIRD-PARTY-NOTICES.txt al día
+        run: |
+          cargo about generate --locked --manifest-path crates/ramal/Cargo.toml about.hbs -o THIRD-PARTY-NOTICES.txt
+          git diff --exit-code -- THIRD-PARTY-NOTICES.txt || {
+            echo "::error::THIRD-PARTY-NOTICES.txt no está al día: genéralo con cargo about (ver about.hbs)."
+            exit 1
+          }

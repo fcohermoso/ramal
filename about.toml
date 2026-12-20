@@ -1,0 +1,20 @@
+# The licenses of what ships inside ramal.exe, for THIRD-PARTY-NOTICES.txt
+# (`cargo about generate`, see about.hbs). All permissive; MPL-2.0 only
+# asks to say where the source is, and crates.io has it.
+accepted = [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Ramal's own crates (publish = false) are under LICENSE.
+private = { ignore = true }
