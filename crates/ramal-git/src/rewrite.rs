@@ -9,6 +9,34 @@ use crate::{GitError, ParseError, Repo};
 
 /// Where Ramal writes the list of a rebase for `ramal --rebase-todo`.
 const TODO_FILE: &str = "RAMAL_TODO";
+/// Where Ramal writes a new message for `git commit-tree -F`; it is
+/// removed once the commit is made.
+const COMMIT_MESSAGE_FILE: &str = "RAMAL_COMMITMSG";
+
+/// A commit of the range of an interactive rebase, as its editor shows it
+/// and as `commit-tree` needs it to give it another message (ADR 0006).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RebaseCommit {
+    /// The full hash.
+    pub hash: String,
+    pub parents: Vec<String>,
+    /// As written in the commit, without the mailmap.
+    pub author_name: String,
+    pub author_email: String,
+    /// Seconds since the epoch.
+    pub author_time: i64,
+    /// Git's raw date (`1700000000 +0100`), for `GIT_AUTHOR_DATE`.
+    pub author_date: String,
+    /// The whole message, as git keeps it.
+    pub message: String,
+}
+
+impl RebaseCommit {
+    /// The first line of the message.
+    pub fn subject(&self) -> &str {
+        self.message.lines().next().unwrap_or_default()
+    }
+}
 
 /// What the rebase dialog needs to know before it lets the rebase run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,6 +171,73 @@ impl Repo {
             rewritten: after.len(),
             todo,
         }))
+    }
+
+    /// The commits of `<onto>..HEAD`, oldest first, as the list of an
+    /// interactive rebase has them. Blocks on git.
+    pub fn rebase_commits(&self, onto: &str) -> Result<Vec<RebaseCommit>, GitError> {
+        let out = self.output(&[
+            "log",
+            "--reverse",
+            "--no-show-signature",
+            "--date=raw",
+            "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%ad%x00%B%x00%x1e",
+            &format!("{onto}..HEAD"),
+            "--",
+        ])?;
+        let text = String::from_utf8_lossy(&out);
+        text.split('\x1e')
+            .map(|r| r.trim_start_matches('\n'))
+            .filter(|r| !r.is_empty())
+            .map(|r| {
+                let f: Vec<&str> = r.split('\0').collect();
+                let [hash, parents, name, email, time, date, message, ..] = f[..] else {
+                    return Err(ParseError::new("log", r.as_bytes()).into());
+                };
+                Ok(RebaseCommit {
+                    hash: hash.to_string(),
+                    parents: parents.split_whitespace().map(str::to_string).collect(),
+                    author_name: name.to_string(),
+                    author_email: email.to_string(),
+                    author_time: time
+                        .parse()
+                        .map_err(|_| ParseError::new("log %at", time.as_bytes()))?,
+                    author_date: date.to_string(),
+                    message: message.to_string(),
+                })
+            })
+            .collect()
+    }
+
+    /// A copy of `commit` with `message`: the same tree, parents, author
+    /// and author date (`git commit-tree`, ADR 0006). The message is kept
+    /// as it is, lines that start with `#` included. Returns the new hash.
+    /// Blocks on git.
+    pub fn recommit(&self, commit: &RebaseCommit, message: &str) -> Result<String, GitError> {
+        let (git_dir, _) = self.git_dirs()?;
+        let file = git_dir.join(COMMIT_MESSAGE_FILE);
+        std::fs::write(&file, message).map_err(|e| GitError::Spawn {
+            command: format!("write {}", file.display()),
+            source: e,
+        })?;
+        let mut cmd = self.git().command(Some(self.root()));
+        cmd.args(["commit-tree", &format!("{}^{{tree}}", commit.hash)]);
+        for p in &commit.parents {
+            cmd.args(["-p", p]);
+        }
+        cmd.arg("-F")
+            .arg(&file)
+            .env("GIT_AUTHOR_NAME", &commit.author_name)
+            .env("GIT_AUTHOR_EMAIL", &commit.author_email)
+            .env("GIT_AUTHOR_DATE", format!("@{}", commit.author_date));
+        let out = self.git().run(cmd);
+        let _ = std::fs::remove_file(&file);
+        let out = out?;
+        let hash = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if hash.is_empty() {
+            return Err(ParseError::new("commit-tree", &out.stdout).into());
+        }
+        Ok(hash)
     }
 
     /// Writes the list of a rebase where git can read it

@@ -17,6 +17,7 @@ pub mod message_text;
 pub mod pager;
 pub mod palette;
 mod preferences;
+mod rebase_editor;
 mod repo_view;
 mod workspace;
 
@@ -30,6 +31,7 @@ use ramal_core::state::StateFile;
 
 pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
 pub use file_view::{FileTarget, FileView, FileViewEvent};
+pub use rebase_editor::{RebaseEditor, RebaseEditorEvent};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
 pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 
@@ -44,6 +46,7 @@ pub use menus::menus;
 /// The shortcuts and menus of Ramal. Called once at startup (and by tests).
 pub fn init(cx: &mut App) {
     menus::init(cx);
+    rebase_editor::init(cx);
 }
 
 /// Opens the Ramal window: the tabs of the last session, plus `paths`.

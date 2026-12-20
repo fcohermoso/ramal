@@ -4,7 +4,7 @@
 
 use gpui_kit::component::menu::PopupMenu;
 use ramal_core::LogOrder;
-use ramal_git::{Action, SyncState};
+use ramal_git::{Action, OperationKind, SyncState};
 
 use super::actions::{Ask, MenuCommit};
 use super::remote::RemoteMenu;
@@ -384,6 +384,11 @@ impl RepoView {
             // The operation in progress.
             (Command::ContinueOperation | Command::SkipOperation, _) => {
                 if let Some(kind) = self.blocked() {
+                    // The exact message of the commit (corte 11).
+                    if command == Command::ContinueOperation && kind == OperationKind::Rebase {
+                        self.continue_rebase(cx);
+                        return;
+                    }
                     let action = if command == Command::ContinueOperation {
                         Action::Continue { kind }
                     } else {

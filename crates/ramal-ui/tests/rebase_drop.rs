@@ -83,8 +83,8 @@ fn a_rebase_onto_a_branch_remembers_ignore_date_in_the_repo(cx: &mut TestAppCont
     act(cx, &o, |w, cx| {
         assert_eq!(w.find("rebase-ignore-date").checked(), Some(false));
         assert!(w.try_find("rebase-ignore-date-note").is_some());
-        // Remembered, but not yet (corte 11).
-        assert_eq!(w.find("rebase-interactive").disabled(), Some(true));
+        // Launch Interactive is up to the person (corte 11).
+        assert_ne!(w.find("rebase-interactive").disabled(), Some(true));
         assert!(w.try_find("rebase-merges").is_none());
         assert_ne!(w.find("dialog-ok").disabled(), Some(true));
         w.click("rebase-ignore-date", cx);
@@ -150,6 +150,7 @@ fn the_rebase_dialog_warns_of_merges_and_blocks_with_changes(cx: &mut TestAppCon
     act(cx, &o, |w, cx| {
         assert!(w.try_find("rebase-merges").is_some());
         assert_eq!(w.find("rebase-interactive").checked(), Some(false));
+        assert_eq!(w.find("rebase-interactive").disabled(), Some(true));
         assert!(w.try_find("rebase-uncommitted").is_none());
         // A merge is no reason not to rebase: it gets flattened.
         assert_ne!(w.find("dialog-ok").disabled(), Some(true));

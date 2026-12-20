@@ -13,6 +13,7 @@ pub mod instance;
 pub mod lineage;
 mod loader;
 pub mod message;
+pub mod rebase_list;
 pub mod rebase_todo;
 mod refresh;
 pub mod search;

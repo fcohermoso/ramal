@@ -172,6 +172,8 @@ pub(super) struct Dialog {
     pub(super) delete_too: Option<super::remote::DeleteToo>,
     /// What git said of a rebase or a Drop; `None` while it checks.
     pub(super) rewrite: Option<super::rebase::Rewriting>,
+    /// Launch Interactive Rebase, ticked or not (PRD 02, story 60).
+    pub(super) interactive: bool,
     focus: FocusHandle,
     _sub: Option<Subscription>,
 }
@@ -479,6 +481,7 @@ impl RepoView {
             textarea,
             delete_too,
             rewrite: None,
+            interactive: self.dialog_choices.rebase_interactive,
             focus,
             _sub: sub,
         });
@@ -601,6 +604,10 @@ impl RepoView {
                     cx.notify();
                 }
             }
+            return;
+        }
+        if Self::opens_rebase_list(&d) {
+            self.read_rebase_list(&d, window, cx);
             return;
         }
         if matches!(d.ask, Ask::Rebase { .. } | Ask::Drop { .. }) {

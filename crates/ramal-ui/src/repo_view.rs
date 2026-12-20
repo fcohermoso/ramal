@@ -269,6 +269,9 @@ pub struct RepoView {
     open: Option<OpenDetail>,
     /// The diff view, over the whole tab while it is open (corte 4).
     diff: Option<Entity<DiffView>>,
+    /// The editor of the list of an interactive rebase, over the whole tab
+    /// while it is open (PRD 02, story 61).
+    rebase_list: Option<rebase::Editing>,
     /// How the last diff was shown; the next one opens the same way.
     diff_prefs: DiffPrefs,
     _subscriptions: Vec<Subscription>,
@@ -380,6 +383,7 @@ impl RepoView {
             details: None,
             open: None,
             diff: None,
+            rebase_list: None,
             diff_prefs: DiffPrefs::default(),
             _subscriptions: Vec::new(),
             tz: TimeZone::system(),
@@ -1388,7 +1392,9 @@ impl Render for RepoView {
         let opened = self.session.is_some();
         // The detail at the bottom (PRD 02, story 31), once there are rows.
         let rows = self.history.as_ref().is_some_and(|h| !h.is_empty());
-        let covered = self.diff.is_some() || self.file_view.is_some();
+        // The diff view, a file view or the editor of the rebase list take
+        // the tab.
+        let covered = self.diff.is_some() || self.file_view.is_some() || self.rebase_list.is_some();
         let bottom = (opened && rows && !covered && self.error.is_none() && self.bottom())
             .then(|| self.render_bottom(cx));
         v_flex()
@@ -1483,6 +1489,7 @@ impl Render for RepoView {
             .when(self.file_view.is_none(), |d| {
                 d.when_some(self.diff.clone(), |d, diff| d.child(diff))
             })
+            .when_some(self.rebase_editor().cloned(), |d, e| d.child(e))
             .when(opened && !covered, |d| {
                 d.child(filters).children(finder).child(header).child(body)
             })

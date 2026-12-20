@@ -267,6 +267,10 @@ impl Repo {
         let text = match (op.kind, op.reword) {
             (OperationKind::Rebase, Some(Reword::Amend)) => self.message_of("HEAD")?,
             (OperationKind::Rebase, _) => {
+                // The commit's own message, `#` lines and all, when known.
+                if let Some(m) = self.rebase_stop_message()? {
+                    return Ok(m.trim_end().to_string() + "\n");
+                }
                 let message = read("rebase-merge/message");
                 if message.trim().is_empty() {
                     self.message_of("REBASE_HEAD")?
@@ -278,6 +282,59 @@ impl Repo {
             _ => read("MERGE_MSG"),
         };
         Ok(strip_comments(&text, self.comment_char()?))
+    }
+
+    /// The exact message the commit of a rebase stopped with something to
+    /// commit must get, when Ramal can tell (PRD 02, "Decidido en el corte
+    /// 11"): the one of the commit picked (`REBASE_HEAD`) in a `pick` or
+    /// `edit` that stopped on a conflict, or HEAD's in a chain of `fixup`
+    /// (HEAD is the commit they join). `None` otherwise (a `squash` or a
+    /// `fixup -C` in the chain, a `reword`, nothing staged, the old
+    /// backend): git's own message is used. Git's file of the message is
+    /// not used: newer git adds `# Conflicts:` to it, and the comments of a
+    /// chain, which `core.commentChar=auto` keeps when the message has
+    /// lines that start with `#`. Only the first word of the lines of
+    /// `done` is read, which is the same in every version. Blocks on git.
+    pub fn rebase_stop_message(&self) -> Result<Option<String>, GitError> {
+        let (git_dir, _) = self.git_dirs()?;
+        let Ok(done) = std::fs::read(git_dir.join("rebase-merge/done")) else {
+            return Ok(None);
+        };
+        if !self.index_differs()? {
+            return Ok(None);
+        }
+        let done = String::from_utf8_lossy(&done);
+        let mut lines = done
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .rev();
+        let words = |l: &str| -> (String, bool) {
+            let mut w = l.split_whitespace();
+            let verb = w.next().unwrap_or_default().to_string();
+            let flag = w.next().is_some_and(|a| a.starts_with('-'));
+            (verb, flag)
+        };
+        let Some((verb, flag)) = lines.next().map(words) else {
+            return Ok(None);
+        };
+        match verb.as_str() {
+            "pick" | "p" | "edit" | "e" if !flag => self.message_of("REBASE_HEAD").map(Some),
+            "fixup" | "f" if !flag => {
+                // Back to the commit the chain joins: only fixups between.
+                for (verb, flag) in lines.map(words) {
+                    match verb.as_str() {
+                        "fixup" | "f" if !flag => {}
+                        "pick" | "p" | "edit" | "e" | "reword" | "r" => {
+                            return self.message_of("HEAD").map(Some);
+                        }
+                        _ => return Ok(None),
+                    }
+                }
+                Ok(None)
+            }
+            _ => Ok(None),
+        }
     }
 
     /// The full message of `rev`.
