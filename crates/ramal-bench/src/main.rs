@@ -5,13 +5,14 @@
 //!
 //! Usage: ramal-bench [--commits N] [--seed S] [--repo PATH]
 //!                    [--no-commit-graph] [--budget-bytes B] [--keep]
+//!                    [--order date|author-date|topo] [--first-parent]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use ramal_core::{History, HistoryConfig, LoadEvent, RepoSession, memory_budget};
+use ramal_core::{History, HistoryConfig, LoadEvent, LogOrder, RepoSession, memory_budget};
 use ramal_git::{Git, Repo};
 use ramal_test_support::{TestRepo, generate_history};
 
@@ -22,6 +23,8 @@ struct Args {
     commit_graph: bool,
     budget: Option<usize>,
     keep: bool,
+    order: LogOrder,
+    first_parent: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -32,6 +35,8 @@ fn parse_args() -> Result<Args, String> {
         commit_graph: true,
         budget: None,
         keep: false,
+        order: LogOrder::Date,
+        first_parent: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -49,6 +54,15 @@ fn parse_args() -> Result<Args, String> {
             }
             "--no-commit-graph" => a.commit_graph = false,
             "--keep" => a.keep = true,
+            "--first-parent" => a.first_parent = true,
+            "--order" => {
+                a.order = match value()?.as_str() {
+                    "date" => LogOrder::Date,
+                    "author-date" => LogOrder::AuthorDate,
+                    "topo" => LogOrder::Topo,
+                    other => return Err(format!("--order: unknown order {other}")),
+                }
+            }
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -98,7 +112,12 @@ fn main() -> ExitCode {
     let (tx, rx) = mpsc::channel();
     let mut session = RepoSession::new(repo);
     let start = Instant::now();
-    session.load_history(HistoryConfig::default(), move |e| {
+    let config = HistoryConfig {
+        order: args.order,
+        first_parent: args.first_parent,
+        ..HistoryConfig::default()
+    };
+    session.load_history(config, move |e| {
         let _ = tx.send((Instant::now(), e));
     });
     let mut first_page = None;
@@ -149,6 +168,15 @@ fn main() -> ExitCode {
         ),
         None => println!("| repo | {} |", path.display()),
     }
+    println!(
+        "| orden | {}{} |",
+        args.order.flag(),
+        if args.first_parent {
+            " --first-parent"
+        } else {
+            ""
+        }
+    );
     println!("| commits | {} |", full.len());
     println!(
         "| primera página ({first_rows} filas) | {} ms |",

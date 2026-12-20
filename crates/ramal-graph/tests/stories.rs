@@ -1,15 +1,20 @@
 //! ASCII snapshots of selected histories (PRD, "Decisiones de tests"). The
-//! same histories feed the neo oracle in `neo_oracle.rs`.
+//! same histories, but those with stashes, feed the neo oracle in
+//! `neo_oracle.rs`.
 
 mod common;
 
 use common::{layout, parse, picture};
 use ramal_graph::LayoutConfig;
 
-pub use common::STORIES;
+pub use common::{STASH_STORIES, STORIES};
 
 fn story(name: &str) -> String {
-    let s = STORIES.iter().find(|s| s.name == name).unwrap();
+    let s = STORIES
+        .iter()
+        .chain(STASH_STORIES)
+        .find(|s| s.name == name)
+        .unwrap();
     let commits = parse(s.spec);
     let config = LayoutConfig {
         cut_after: s.cut_after.unwrap_or(ramal_graph::DEFAULT_CUT_AFTER),
@@ -29,7 +34,7 @@ macro_rules! stories {
         #[test]
         fn every_story_has_a_snapshot_test() {
             let tested = [$(stringify!($name)),*];
-            for s in STORIES {
+            for s in STORIES.iter().chain(STASH_STORIES) {
                 assert!(tested.contains(&s.name), "story {} has no test", s.name);
             }
         }
@@ -58,4 +63,11 @@ stories!(
     unloaded_parents,
     colours_recycle,
     wide_fan_out,
+    stash_on_head,
+    stash_on_an_older_commit,
+    two_stashes_on_one_base,
+    stash_whose_base_is_not_loaded,
+    stash_whose_base_is_far,
+    stash_on_a_side_branch,
+    stash_on_a_base_its_branch_already_awaits,
 );

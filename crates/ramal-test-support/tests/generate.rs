@@ -29,3 +29,21 @@ fn generation_is_deterministic() {
     assert_eq!(tip(1), tip(1));
     assert_ne!(tip(1), tip(2));
 }
+
+#[test]
+fn some_author_dates_differ_so_the_two_date_orders_differ() {
+    let repo = TestRepo::new();
+    let h = generate_history(&repo, 2_000, 7);
+    let dates = repo.git(&["log", "--branches", "--format=%at %ct"]);
+    let differ = dates
+        .lines()
+        .filter(|l| {
+            let (a, c) = l.split_once(' ').unwrap();
+            a != c
+        })
+        .count();
+    assert_eq!(differ, h.author_dated);
+    assert!(differ > 300, "{differ} commits with their own author date");
+    let order = |flag| repo.git(&["log", "--branches", "--tags", flag, "--format=%H"]);
+    assert_ne!(order("--date-order"), order("--author-date-order"));
+}

@@ -134,3 +134,50 @@ fn rows_past_what_is_loaded_keep_their_place() {
     let after = settled(&mut session, small().keeping(before.len()));
     assert_eq!(after.hash(anchor.resolve(&after).top_row), before.hash(130));
 }
+
+#[test]
+fn a_change_of_what_loads_stays_on_the_selected_commit_then_head_then_the_top() {
+    // PRD 02, story 26.
+    let mut repo = TestRepo::new();
+    repo.commit("base");
+    repo.branch("topic");
+    repo.checkout("topic");
+    for i in 0..5 {
+        repo.commit(&format!("t{i}"));
+    }
+    repo.checkout("main");
+    for i in 0..5 {
+        repo.commit(&format!("m{i}"));
+    }
+    let mut session = open(&repo);
+    let all = settled(&mut session, HistoryConfig::default());
+    let row = |h: &History, s: &str| (0..h.len()).find(|&r| h.subject(r) == s).unwrap();
+
+    let only = |b: &str| HistoryConfig {
+        branch: ramal_core::BranchFilter::branch(format!("refs/heads/{b}")),
+        ..HistoryConfig::default()
+    };
+    // The selected commit, 2 rows under the top of the view.
+    let t1 = row(&all, "t1");
+    let anchor = Anchor::selection(&all, t1 - 2..t1 + 5, Some(t1));
+    let topic = settled(&mut session, only("topic"));
+    let place = anchor.resolve(&topic);
+    assert_eq!(place.open_row, Some(row(&topic, "t1")));
+    assert_eq!(place.top_row, row(&topic, "t1") - 2);
+
+    // Gone with the filter: HEAD.
+    let main = settled(&mut session, only("main"));
+    let place = anchor.resolve(&main);
+    assert_eq!(
+        (place.open_row, place.top_row),
+        (None, main.head_row().unwrap())
+    );
+
+    // Neither: the top.
+    let anchor = Anchor::selection(&topic, 0..5, Some(row(&topic, "t3")));
+    repo.git(&["checkout", "-q", "topic"]);
+    let none = settled(&mut session, only("main"));
+    assert_eq!(none.head_row(), None);
+    let place = anchor.resolve(&none);
+    assert_eq!((place.open_row, place.top_row), (None, 0));
+}

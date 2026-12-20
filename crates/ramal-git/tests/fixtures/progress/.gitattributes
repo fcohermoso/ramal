@@ -1,0 +1,2 @@
+# Raw stderr of git --progress: the \r must stay as is.
+* -text

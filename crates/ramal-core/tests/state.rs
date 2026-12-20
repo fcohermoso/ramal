@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use ramal_core::settings::VisibleColumns;
 use ramal_core::state::{
-    AppState, ColumnWidths, DialogChoices, DiffLayout, InlineMarks, RECENT_LIMIT, Recents,
-    RepoState, StateFile, WindowState, repo_key,
+    AppState, ColumnWidths, DialogChoices, DiffLayout, FetchChoices, FindChoices, InlineMarks,
+    RECENT_LIMIT, Recents, RepoState, StateFile, WindowState, repo_key,
 };
 
 fn file(dir: &Path) -> StateFile {
@@ -31,8 +31,22 @@ fn sample() -> AppState {
         },
         detail_height: Some(420.0),
         dialogs: DialogChoices {
-            force_delete: true,
             merge_no_ff: false,
+            reinstate_index: true,
+            stash_untracked: false,
+            pull_no_ff: true,
+            rebase_interactive: true,
+            merge_squash: true,
+            merge_no_commit: true,
+            cherry_pick_no_commit: true,
+            cherry_pick_record_origin: true,
+            pull_squash: true,
+        },
+        recent_commands: vec!["ramal::Fetch".to_string(), "ramal::Refresh".to_string()],
+        find: FindChoices {
+            match_case: true,
+            regex: false,
+            open_detail: true,
         },
         ..AppState::default()
     };
@@ -54,6 +68,12 @@ fn sample() -> AppState {
                 date: false,
                 ..VisibleColumns::default()
             }),
+            fetch: FetchChoices {
+                prune: true,
+                prune_tags: true,
+                periodic: false,
+            },
+            ..RepoState::default()
         },
     );
     s
@@ -67,9 +87,11 @@ fn without_a_file_the_state_is_empty() {
     assert!(s.tabs.is_empty());
     assert!(s.diff.side_by_side, "the first diff is side by side");
     assert_eq!(s.diff.inline, InlineMarks::Words);
-    // Dialogs start as neo's: no forced delete, a merge commit always.
-    assert!(!s.dialogs.force_delete);
+    // Dialogs start as neo's: a merge commit always.
     assert!(s.dialogs.merge_no_ff);
+    // The finder starts with its options unticked (PRD 02, stories 3 and 6).
+    assert_eq!(s.find, FindChoices::default());
+    assert!(!s.find.open_detail);
 }
 
 #[test]
@@ -107,6 +129,22 @@ fn fields_missing_from_an_older_file_take_their_defaults() {
     assert_eq!(s.recents, Recents::default());
     assert!(s.diff.side_by_side);
     assert!(s.dialogs.merge_no_ff);
+}
+
+#[test]
+fn a_force_delete_remembered_by_an_older_version_is_ignored() {
+    // PRD 01, story 47: destructive options always start safe.
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    std::fs::create_dir_all(dir.path().join("Ramal")).unwrap();
+    std::fs::write(
+        f.path(),
+        r#"{"tabs": ["/repos/a"], "dialogs": {"force_delete": true, "merge_no_ff": false}}"#,
+    )
+    .unwrap();
+    let s = f.load();
+    assert_eq!(s.tabs, [PathBuf::from("/repos/a")], "the file still loads");
+    assert!(!s.dialogs.merge_no_ff);
 }
 
 fn listed(r: &Recents) -> Vec<(String, bool)> {
@@ -159,4 +197,112 @@ fn the_key_of_a_repo_is_its_canonical_path() {
     let roundabout = repo.join("sub").join("..");
     assert_eq!(repo_key(&roundabout), repo_key(&repo));
     assert!(!repo_key(&repo).starts_with(r"\\?\"), "no verbatim prefix");
+}
+
+#[test]
+fn a_repo_fetches_without_prune_and_with_the_periodic_fetch_until_told_otherwise() {
+    // A state written before PRD 01 has no `fetch`.
+    let s: RepoState = serde_json::from_str(r#"{"hide_remotes": true}"#).unwrap();
+    assert_eq!(s.fetch, FetchChoices::default());
+    assert!(!s.fetch.prune);
+    assert!(!s.fetch.prune_tags);
+    assert!(s.fetch.periodic);
+}
+
+#[test]
+fn include_untracked_starts_ticked_also_in_an_older_file() {
+    // PRD 01, story 43.
+    assert!(DialogChoices::default().stash_untracked);
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    std::fs::create_dir_all(dir.path().join("Ramal")).unwrap();
+    std::fs::write(f.path(), r#"{ "dialogs": { "merge_no_ff": false } }"#).unwrap();
+    let s = f.load();
+    assert!(s.dialogs.stash_untracked);
+    assert!(!s.dialogs.merge_no_ff);
+}
+
+#[test]
+fn no_fast_forward_of_pull_into_current_branch_starts_unticked_also_in_an_older_file() {
+    // PRD 01, story 23.
+    assert!(!DialogChoices::default().pull_no_ff);
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    std::fs::create_dir_all(dir.path().join("Ramal")).unwrap();
+    std::fs::write(f.path(), r#"{ "dialogs": { "merge_no_ff": true } }"#).unwrap();
+    assert!(!f.load().dialogs.pull_no_ff);
+}
+
+#[test]
+fn what_a_repo_loads_is_remembered_and_an_older_file_loads_everything() {
+    use ramal_core::{BranchFilter, FilterItem, LogOrder};
+    // PRD 02, story 25: a state written before has none of it.
+    let s: RepoState = serde_json::from_str(r#"{"hide_remotes": true}"#).unwrap();
+    assert_eq!(s.filter, None);
+    assert!(s.patterns.is_empty());
+    assert!(!s.hide_tags && !s.hide_stashes && !s.hide_remote_head && !s.first_parent);
+    assert_eq!(s.order, LogOrder::Date);
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    let mut state = AppState::default();
+    let repo = state.repo_mut(Path::new("/repos/a"));
+    repo.filter = Some(BranchFilter::new([
+        FilterItem::Current,
+        FilterItem::Pattern("release/*".into()),
+    ]));
+    repo.patterns = vec!["release/*".into(), "hotfix/**".into()];
+    repo.hide_tags = true;
+    repo.hide_stashes = true;
+    repo.hide_remote_head = true;
+    repo.order = LogOrder::AuthorDate;
+    repo.first_parent = true;
+    f.save(&state).unwrap();
+    assert_eq!(f.load(), state);
+    let text = std::fs::read_to_string(f.path()).unwrap();
+    assert!(text.contains(r#""order": "author_date""#), "{text}");
+
+    // An order it does not know is the default one.
+    let s: RepoState = serde_json::from_str(r#"{"order": "sideways"}"#).unwrap();
+    assert_eq!(s.order, LogOrder::Date);
+}
+
+#[test]
+fn ignore_date_is_remembered_per_repo_and_launch_interactive_for_all() {
+    // PRD 02, story 60: both start unticked, also in an older file.
+    let s: RepoState = serde_json::from_str(r#"{"hide_remotes": true}"#).unwrap();
+    assert!(!s.rebase_ignore_date);
+    assert!(!DialogChoices::default().rebase_interactive);
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    let mut state = AppState::default();
+    state.repo_mut(Path::new("/repos/a")).rebase_ignore_date = true;
+    state.dialogs.rebase_interactive = true;
+    f.save(&state).unwrap();
+    let loaded = f.load();
+    assert_eq!(loaded, state);
+    assert!(
+        !loaded
+            .repo(Path::new("/repos/b"))
+            .is_some_and(|r| r.rebase_ignore_date)
+    );
+}
+
+#[test]
+fn squash_no_commit_and_record_origin_start_unticked_and_are_remembered() {
+    // PRD 02, story 57: unticked at first, also in an older file.
+    let d = DialogChoices::default();
+    assert!(!d.merge_squash && !d.merge_no_commit && !d.pull_squash);
+    assert!(!d.cherry_pick_no_commit && !d.cherry_pick_record_origin);
+    let s: AppState = serde_json::from_str(r#"{ "dialogs": { "merge_no_ff": true } }"#).unwrap();
+    assert_eq!(s.dialogs, DialogChoices::default());
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    let mut state = AppState::default();
+    state.dialogs.merge_squash = true;
+    state.dialogs.cherry_pick_record_origin = true;
+    f.save(&state).unwrap();
+    assert_eq!(f.load().dialogs, state.dialogs);
 }

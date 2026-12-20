@@ -25,6 +25,17 @@ macro_rules! t_count {
         )
         .into_owned()
     }};
+    // With more values than the count.
+    ($key:expr, $n:expr, $($name:ident = $value:expr),+ $(,)?) => {{
+        let n: usize = $n;
+        let form = if n == 1 { "one" } else { "other" };
+        rust_i18n::t!(
+            format!("{}.{form}", $key),
+            count = $crate::i18n::format_number(n),
+            $($name = $value),+
+        )
+        .into_owned()
+    }};
 }
 
 pub(crate) use {t_count, tr};

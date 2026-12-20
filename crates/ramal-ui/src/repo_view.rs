@@ -5,10 +5,25 @@
 //! are not all equally tall and the list is a gpui `list`.
 
 mod actions;
+mod commands;
+mod compare;
+mod credentials;
 mod detail;
+mod errors;
+mod fetch;
+mod files;
 mod filters;
+mod find;
+mod navigate;
+mod network;
+mod operation;
+mod rebase;
 mod refresh;
+mod remote;
 mod scrollbar;
+mod stash;
+mod sync;
+mod uncommitted;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,8 +39,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use ramal_core::settings::{DEFAULT_COLOURS, DateFormat, DateType, Settings, VisibleColumns};
-use ramal_core::state::{ColumnWidths, DialogChoices};
+use ramal_core::settings::{
+    DEFAULT_COLOURS, DateFormat, DateType, DetailPosition, MessageSettings, Presentation, Settings,
+    VisibleColumns,
+};
+use ramal_core::state::{ColumnWidths, DialogChoices, FetchChoices, FindChoices};
 use ramal_core::watch::RepoWatcher;
 use ramal_core::{
     ActionQueue, DetailReader, History, HistoryConfig, LoadEvent, ParentRef, RepoSession,
@@ -33,19 +51,20 @@ use ramal_core::{
 use ramal_git::{ActionError, Fingerprint, GitError, Repo};
 
 use self::actions::Dialog;
+pub(crate) use self::credentials::AskpassGlobal;
 use self::detail::{Loaded, OpenDetail, Target};
 use self::filters::{BranchPicker, columns_menu};
+pub(crate) use self::rebase::RebaseTodoProgram;
 use self::refresh::{Pending, Reload};
 use self::scrollbar::CommitsScroll;
-use crate::Refresh;
 use crate::columns::{Column, Columns, Separator};
 use crate::detail_layout::{DetailHeight, centre_top};
 use crate::diff_options::DiffPrefs;
 use crate::diff_view::{DiffSource, DiffView, DiffViewEvent};
-use crate::graph_paint::{LANE_WIDTH, Look, ROW_HEIGHT, paint_row, paint_uncommitted};
+use crate::graph_paint::{LANE_WIDTH, Look, ROW_HEIGHT, Vertex, paint_row, paint_uncommitted};
 use crate::graph_shapes::GraphStyle;
 use crate::i18n::{error_text, format_number, t_count, tr};
-use crate::labels::{LabelKind, format_date, row_labels};
+use crate::labels::{LabelKind, RefLabel, combine, format_date, row_labels};
 use crate::pager::Pager;
 
 /// Width of a column separator in the header and of the gap between cells.
@@ -73,6 +92,11 @@ pub struct ViewConfig {
     pub palette: Arc<[u32]>,
     /// Columns of a repo that has not chosen its own.
     pub columns: VisibleColumns,
+    /// Signature, gitmoji and Markdown (PRD 02, stories 43-47).
+    pub messages: MessageSettings,
+    /// Dimming, combined labels, where the detail goes and how its files
+    /// show (PRD 02, stories 27-32).
+    pub presentation: Presentation,
 }
 
 impl ViewConfig {
@@ -88,6 +112,8 @@ impl ViewConfig {
         self.graph_style = s.graph_style;
         self.palette = s.graph_colours.as_slice().into();
         self.columns = s.columns;
+        self.messages = s.messages;
+        self.presentation = s.presentation;
         self
     }
 }
@@ -105,6 +131,8 @@ impl Default for ViewConfig {
             graph_style: GraphStyle::default(),
             palette: DEFAULT_COLOURS.into(),
             columns: VisibleColumns::default(),
+            messages: MessageSettings::default(),
+            presentation: Presentation::default(),
         }
     }
 }
@@ -128,6 +156,8 @@ enum Drag {
     },
     /// The handle under an open detail (issue #37).
     Detail { last_y: Pixels },
+    /// The handle over the detail at the bottom (PRD 02, story 31).
+    Panel { last_y: Pixels },
 }
 
 /// Height of the handle at the bottom edge of an open detail.
@@ -160,10 +190,26 @@ pub enum RepoViewEvent {
     VisibleColumns(VisibleColumns),
     /// The remote branches were hidden or shown (story 22).
     HideRemotes(bool),
+    /// What the repo loads changed: the branch filter, its patterns, what
+    /// View hides, the order or first parent (PRD 02, story 25).
+    Loads,
+    /// An action started or ended: the tab bar shows it (PRD 01, story 6).
+    Running(bool),
+    /// The fetch options of the repo changed (PRD 01, stories 11 and 12).
+    Fetch(FetchChoices),
+    /// Ignore Date was left ticked or not in the rebase dialog (PRD 02,
+    /// story 60): the repo remembers it.
+    IgnoreDate(bool),
+    /// A question of git waits, or no longer: the tab bar marks the tab
+    /// (PRD 01, story 26).
+    Attention(bool),
+    /// The options of the finder changed: Aa, .* or "Open Detail" (PRD
+    /// 02, stories 3 and 6).
+    Find(FindChoices),
 }
 
 /// What a new view starts from: the state of its repo and of the app.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Remembered {
     pub columns: Option<ColumnWidths>,
     pub advice_dismissed: bool,
@@ -171,6 +217,16 @@ pub struct Remembered {
     pub detail_height: Option<f32>,
     pub dialogs: DialogChoices,
     pub visible_columns: Option<VisibleColumns>,
+    pub fetch: FetchChoices,
+    /// The branch patterns of the repo (PRD 02, story 17).
+    pub patterns: Vec<String>,
+    /// The repo has a filter of its own (PRD 02, story 25).
+    pub filter_chosen: bool,
+    pub hide_remote_head: bool,
+    /// Ignore Date of the rebase dialog (PRD 02, story 60).
+    pub ignore_date: bool,
+    /// The options of the finder (PRD 02, stories 3 and 6).
+    pub find: FindChoices,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -187,6 +243,13 @@ pub struct RepoView {
     /// The columns chosen for this repo; `None` follows the preferences.
     visible_columns: Option<VisibleColumns>,
     filter: BranchPicker,
+    /// The branch patterns of the repo, ticked or not.
+    patterns: Vec<String>,
+    /// The repo has a filter of its own; until then it opens as the
+    /// preferences say.
+    filter_chosen: bool,
+    /// View → `origin/HEAD` unticked.
+    hide_remote_head: bool,
     /// The load whose snapshots are shown; older ones are late.
     generation: u64,
     list: ListState,
@@ -206,6 +269,9 @@ pub struct RepoView {
     open: Option<OpenDetail>,
     /// The diff view, over the whole tab while it is open (corte 4).
     diff: Option<Entity<DiffView>>,
+    /// The editor of the list of an interactive rebase, over the whole tab
+    /// while it is open (PRD 02, story 61).
+    rebase_list: Option<rebase::Editing>,
     /// How the last diff was shown; the next one opens the same way.
     diff_prefs: DiffPrefs,
     _subscriptions: Vec<Subscription>,
@@ -222,13 +288,57 @@ pub struct RepoView {
     fingerprint: Option<Fingerprint>,
     loads: usize,
     actions: Option<ActionQueue>,
-    /// The command line of the action that runs (story 39).
-    running: Option<String>,
+    /// The write that runs (story 39; PRD 01, stories 1-9).
+    running: Option<network::Running>,
+    /// A push was cancelled: the remote may have it or not (PRD 01, story 4).
+    push_cancelled: bool,
     action_error: Option<ActionError>,
+    /// Said over the error, if the action that failed has something to add.
+    action_note: Option<SharedString>,
     dialog: Option<Dialog>,
     dialog_choices: DialogChoices,
     /// The remotes of the repo, as last loaded (story 44).
     remotes: Vec<String>,
+    /// Upstreams and counters for Pull and Push (PRD 01, story 15).
+    sync: Option<ramal_git::SyncState>,
+    /// The operation in progress and the files in conflict.
+    op: operation::OperationState,
+    /// Prune, Prune tags and the periodic fetch of the repo.
+    fetch: FetchChoices,
+    periodic: fetch::Periodic,
+    /// The window has the focus: the periodic fetch only runs then.
+    window_focused: bool,
+    /// The questions of git for this tab (PRD 01, stories 25-29).
+    credentials: credentials::Credentials,
+    /// The last action that failed, for its message and its button (story 30).
+    failed: Option<errors::Failed>,
+    /// What the commands of a row act on (ADR 0005): the row or label
+    /// whose menu was opened last, or whose detail was opened.
+    selection: Option<commands::Selection>,
+    /// Ignore Date of the rebase dialog, as left last time in this repo
+    /// (PRD 02, story 60).
+    ignore_date: bool,
+    /// What HEAD reaches, while the preferences dim the rest.
+    ancestry: Option<navigate::Ancestry>,
+    /// A commit to select once it loads (PRD 02, stories 33 and 34).
+    seek: Option<ramal_git::ObjectId>,
+    /// A ref chosen in the palette whose commit is still loading.
+    seeking: Option<commands::Seek>,
+    /// The finder (PRD 02, stories 1-7).
+    finder: find::Finder,
+    /// A row selected without its detail, by the finder or Go to HEAD
+    /// (PRD 02, stories 6 and 8).
+    picked: Option<Target>,
+    /// Go to HEAD waits for HEAD to load: its row, or `None` once
+    /// everything has loaded without it.
+    seeking_head: Option<async_channel::Sender<Option<usize>>>,
+    /// The detail compared with a second row (PRD 02, stories 35-38).
+    compare: Option<compare::Comparison>,
+    /// The file whose menu opened last (story 39).
+    file_target: Option<crate::file_view::FileTarget>,
+    /// A file in a revision, over the tab or the diff view (story 42).
+    file_view: Option<Entity<crate::file_view::FileView>>,
+    _file_sub: Option<Subscription>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -240,6 +350,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) -> Self {
         let filter = BranchPicker::new(window, cx);
+        let finder = find::Finder::new(window, cx);
         let mut columns = Columns::new(LANE_WIDTH * 3.0);
         columns.set_visible(config.columns);
         let mut view = Self {
@@ -253,6 +364,9 @@ impl RepoView {
             pager: Pager::default(),
             visible_columns: None,
             filter,
+            patterns: Vec::new(),
+            filter_chosen: false,
+            hide_remote_head: false,
             generation: 0,
             list: ListState::new(0, ListAlignment::Top, px(ROW_HEIGHT * 10.0))
                 .with_uniform_item_height(px(ROW_HEIGHT)),
@@ -269,6 +383,7 @@ impl RepoView {
             details: None,
             open: None,
             diff: None,
+            rebase_list: None,
             diff_prefs: DiffPrefs::default(),
             _subscriptions: Vec::new(),
             tz: TimeZone::system(),
@@ -280,10 +395,31 @@ impl RepoView {
             loads: 0,
             actions: None,
             running: None,
+            push_cancelled: false,
             action_error: None,
+            action_note: None,
             dialog: None,
             dialog_choices: DialogChoices::default(),
             remotes: Vec::new(),
+            sync: None,
+            op: Default::default(),
+            fetch: FetchChoices::default(),
+            periodic: Default::default(),
+            window_focused: false,
+            credentials: credentials::Credentials::new(window, cx),
+            failed: None,
+            selection: None,
+            ignore_date: false,
+            ancestry: None,
+            seek: None,
+            seeking: None,
+            finder,
+            picked: None,
+            seeking_head: None,
+            compare: None,
+            file_target: None,
+            file_view: None,
+            _file_sub: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -309,6 +445,12 @@ impl RepoView {
             self.detail_height = DetailHeight::new(h);
         }
         self.dialog_choices = r.dialogs;
+        self.fetch = r.fetch;
+        self.patterns = r.patterns;
+        self.filter_chosen = r.filter_chosen;
+        self.hide_remote_head = r.hide_remote_head;
+        self.ignore_date = r.ignore_date;
+        self.finder.set_choices(r.find);
     }
 
     /// The diff layout chosen in another tab.
@@ -330,6 +472,8 @@ impl RepoView {
             self.watch(&repo, cx);
         }
         self.init_actions(&repo);
+        self.init_credentials(cx);
+        self.start_periodic_fetch(cx);
 
         // The skeleton shows the time spent while git walks the history.
         self._tasks.push(cx.spawn(async move |this, cx| {
@@ -394,54 +538,34 @@ impl RepoView {
         }
     }
 
-    /// A click on a row: opens its detail, or closes it if it is open.
-    fn toggle_detail(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+    /// A click on a row: selects it with its detail. In the list, a click
+    /// on the row whose detail is open closes it; at the bottom, the row
+    /// stays selected (PRD 02, story 31).
+    /// With Ctrl and a detail open, the row compares with it instead (PRD 02,
+    /// stories 35 and 36).
+    fn toggle_detail(
+        &mut self,
+        target: Target,
+        compare: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         window.focus(&self.focus, cx);
+        if compare && self.open.is_some() {
+            self.compare_click(target, cx);
+            return;
+        }
         if self.open.as_ref().is_some_and(|o| o.target == target) {
-            self.close_detail(cx);
+            if !self.bottom() {
+                self.close_detail(cx);
+            }
             return;
         }
-        let Some(reader) = self.details.clone() else {
-            return;
-        };
-        let previous = self.open.replace(OpenDetail::new(target));
-        if let Some(ix) = previous.and_then(|p| self.item_of(p.target)) {
-            self.list.remeasure_items(ix..ix + 1);
-        }
-        if let Some(ix) = self.item_of(target) {
-            self.list.remeasure_items(ix..ix + 1);
-            if self.config.centre_detail {
-                let viewport = f32::from(self.list.viewport_bounds().size.height);
-                let top = centre_top(ix, ROW_HEIGHT + self.detail_px(), viewport, ROW_HEIGHT);
-                self.list.scroll_to(ListOffset {
-                    item_ix: top,
-                    offset_in_item: px(0.),
-                });
-            }
-        }
-        let read = cx.background_spawn(async move {
-            match target {
-                Target::Uncommitted => reader
-                    .uncommitted()
-                    .map(|f| Loaded::Uncommitted(Arc::new(f))),
-                Target::Commit { id, .. } => reader.commit(id).map(Loaded::Commit),
-            }
-        });
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let loaded = read
-                .await
-                .unwrap_or_else(|e| Loaded::Failed(error_text(&e)));
-            let _ = this.update(cx, |v, cx| {
-                if let Some(open) = v.open.as_mut().filter(|o| o.target == target) {
-                    open.set_loaded(loaded);
-                    cx.notify();
-                }
-            });
-        }));
-        cx.notify();
+        self.select_row(target, true, cx);
     }
 
     fn close_detail(&mut self, cx: &mut Context<Self>) {
+        self.compare = None;
         if let Some(ix) = self.open.take().and_then(|o| self.item_of(o.target)) {
             self.list.remeasure_items(ix..ix + 1);
         }
@@ -471,12 +595,37 @@ impl RepoView {
     }
 
     /// A click on a file of the open detail: the diff view of the detail,
-    /// with that file in view (story 32).
+    /// with that file in view (story 32), or of the comparison (PRD 02,
+    /// story 35).
     fn open_diff(&mut self, file: String, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(open), Some(session)) = (&self.open, &self.session) else {
+        let Some(open) = &self.open else {
             return;
         };
+        if self.compare.is_some() {
+            if let Some(ends) = self.compare_ends() {
+                let source = DiffSource::Compare {
+                    from: ends.from,
+                    to: ends.to,
+                    title: self.compare_title(ends),
+                };
+                self.show_diff(source, file, window, cx);
+            }
+            return;
+        }
+        let stash = self.open_stash();
         let source = match (&open.target, &open.loaded) {
+            (Target::Commit { id, .. }, Loaded::Commit(d)) if stash.is_some() => {
+                DiffSource::Stash {
+                    id: *id,
+                    base: d.summary.parents.first().copied(),
+                    untracked: d.summary.parents.get(2).copied(),
+                    title: format!(
+                        "{}  {}",
+                        ramal_git::Stash::name(stash.unwrap_or_default()),
+                        d.summary.message.lines().next().unwrap_or_default()
+                    ),
+                }
+            }
             (Target::Commit { id, .. }, Loaded::Commit(d)) => {
                 let hash = id.to_string();
                 let subject = d.summary.message.lines().next().unwrap_or_default();
@@ -489,9 +638,25 @@ impl RepoView {
             (Target::Uncommitted, Loaded::Uncommitted(_)) => DiffSource::Uncommitted,
             _ => return,
         };
+        self.show_diff(source, file, window, cx);
+    }
+
+    /// The diff view of `source` over the tab, with `file` in view.
+    fn show_diff(
+        &mut self,
+        source: DiffSource,
+        file: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = &self.session else {
+            return;
+        };
         let reader = session.diffs();
         let prefs = self.diff_prefs;
-        let view = cx.new(|cx| DiffView::new(source, reader, file, prefs, window, cx));
+        let menu = Self::file_menu(cx);
+        let view = cx
+            .new(|cx| DiffView::new(source, reader, file, prefs, window, cx).with_file_menu(menu));
         let sub = cx.subscribe_in(
             &view,
             window,
@@ -509,7 +674,16 @@ impl RepoView {
         );
         self._subscriptions = vec![sub];
         self.diff = Some(view);
+        self.file_view = None;
         cx.notify();
+    }
+
+    /// Whether the signature of the open detail is known, or not asked for
+    /// (PRD 02, story 43).
+    pub fn signature_loaded(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|o| !matches!(o.signature, detail::SignatureLoad::Loading))
     }
 
     /// Whether the open detail has finished loading.
@@ -524,7 +698,7 @@ impl RepoView {
             if h.generation() < self.generation {
                 return;
             }
-            self.filter_loaded(h);
+            self.filter_loaded(h, cx);
         }
         match event {
             LoadEvent::Snapshot(h) if self.reload.is_some() => self.reloaded(h, cx),
@@ -544,6 +718,10 @@ impl RepoView {
             }
             LoadEvent::Failed(e) => self.error = Some(error_text(&e)),
         }
+        self.continue_seek(cx);
+        self.seek();
+        self.continue_head();
+        self.find_more(cx);
         cx.notify();
     }
 
@@ -814,6 +992,7 @@ impl RepoView {
             open: self
                 .open
                 .as_ref()
+                .filter(|_| !self.bottom())
                 .and_then(|o| self.item_of(o.target))
                 .map(|ix| (ix, self.detail_px())),
         };
@@ -850,11 +1029,12 @@ impl RepoView {
         let row = self.render_row(ix, offset, cx);
         let row = div().w_full().child(row).on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.toggle_detail(target, window, cx);
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                let compare = e.modifiers.secondary(cx);
+                this.toggle_detail(target, compare, window, cx);
             }),
         );
-        if self.open.as_ref().is_none_or(|o| o.target != target) {
+        if self.bottom() || self.open.as_ref().is_none_or(|o| o.target != target) {
             return row.into_any_element();
         }
         v_flex()
@@ -920,17 +1100,31 @@ impl RepoView {
                     cx.stop_propagation();
                 }),
             )
+            // ↑ ↓ resize it while focused: as keys, and as the actions they
+            // are in a tab, which come first (PRD 02, story 34).
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                let down = match e.keystroke.key.as_str() {
-                    "up" => false,
-                    "down" => true,
-                    _ => return,
-                };
-                this.resize_detail(|h, viewport| h.nudge(down, viewport), cx);
-                cx.emit(RepoViewEvent::DetailHeight(this.detail_height.chosen()));
-                cx.stop_propagation();
+                if let Some(down) = arrow(e) {
+                    this.nudge_detail(down, cx);
+                    cx.stop_propagation();
+                }
             }))
+            .on_action(
+                cx.listener(|this, _: &crate::commands::SelectPreviousRow, _, cx| {
+                    this.nudge_detail(false, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::commands::SelectNextRow, _, cx| {
+                    this.nudge_detail(true, cx);
+                }),
+            )
             .into_any_element()
+    }
+
+    /// ↑ (`down == false`) or ↓ on a focused handle of the detail.
+    fn nudge_detail(&mut self, down: bool, cx: &mut Context<Self>) {
+        self.resize_detail(|h, viewport| h.nudge(down, viewport), cx);
+        cx.emit(RepoViewEvent::DetailHeight(self.detail_height.chosen()));
     }
 
     /// The lines that leave the row of an open detail go on, straight,
@@ -983,14 +1177,23 @@ impl RepoView {
             .text_sm()
             .hover(|d| d.bg(theme.list_hover));
 
+        // The second row of a comparison shows selected too (PRD 02, story 36).
+        let selected_item = self.selected_target().and_then(|t| self.item_of(t)) == Some(ix)
+            || self.compared_item() == Some(ix);
+        let row = row.when(selected_item, |d| d.bg(theme.list_active));
+
         if ix < offset {
             let n = self.uncommitted.unwrap_or(0);
             let head = h.head_row();
             let lane = head.map_or(0, |r| h.graph_row(r).lane);
             let line_down = head == Some(0);
+            let view = cx.entity().downgrade();
             return row
                 .id("uncommitted")
                 .test_support()
+                .context_menu(move |menu, _, cx| {
+                    Self::select_for_menu(&view, commands::Selection::Uncommitted, menu, cx)
+                })
                 .text_color(theme.muted_foreground)
                 .child(
                     div()
@@ -1029,28 +1232,32 @@ impl RepoView {
         let lanes = h.graph_width(r) as f32;
         let bg = theme.background;
         let (author, _) = h.author(r);
-        let labels = row_labels(h, r);
+        let mut labels = row_labels(h, r, !self.hide_remote_head);
+        if self.config.presentation.combine_labels
+            && let Some(sync) = &self.sync
+        {
+            labels = combine(labels, &sync.upstreams);
+        }
+        // The finder marks the rows that match, and the current one more
+        // (PRD 02, story 4); neither is dimmed (story 28).
+        let (matched, current) = self.finder.row_state(h, r);
+        let mark = theme.warning.opacity(0.45);
+        let dim = self.dimmed(h, r, selected_item || current);
+        let fade = |d: Div| if dim { d.opacity(0.5) } else { d };
+        let tip = SharedString::from(self.vertex_text(h, r, &labels));
+        let vertex_x = graph_row.lane as f32 * LANE_WIDTH;
         let hash = h.hash(r).to_string();
-        let parents: Vec<_> = h.parents(r).collect();
-        let commit = actions::MenuCommit {
+        let stash = h.stash(r);
+        let menu_stash = stash.map(|n| stash::MenuStash {
+            name: ramal_git::Stash::name(n),
             hash: hash.clone(),
-            subject: h.subject(r).to_string(),
-            sides: if parents.len() > 1 {
-                parents
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| match p {
-                        ParentRef::Loaded(p) => {
-                            let p = *p as usize;
-                            format!("{}: {}", &h.hash(p).to_string()[..8], h.subject(p))
-                        }
-                        ParentRef::NotLoaded => tr!("dialog.parent", number = i + 1).to_string(),
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            },
+        });
+        let vertex = match (stash, is_head) {
+            (Some(_), _) => Vertex::Stash,
+            (None, true) => Vertex::Head,
+            (None, false) => Vertex::Commit,
         };
+        let commit = commands::menu_commit(h, r);
         let view = cx.entity().downgrade();
         let secs = match self.config.date_type {
             DateType::Author => h.author_time(r),
@@ -1060,19 +1267,31 @@ impl RepoView {
         let date = format_date(secs, &self.tz, self.config.date_format, now);
         let full_date = format_date(secs, &self.tz, DateFormat::DateTime, now);
         let show = |c: Column| self.columns.is_visible(c);
+        let hash_marks = match self.found_in_hash(matched, &hash, 8) {
+            0 => self.found_in(matched, &hash[..8]),
+            n => std::iter::once(0..n).collect(),
+        };
 
         row.id(("row", r))
             .test_support()
             .context_menu(move |menu, _, cx| {
-                let busy = view.upgrade().is_some_and(|v| v.read(cx).is_busy());
-                Self::commit_menu(menu, &commit, busy, view.clone())
+                let selection = match &menu_stash {
+                    Some(s) => commands::Selection::Stash(s.clone()),
+                    None => commands::Selection::Commit(commit.clone()),
+                };
+                Self::select_for_menu(&view, selection, menu, cx)
             })
-            .when(is_head, |d| d.bg(theme.accent.opacity(0.5)))
+            .when(is_head && !selected_item, |d| {
+                d.bg(theme.accent.opacity(0.5))
+            })
+            .when(matched && !current, |d| d.bg(theme.warning.opacity(0.12)))
+            .when(current, |d| d.bg(theme.warning.opacity(0.3)))
             .child(
                 div()
                     .flex_none()
                     .w(px(graph_w))
                     .h_full()
+                    .relative()
                     .overflow_hidden()
                     .child(
                         canvas(
@@ -1081,12 +1300,25 @@ impl RepoView {
                                 let look = Look {
                                     style,
                                     palette: &palette,
+                                    dim,
                                 };
-                                paint_row(&graph_row, look, is_head, last, bg, bounds, window)
+                                paint_row(&graph_row, look, vertex, last, bg, bounds, window)
                             },
                         )
                         .w(px(lanes * LANE_WIDTH))
                         .h_full(),
+                    )
+                    // The vertex says more after a while (PRD 02, story 29).
+                    .child(
+                        div()
+                            .id(("vertex", r))
+                            .test_support()
+                            .absolute()
+                            .top_0()
+                            .left(px(vertex_x))
+                            .w(px(LANE_WIDTH))
+                            .h(px(ROW_HEIGHT))
+                            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
                     ),
             )
             .child(
@@ -1096,15 +1328,20 @@ impl RepoView {
                     .gap_1()
                     .px_1()
                     .overflow_hidden()
+                    .children(stash.map(|n| self.render_stash_label(n, cx)))
                     .children(labels.into_iter().map(|l| self.render_label(l, cx)))
-                    .child(div().min_w_0().truncate().child(h.subject(r).to_string())),
+                    .child(fade(div().min_w_0().truncate().child(self.subject_marked(
+                        h.subject(r),
+                        matched,
+                        cx,
+                    )))),
             )
             .when(show(Column::Date), |d| {
                 d.child(
-                    fixed(Column::Date)
+                    fade(fixed(Column::Date))
                         .id("date")
                         .text_color(theme.muted_foreground)
-                        .child(date)
+                        .child(marked(self.found_in(matched, &date), date, mark))
                         .tooltip(move |window, cx| {
                             Tooltip::new(full_date.clone()).build(window, cx)
                         }),
@@ -1112,17 +1349,21 @@ impl RepoView {
             })
             .when(show(Column::Author), |d| {
                 d.child(
-                    fixed(Column::Author)
+                    fade(fixed(Column::Author))
                         .text_color(theme.muted_foreground)
-                        .child(author.to_string()),
+                        .child(marked(
+                            self.found_in(matched, author),
+                            author.to_string(),
+                            mark,
+                        )),
                 )
             })
             .when(show(Column::Commit), |d| {
                 d.child(
-                    fixed(Column::Commit)
+                    fade(fixed(Column::Commit))
                         .font_family("monospace")
                         .text_color(theme.muted_foreground)
-                        .child(hash[..8].to_string()),
+                        .child(marked(hash_marks, hash[..8].to_string(), mark)),
                 )
             })
             .into_any_element()
@@ -1136,26 +1377,58 @@ impl Render for RepoView {
         let theme = cx.theme().clone();
         self.sync_branch_picker(window, cx);
         let filters = self.render_filters(cx);
+        let finder = self.render_finder(cx);
+        let operation = self.render_operation(cx);
         let advice = self.render_advice(cx);
         let status = self.render_action_status(cx);
+        let push_cancelled = self.render_push_cancelled(cx);
         let dialog = self.render_dialog(cx);
+        let question = self.render_question(window, cx);
+        let cancelled = self.render_cancelled(cx);
         let focused = std::array::from_fn(|i| self.separators[i].is_focused(window));
         let header = self.render_header(focused, cx);
+        self.sync_ancestry();
         let body = self.render_body(cx);
         let opened = self.session.is_some();
+        // The detail at the bottom (PRD 02, story 31), once there are rows.
+        let rows = self.history.as_ref().is_some_and(|h| !h.is_empty());
+        // The diff view, a file view or the editor of the rebase list take
+        // the tab.
+        let covered = self.diff.is_some() || self.file_view.is_some() || self.rebase_list.is_some();
+        let bottom = (opened && rows && !covered && self.error.is_none() && self.bottom())
+            .then(|| self.render_bottom(cx));
         v_flex()
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
             .id("repo-view")
+            .key_context(crate::menus::GRAPH)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" && this.open.is_some() {
+                // Esc ends a comparison first (PRD 02, story 36).
+                if e.keystroke.key == "escape" && this.compare.is_some() {
+                    this.end_compare(cx);
+                    cx.stop_propagation();
+                } else if e.keystroke.key == "escape" && this.open.is_some() {
                     this.close_detail(cx);
                     cx.stop_propagation();
+                } else if e.keystroke.key == "escape" && this.picked.take().is_some() {
+                    cx.stop_propagation();
+                    cx.notify();
                 }
             }))
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
+            // In a field, Ctrl+F and Ctrl+H are the field's: the finder and
+            // Go to HEAD all the same (PRD 02, stories 1 and 8).
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Search, window, cx| {
+                    this.command(crate::commands::Command::Find, window, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &gpui_kit::component::input::Replace, window, cx| {
+                    this.command(crate::commands::Command::GoToHead, window, cx);
+                },
+            ))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 let Some(drag) = &mut this.drag else { return };
                 if e.pressed_button != Some(MouseButton::Left) {
@@ -1175,6 +1448,12 @@ impl Render for RepoView {
                         *last_y = e.position.y;
                         this.resize_detail(|h, viewport| h.drag(dy, viewport), cx);
                     }
+                    Drag::Panel { last_y } => {
+                        // The edge is on top: up makes the panel taller.
+                        let dy = f32::from(*last_y - e.position.y);
+                        *last_y = e.position.y;
+                        this.resize_detail(|h, viewport| h.drag(dy, viewport), cx);
+                    }
                 }
             }))
             .on_mouse_up(
@@ -1183,13 +1462,16 @@ impl Render for RepoView {
                     Some(Drag::Column { .. }) => {
                         cx.emit(RepoViewEvent::Columns(this.columns.widths()));
                     }
-                    Some(Drag::Detail { .. }) => {
+                    Some(Drag::Detail { .. } | Drag::Panel { .. }) => {
                         cx.emit(RepoViewEvent::DetailHeight(this.detail_height.chosen()));
                     }
                     None => {}
                 }),
             )
+            .children(operation)
             .children(advice)
+            .children(push_cancelled)
+            .children(cancelled)
             .children(status)
             .when(!opened, |d| {
                 d.child(
@@ -1201,16 +1483,43 @@ impl Render for RepoView {
                         .child(self.error.clone().unwrap_or_default()),
                 )
             })
-            .when_some(self.diff.clone(), |d, diff| d.child(diff))
-            .when(opened && self.diff.is_none(), |d| {
-                d.child(filters).child(header).child(body)
+            // A file in a revision goes over the diff view it came from
+            // (PRD 02, story 42).
+            .when_some(self.file_view.clone(), |d, f| d.child(f))
+            .when(self.file_view.is_none(), |d| {
+                d.when_some(self.diff.clone(), |d, diff| d.child(diff))
             })
+            .when_some(self.rebase_editor().cloned(), |d, e| d.child(e))
+            .when(opened && !covered, |d| {
+                d.child(filters).children(finder).child(header).child(body)
+            })
+            .children(bottom)
             .relative()
             .children(dialog)
+            .children(question)
+    }
+}
+
+/// ↓ (`true`) or ↑.
+fn arrow(e: &KeyDownEvent) -> Option<bool> {
+    match e.keystroke.key.as_str() {
+        "up" => Some(false),
+        "down" => Some(true),
+        _ => None,
     }
 }
 
 /// Why a repo could not be opened (PRD story 10), with what to do next.
 fn open_error_message(e: &GitError) -> String {
     format!("{}.", error_text(e))
+}
+
+/// `text` with the ranges the finder found on a background (PRD 02, story
+/// 4).
+fn marked(ranges: Vec<std::ops::Range<usize>>, text: String, bg: Hsla) -> StyledText {
+    let style = HighlightStyle {
+        background_color: Some(bg),
+        ..HighlightStyle::default()
+    };
+    StyledText::new(text).with_highlights(ranges.into_iter().map(|r| (r, style)))
 }

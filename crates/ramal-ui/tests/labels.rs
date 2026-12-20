@@ -7,7 +7,12 @@ use ramal_core::settings::DateFormat;
 use ramal_core::{History, HistoryConfig, LoadEvent, RepoSession};
 use ramal_git::Repo;
 use ramal_test_support::{EPOCH, TestRepo};
-use ramal_ui::labels::{LabelKind, RefLabel, format_date, row_labels};
+use std::collections::BTreeMap;
+
+use ramal_git::Upstream;
+use ramal_ui::labels::{
+    LabelKind, Paired, RefLabel, combine, filter_summary, format_date, row_labels,
+};
 
 fn load(repo: &TestRepo) -> History {
     let mut s = RepoSession::new(Repo::open(repo.git_exe(), repo.path()).unwrap());
@@ -29,6 +34,7 @@ fn label(kind: LabelKind, text: &str, current: bool) -> RefLabel {
         kind,
         text: text.to_string(),
         current,
+        paired: None,
     }
 }
 
@@ -42,7 +48,7 @@ fn the_current_branch_comes_first_then_branches_remotes_and_tags() {
     r.remote_branch("main", "HEAD");
     let h = load(&r);
     assert_eq!(
-        row_labels(&h, 0),
+        row_labels(&h, 0, true),
         vec![
             label(LabelKind::Branch, "main", true),
             label(LabelKind::Branch, "alpha", false),
@@ -60,7 +66,7 @@ fn a_detached_head_has_no_current_branch() {
     r.git(&["checkout", "-q", "--detach"]);
     let h = load(&r);
     assert_eq!(
-        row_labels(&h, 0),
+        row_labels(&h, 0, true),
         vec![label(LabelKind::Branch, "main", false)]
     );
 }
@@ -105,4 +111,98 @@ fn relative_dates_use_the_largest_unit_that_fits() {
     assert_eq!(ago(90 * DAY), "3 months ago");
     assert_eq!(ago(800 * DAY), "2 years ago");
     assert_eq!(ago(-120), "in 2 minutes", "a clock ahead of ours");
+}
+
+#[test]
+fn the_filter_summary_names_two_and_counts_the_rest() {
+    let more = |n: usize| format!("+{n}");
+    assert_eq!(filter_summary(&[], "All", more), "All");
+    assert_eq!(filter_summary(&["main"], "All", more), "main");
+    assert_eq!(
+        filter_summary(&["main", "release/*"], "All", more),
+        "main, release/*"
+    );
+    assert_eq!(
+        filter_summary(&["main", "release/*", "a", "b"], "All", more),
+        "main, release/* +2"
+    );
+}
+
+fn upstream(remote: &str, branch: &str) -> Upstream {
+    Upstream {
+        remote: remote.to_string(),
+        branch: branch.to_string(),
+        tracking: if remote == "." {
+            format!("refs/heads/{branch}")
+        } else {
+            format!("refs/remotes/{remote}/{branch}")
+        },
+    }
+}
+
+fn paired(text: &str, current: bool, name: &str, shown: &str) -> RefLabel {
+    RefLabel {
+        paired: Some(Paired {
+            name: name.to_string(),
+            shown: shown.to_string(),
+        }),
+        ..label(LabelKind::Branch, text, current)
+    }
+}
+
+#[test]
+fn a_branch_and_its_upstream_on_one_commit_share_a_label() {
+    let labels = vec![
+        label(LabelKind::Branch, "main", true),
+        label(LabelKind::Branch, "topic", false),
+        label(LabelKind::Remote, "origin/main", false),
+        label(LabelKind::Remote, "origin/topic", false),
+        label(LabelKind::Tag, "v1", false),
+    ];
+    let upstreams = BTreeMap::from([("main".to_string(), upstream("origin", "main"))]);
+    assert_eq!(
+        combine(labels, &upstreams),
+        vec![
+            paired("main", true, "origin/main", "origin"),
+            label(LabelKind::Branch, "topic", false),
+            label(LabelKind::Remote, "origin/topic", false),
+            label(LabelKind::Tag, "v1", false),
+        ]
+    );
+}
+
+#[test]
+fn an_upstream_with_another_name_shows_it_whole() {
+    let labels = vec![
+        label(LabelKind::Branch, "fix", false),
+        label(LabelKind::Remote, "fork/fix-1", false),
+    ];
+    let upstreams = BTreeMap::from([("fix".to_string(), upstream("fork", "fix-1"))]);
+    assert_eq!(
+        combine(labels, &upstreams),
+        vec![paired("fix", false, "fork/fix-1", "fork/fix-1")]
+    );
+}
+
+#[test]
+fn an_upstream_elsewhere_or_local_is_not_combined() {
+    let labels = vec![
+        label(LabelKind::Branch, "main", true),
+        label(LabelKind::Branch, "dev", false),
+        label(LabelKind::Remote, "origin/other", false),
+    ];
+    let upstreams = BTreeMap::from([
+        ("main".to_string(), upstream("origin", "main")),
+        ("dev".to_string(), upstream(".", "main")),
+    ]);
+    assert_eq!(combine(labels.clone(), &upstreams), labels);
+}
+
+#[test]
+fn a_combined_label_reads_branch_arrows_remote() {
+    assert_eq!(
+        paired("main", true, "origin/main", "origin").shown(),
+        "main ⇅ origin"
+    );
+    assert_eq!(label(LabelKind::Tag, "v1", false).shown(), "v1");
 }

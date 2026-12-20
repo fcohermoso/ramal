@@ -29,3 +29,20 @@ pub fn count_status_entries(out: &[u8]) -> usize {
     }
     n
 }
+
+/// Untracked files (`?`) in the output of [`status_command`], one by one.
+pub fn count_untracked(out: &[u8]) -> usize {
+    let mut fields = out.split(|b| *b == 0).filter(|f| !f.is_empty());
+    let mut n = 0;
+    while let Some(f) = fields.next() {
+        match f.first() {
+            Some(b'?') => n += 1,
+            // The original path of a rename is a field of its own.
+            Some(b'2') => {
+                fields.next();
+            }
+            _ => {}
+        }
+    }
+    n
+}

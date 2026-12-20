@@ -43,6 +43,10 @@ pub struct Settings {
     pub theme: ThemeChoice,
     /// Applied when Ramal starts (story 51).
     pub language: LanguageChoice,
+    /// How commit messages and their signatures show (PRD 02, stories 43-47).
+    pub messages: MessageSettings,
+    /// How the graph and the detail show (PRD 02, stories 27-32).
+    pub presentation: Presentation,
 }
 
 impl Default for Settings {
@@ -61,6 +65,8 @@ impl Default for Settings {
             columns: VisibleColumns::default(),
             theme: ThemeChoice::default(),
             language: LanguageChoice::default(),
+            messages: MessageSettings::default(),
+            presentation: Presentation::default(),
         }
     }
 }
@@ -170,6 +176,82 @@ impl Default for VisibleColumns {
             date: true,
             author: true,
             commit: true,
+        }
+    }
+}
+
+/// How commit messages show (PRD 02, stories 43-47), all on by default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MessageSettings {
+    /// The "Firma" row of the detail (stories 43 and 44).
+    pub signature: bool,
+    /// gitmoji shortcodes as their emoji (story 46).
+    pub shortcodes: bool,
+    /// The inline Markdown marks (story 47).
+    pub markdown: bool,
+}
+
+impl Default for MessageSettings {
+    fn default() -> Self {
+        Self {
+            signature: true,
+            shortcodes: true,
+            markdown: true,
+        }
+    }
+}
+
+/// Where the detail of the selected row shows (PRD 02, story 31).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DetailPosition {
+    /// Under its row, in the list.
+    #[default]
+    Inline,
+    /// In a panel under the graph, following the selection.
+    Bottom,
+}
+
+impl Choice for DetailPosition {
+    const ALL: &'static [(Self, &'static str)] =
+        &[(Self::Inline, "inline"), (Self::Bottom, "bottom")];
+}
+
+/// How the changed files of a detail show (PRD 02, story 32).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FileView {
+    /// By folder, with chains of only children compacted.
+    #[default]
+    Tree,
+    /// By full path.
+    List,
+}
+
+impl Choice for FileView {
+    const ALL: &'static [(Self, &'static str)] = &[(Self::Tree, "tree"), (Self::List, "list")];
+}
+
+/// How the graph and the detail show, for every repo (PRD 02, stories
+/// 27-32). Changing it only repaints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Presentation {
+    /// Merges at half opacity (story 28).
+    pub dim_merges: bool,
+    /// What HEAD cannot reach at half opacity (story 28).
+    pub dim_not_head: bool,
+    /// A local branch and its upstream on one commit share a label (story 30).
+    pub combine_labels: bool,
+    pub detail: DetailPosition,
+    pub files: FileView,
+}
+
+impl Default for Presentation {
+    fn default() -> Self {
+        Self {
+            dim_merges: false,
+            dim_not_head: false,
+            combine_labels: true,
+            detail: DetailPosition::default(),
+            files: FileView::default(),
         }
     }
 }
@@ -311,6 +393,22 @@ const KEYS: &[Key] = &[
     key!(Some("columns"), "date", s => s.columns.date, v => columns.date = v.as_bool()),
     key!(Some("columns"), "author", s => s.columns.author, v => columns.author = v.as_bool()),
     key!(Some("columns"), "commit", s => s.columns.commit, v => columns.commit = v.as_bool()),
+    key!(Some("messages"), "signature", s => s.messages.signature,
+        v => messages.signature = v.as_bool()),
+    key!(Some("messages"), "shortcodes", s => s.messages.shortcodes,
+        v => messages.shortcodes = v.as_bool()),
+    key!(Some("messages"), "markdown", s => s.messages.markdown,
+        v => messages.markdown = v.as_bool()),
+    key!(Some("presentation"), "dim_merges", s => s.presentation.dim_merges,
+        v => presentation.dim_merges = v.as_bool()),
+    key!(Some("presentation"), "dim_not_head", s => s.presentation.dim_not_head,
+        v => presentation.dim_not_head = v.as_bool()),
+    key!(Some("presentation"), "combine_labels", s => s.presentation.combine_labels,
+        v => presentation.combine_labels = v.as_bool()),
+    key!(Some("presentation"), "detail", s => s.presentation.detail.name(),
+        v => presentation.detail = choice(v)),
+    key!(Some("presentation"), "files", s => s.presentation.files.name(),
+        v => presentation.files = choice(v)),
 ];
 
 fn read(doc: &DocumentMut) -> (Settings, Vec<Warning>) {

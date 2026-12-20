@@ -7,7 +7,7 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 - [ ] **Grafo:** colores, curvas, flechas de líneas cortadas, padres no cargados y nitidez del texto en pantalla normal y HiDPI/Retina.
 - [ ] **Detalle:** abrir y cerrar (clic, ✕, Esc), redimensionar con el asa (ratón y ↑ ↓), árbol de ficheros, cambios sin confirmar.
 - [ ] **Vista de diff:** lado a lado y unificado, palabras/caracteres/líneas, resaltado, fichero grande plegado, binarios y renombrados, "Open in <tool>" con y sin difftool, volver con Esc.
-- [ ] **Menús y diálogos:** clic derecho en rama local, remota y tag; doble clic en etiqueta (local directo, remota con diálogo); Rename con nombre no válido, Enter y Esc; Delete sin forzar muestra el error de git con la orden, y "Force Delete" se recuerda al reabrir Ramal; Merge con `--no-ff` marcado; Push Tag con un remoto y con varios (casillas, `origin` marcado; sin remotos, desactivado); Copy Name; indicador mientras corre una acción.
+- [ ] **Menús y diálogos:** clic derecho en rama local, remota y tag; doble clic en etiqueta (local directo, remota con diálogo); Rename con nombre no válido, Enter y Esc; Delete sin forzar muestra el error de git con la orden, y "Force Delete" empieza siempre desmarcada (PRD 01, historia 47); Merge con `--no-ff` marcado; Push Tag con un remoto y con varios (casillas, `origin` marcado; sin remotos, desactivado); Copy Name; indicador mientras corre una acción.
 - [ ] **Menú de commit:** clic derecho en una fila (y en una etiqueta de esa fila, que abre el de la etiqueta); Add Tag anotado con mensaje y ligero; Create Branch; Checkout deja HEAD desenganchado; Cherry Pick y Revert piden el padre solo en merges; Merge con `--no-ff` marcado; Reset en Soft, Mixed (por defecto) y Hard; Copy Commit Hash y Copy Commit Subject.
 - [ ] **Filtros:** elegir una rama (escribiendo parte del nombre) y volver a "Show All"; borrar desde la terminal la rama elegida vuelve a todas; "Show Remote Branches" marcada la primera vez y recordada por repo al reabrir Ramal; ocultar y mostrar Fecha, Autor y Commit con clic derecho en la cabecera, y mover los separadores que quedan.
 - [ ] **Preferencias:** Ctrl/Cmd+, abre una sola ventana y Esc la cierra; cada cambio se ve al momento en todas las pestañas (fechas, colores y estilo del grafo, columnas, cambios sin confirmar); un número o un color no válido avisa y no se guarda; "Show only the current branch" al abrir otro repo; cerrar la ventana principal cierra también la de Preferencias; un error en `settings.toml` avisa al arrancar y guardar conserva los comentarios.
@@ -17,3 +17,221 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
 - [ ] **Refresco:** un commit desde la terminal aparece solo y sin mover el scroll; editar un fichero solo cambia la fila de cambios sin confirmar; con el detalle abierto, un commit nuevo lo deja abierto y un reset que borra su commit lo cierra; pestaña en segundo plano marcada y refrescada al activarla; botón Refresh y Ctrl/Cmd+R; cambios hechos con la ventana sin foco se ven al volver.
 - [ ] **Idioma:** con el sistema en español, español completo, sin claves sueltas ni textos cortados (menús, diálogos, Preferencias, avisos, búsqueda de ramas); fechas con meses en español, relativas incluidas; elegir otro idioma en Preferencias pide reiniciar y se aplica al reabrir Ramal; los errores de git, en inglés.
 - [ ] **Instalador:** en Windows, instalar sin permisos de administrador, abrir desde el menú Inicio (sin ventana de consola y con su icono), actualizar con Ramal abierto, y desinstalar con y sin borrar las preferencias; en macOS, arrastrar desde el `.dmg`, abrir, soltar una carpeta en el icono del Dock y `/Applications/Ramal.app/Contents/MacOS/ramal ruta` desde la terminal.
+
+## Fase 1 (v0.2), solo Windows
+
+- [ ] **Vía de red:** fetch de un repo grande con progreso (fase traducida, porcentaje, barra); Cancelar a mitad sin procesos `git`/`ssh` vivos en el Administrador de tareas; push cancelado deja el aviso ámbar; cerrar la pestaña con un push en marcha pide confirmación; Push Tag con progreso y Cancelar.
+- [ ] **Fetch:**
+  - [ ] El botón Fetch de la barra de la pestaña trae todos los remotos sin diálogo (`git fetch --atomic <remoto>` por remoto, en la franja con su progreso y Cancelar); sin remotos está desactivado con su tooltip.
+  - [ ] El desplegable lista "Fetch de <remoto>" por remoto y solo trae ese.
+  - [ ] Prune y Prune tags empiezan desmarcadas en un repo nuevo; marcadas, se recuerdan al cerrar y abrir Ramal solo en ese repo; Prune tags está desactivada sin Prune. Con Prune desaparece una rama borrada en el remoto; con Prune tags, un tag borrado.
+  - [ ] Fetch periódico: con la ventana enfocada, a los 5 min trae los cambios de otro clon sin franja, solo con el icono junto a Fetch mientras corre; con la ventana en segundo plano o en otra pestaña no corre; desmarcado en el desplegable, no corre en ese repo y se recuerda.
+  - [ ] Cede: con un remoto lento (p. ej. `git daemon` con un hook que espera), lanzar un checkout mientras corre el fetch periódico lo cancela, el checkout se hace al momento y no queda ningún `git` vivo en el Administrador de tareas.
+  - [ ] Tras un fallo (remoto inaccesible), el icono ámbar dice el motivo en su tooltip y no hay más intentos; un fetch manual que falla lo deja así y uno correcto lo quita y el periódico vuelve a correr.
+- [ ] **Pull y Push:**
+  - [ ] Contadores: con commits propios sin subir, Push dice ↑n; tras un fetch desde la terminal con commits nuevos en el remoto, Pull dice ↓n; sin diferencias, solo "Pull" y "Push".
+  - [ ] Pull fast-forward: avanza la rama, la franja muestra el progreso del fetch con Cancelar y luego "Fusionando…" con Cancelar desactivado; los contadores vuelven a cero.
+  - [ ] Pull con ramas divergentes y `pull.ff` sin configurar crea un commit de merge; con `pull.ff=false` lo crea siempre; con `pull.ff=only` falla y la rama no se mueve; `pull.rebase=true` no cambia nada. El tooltip de Pull explica cada caso.
+  - [ ] Pull con conflictos deja la franja ámbar del merge; mientras dura, Pull está desactivado con "Hay un merge en curso" y Push sigue disponible.
+  - [ ] Cancelar el fetch de un pull no deja procesos `git` vivos y no fusiona nada.
+  - [ ] HEAD desenganchado: Pull y Push desactivados con su tooltip.
+  - [ ] Rama sin upstream: Pull desactivado ("La rama no sigue ninguna remota"); Push abre "Push de la rama…" con Set Upstream marcada y `origin` (o el único remoto) elegido; tras el push la rama sigue a la remota y Pull se activa.
+  - [ ] "Push de la rama…" desde el menú de una rama local: varios remotos con casillas (preseleccionado el del upstream u `origin`), modo Normal al abrir siempre, también tras haber usado Force; no sube tags aunque `push.followTags=true`.
+  - [ ] Force With Lease: con otro clon que sube a la misma rama sin que Ramal haga fetch, falla con "stale info" y el remoto conserva el commit del otro clon; tras un fetch (desde la terminal, o con el botón Fetch cuando exista) y el refresco, pasa.
+  - [ ] Force sobrescribe la rama remota.
+  - [ ] Delete Branch empieza con "Forzar la eliminación" desmarcada aunque la última vez se marcara, también al reabrir Ramal.
+- [ ] **Ramas remotas:**
+  - [ ] Menú de una rama remota: "Eliminar rama remota…" y "Pull en la rama actual…" siempre; "Fetch en la rama local…" solo si hay una rama local con el mismo nombre que no es la actual (en `origin/main` con `main` actual no sale).
+  - [ ] "Eliminar rama remota…" pide confirmación; Cancelar no borra nada; al confirmar, la franja muestra el progreso con Cancelar, la rama desaparece del remoto (`git ls-remote`) y su etiqueta del grafo, y la local sigue ahí.
+  - [ ] "Eliminar rama…" de una rama con upstream muestra "Borrar también `origin/<rama>` en el remoto" desmarcada, también si la última vez se marcó y al reabrir Ramal; marcada, borra la local y la remota; sin marcar, la remota sigue. En una rama sin upstream (o cuyo upstream ya no existe) la casilla no sale. Si borrar la local falla (sin fusionar y sin forzar), la remota no se toca.
+  - [ ] "Fetch en la rama local…": "Forzar el fetch" empieza desmarcada siempre; con la remota por delante, la local avanza sin hacer checkout; con ramas divergentes falla ("non-fast-forward") y la local no se mueve; marcada, la local queda donde la remota.
+  - [ ] "Pull en la rama actual…" de otra rama remota: trae y fusiona en la rama actual (avanza si puede); con "Crear un commit nuevo aunque el fast-forward sea posible" marcada crea siempre un commit de merge; la casilla empieza desmarcada en un Ramal nuevo y se recuerda (también al reabrir). Con HEAD desenganchado está desactivada; con un merge parado, desactivada con "Hay un merge en curso" (eliminar la rama remota y el fetch en la local siguen disponibles).
+  - [ ] Checkout (menú o doble clic) de `origin/<rama>` con una local `<rama>`: el diálogo ofrece "Checkout de la rama existente y pull (solo fast-forward)", elegida al abrir, u "otro nombre", que enseña el campo con el foco y avisa si el nombre ya existe. Con la remota por delante, hace checkout y avanza; con ramas divergentes, hace el checkout, no fusiona nada y avisa con el mensaje sobre la salida de git.
+  - [ ] Textos en español completos en el menú, los diálogos y el aviso.
+- [ ] **Credenciales:**
+  - [ ] HTTPS con GCM y sin credencial guardada: la ventana de Git Credential Manager sale encima de Ramal, no detrás (`GCM_MODAL_PARENTHWND`).
+  - [ ] HTTPS sin GCM (`git config credential.helper ""` en el repo): Ramal pregunta el usuario (visible) y la contraseña (oculta, con puntos) en un diálogo dentro de la pestaña; con datos buenos el fetch termina; Ramal no guarda nada (el siguiente fetch vuelve a preguntar si el helper no guarda).
+  - [ ] SSH con la OpenSSH de Windows (`core.sshCommand=C:/Windows/System32/OpenSSH/ssh.exe`) y una clave con passphrase fuera del agente: el diálogo pide la passphrase oculta y el fetch sigue, sin cuelgue; lo mismo con la ssh de Git for Windows.
+  - [ ] Host desconocido (quitar la línea de `known_hosts`): el diálogo enseña el host y su huella con Aceptar y Cancelar; Aceptar continúa y ssh lo añade a `known_hosts`.
+  - [ ] Cancelar (botón o Esc) en cualquiera de esos diálogos: la acción termina con la franja neutra "Cancelado", sin franja roja ni procesos `git`/`ssh` vivos en el Administrador de tareas; en un push tampoco sale el aviso ámbar.
+  - [ ] Lanzar un fetch en una pestaña y pasar a otra antes de que pregunte: la primera se marca con el triángulo "Necesita atención", la ventana parpadea en la barra de tareas si no tiene el foco y Ramal no cambia de pestaña; al volver, el diálogo está allí y la marca se va al responder.
+  - [ ] Con un `GIT_ASKPASS` o `core.askPass` propio (p. ej. un script que escribe en un fichero), git usa el del usuario y no el diálogo de Ramal; con un `SSH_ASKPASS` propio, ssh también.
+  - [ ] El fetch periódico de un remoto que necesita credenciales no abre ningún diálogo ni la ventana de GCM; el icono ámbar dice "El fetch periódico necesita credenciales: haz un fetch manual" y no vuelve a intentarlo hasta un fetch manual correcto.
+  - [ ] `ramal.exe --askpass "Password for 'x': "` desde una terminal sin Ramal abierto sale con código 1 y sin escribir nada.
+- [ ] **Errores:** cada caso enseña su mensaje y su botón en la franja roja, con la salida de git plegada en "Detalles" (que la despliega y la vuelve a plegar):
+  - [ ] Sin conexión (cable o Wi-Fi fuera, o un host inventado): "No hay conexión con <host>" y Reintentar, que repite la acción.
+  - [ ] Repo inexistente o credenciales malas por HTTPS: "No se pudo autenticar en <host>, o el repositorio no existe" y Reintentar, que vuelve a preguntar.
+  - [ ] SSH con una clave que el servidor no acepta: "<host> rechazó la clave SSH" con la pista de `ssh-add`, sin botón.
+  - [ ] Host cambiado (cambiar la clave de `known_hosts`): "¡La identidad de <host> ha cambiado!" sin botón y sin ofrecer aceptarla.
+  - [ ] Certificado no válido (p. ej. `https://self-signed.badssl.com/`): "Certificado no válido de <host>", sin botón.
+  - [ ] Push rechazado porque otro clon subió antes: "El remoto tiene commits que no tienes" y Pull, que lo trae y fusiona.
+  - [ ] Lease caducado (Force With Lease tras un push de otro clon): "El remoto cambió desde lo que ves" y Fetch.
+  - [ ] Hook que rechaza el push (`pre-receive` con `exit 1` en un remoto local) o rama protegida de GitHub: las líneas `remote:` tal cual.
+  - [ ] Upstream borrado en el remoto: Pull dice "La rama remota ya no existe" y Push… abre el diálogo de Push de la rama.
+  - [ ] Cambios locales que chocan con el pull: "Tus cambios locales chocan con lo que llega" y Stash…, que abre el diálogo de Stash.
+  - [ ] Un error que Ramal no conoce sale como antes: la orden y la salida de git, sin botón.
+- [ ] **Operación en curso:** merge, cherry-pick (y secuencia de varios desde la terminal) y revert con conflictos; Abrir, mergetool, Marcar resuelto con marcas pendientes; Continuar, Saltar y Abortar; acciones bloqueadas con su tooltip.
+- [ ] **Stashes:** vértice y carril, base lejano sin cargar, rama filtrada, detalle con no seguidos, Apply/Pop con y sin Reinstate Index, Pop con conflicto, Drop, Create Branch, Ctrl+S y Ctrl+Shift+S.
+- [ ] **Cambios sin confirmar:** clic derecho en la fila: Stash… con mensaje y sin él, con y sin "Include Untracked" (marcada la primera vez y recordada al reabrir Ramal; sin marcar y solo con no seguidos, el botón se desactiva con su aviso); Reset… empieza en Mixed cada vez (quita lo preparado y deja los ficheros) y Hard pide otra confirmación antes de descartar; Clean Untracked… dice cuántos ficheros o carpetas borrará (una carpeta cuenta una vez) y deja los ignorados; sin cambios con seguimiento Reset está desactivado y sin no seguidos Clean también; con un merge parado, Stash y Reset desactivados con su tooltip y Clean disponible; textos en español completos.
+
+## Fase 2 (v0.3), solo Windows
+
+- [ ] **Registro de acciones (corte 1):**
+  - [ ] "Menús y diálogos" y "Menú de commit" de arriba siguen pasando igual: mismas entradas, en el mismo orden, con los mismos diálogos.
+  - [ ] Menús de stash, de cambios sin confirmar y de rama remota: mismas entradas que en la v0.2, también "Fetch en la rama local…" solo cuando hay una rama local con ese nombre que no es la actual.
+  - [ ] Con un merge parado, las entradas bloqueadas de los menús de commit, rama, rama remota, stash y cambios sin confirmar dicen "Hay un merge en curso" en su tooltip, y Pull, en el suyo.
+  - [ ] Con una acción en marcha (un fetch lento), las entradas de escritura de los menús salen desactivadas con "Espera a que termine la acción en marcha" en su tooltip; las de copiar siguen activas.
+  - [ ] Durante un merge, doble clic en una rama: no hace checkout y sale un aviso con "Hay un merge en curso".
+  - [ ] Atajos: Ctrl+R, Ctrl+O, Ctrl+W, Ctrl+, , Ctrl+S y Ctrl+Shift+S, y las entradas de File, View, Repository y Help, siguen funcionando con el foco en la lista, en el detalle y en la vista de diff.
+  - [ ] Botones Fetch, Pull y Push, y Continuar, Saltar y Abortar de la barra de operación en curso: igual que en la v0.2; Continuar con conflictos dice cuántos quedan.
+  - [ ] Textos en español completos en los tooltips y en el aviso.
+
+- [ ] **Paleta de comandos** (corte 2, [#100](https://github.com/fcohermoso/ramal/issues/100)):
+  - [ ] Ctrl+Shift+P y Ver → "Paleta de comandos…" abren un diálogo centrado con el campo enfocado, con el foco en la lista, en el detalle, en la vista de diff y en la pantalla de bienvenida. Esc borra lo escrito y, con el campo vacío, cierra; clic fuera también cierra.
+  - [ ] Sin pestañas: solo el grupo Global (Abrir carpeta, Preferencias, Acerca de, web, Salir); sin Cerrar pestaña ni cambiar de pestaña.
+  - [ ] Con un repo: Global, Repositorio (Actualizar, Fetch, Pull, Push, mostrar u ocultar remotas, tags, stashes y `origin/HEAD`, órdenes, first parent, estilo del grafo, shortcodes, Markdown, "Ir a rama o tag…", stash siguiente y anterior). Fetch no sale sin remotos; Pull, sin upstream.
+  - [ ] Abrir el detalle de un commit (o su menú) y abrir la paleta: sale "Commit seleccionado «asunto»" con las entradas de su menú; cada una abre el mismo diálogo que desde el menú. Con el detalle de un stash o de los cambios sin confirmar, ese grupo no sale.
+  - [ ] Con un merge parado: grupo "Operación en curso" con Continuar y Abortar (sin Saltar); con conflictos, Continuar sale atenuado con "Resuelve primero…"; Checkout, Cherry Pick, Revert y Pull salen atenuados con "Hay un merge en curso". Las filas atenuadas no se pueden elegir ni con Enter ni con clic.
+  - [ ] Con una acción en marcha (un fetch lento), las escrituras salen atenuadas con "Espera a que termine la acción en marcha".
+  - [ ] Cada fila muestra su atajo a la derecha (Ctrl+R, Ctrl+O, Ctrl+W, Ctrl+, , Ctrl+S, Ctrl+Shift+S, Ctrl+Tab, Ctrl+Shift+Tab).
+  - [ ] Filtro: "cherry-pick", "reset", "stash", "fetch" encuentran sus comandos; "pestana" encuentra "Cerrar pestaña" (sin tilde) y "close tab" también (en inglés); dos palabras ("copiar hash") tienen que estar las dos. Sin coincidencias: "Ningún comando coincide".
+  - [ ] Recientes: tras lanzar 6 comandos distintos desde la paleta, salen arriba los 5 últimos, el más nuevo primero y sin repetirse en su grupo. Se recuerdan al cerrar y reabrir Ramal (`state.json`, `recent_commands`). Un reciente que ahora no aplica no sale.
+  - [ ] Ctrl+Tab y Ctrl+Shift+Tab (y "Pestaña siguiente/anterior" en la paleta) cambian de pestaña dando la vuelta; con una sola pestaña no salen.
+  - [ ] "Ir a rama o tag…": la lista pasa a Ramas (la actual primero), Ramas remotas y Tags, sin `origin/HEAD`; con las remotas o los tags ocultos no salen. Elegir una selecciona su commit y lo centra; abre su detalle solo si había un detalle abierto (corte 3).
+  - [ ] Con un repo grande, una rama o tag muy antiguo (fuera de lo cargado) se encuentra tras cargar el resto; con el filtro en una sola rama, una rama que no alcanza dice "<rama> no está en el filtro actual".
+  - [ ] Textos en español completos (grupos, placeholder, filas, avisos).
+
+- [ ] **Buscador e ir a HEAD** (corte 3, [#101](https://github.com/fcohermoso/ramal/issues/101)). Usa un repo grande (CPython) y otro pequeño con ramas, tags, un stash, un autor con `.mailmap` y HEAD en una rama que no está arriba.
+  - [ ] Ctrl+F y Ver → "Buscar…" abren la barra bajo la de filtros con el campo enfocado: campo, "n de m", ↑ ↓, Aa, .*, "Abrir detalle" y ✕. Con la barra abierta, Ctrl+F vuelve a enfocarla y selecciona su texto (también con el foco en la lista o en el detalle).
+  - [ ] Busca mientras escribes (con una pausa corta, sin trabarse al teclear deprisa en CPython): asunto, nombre y correo del autor (el de `.mailmap`), fecha tal como se ve en la columna (prueba los formatos de Preferencias, también el relativo), nombres de rama, rama remota, tag y `stash@{0}`, y un prefijo de hash de 4 o más caracteres (3 no basta). El cuerpo del mensaje no cuenta.
+  - [ ] Sin distinguir mayúsculas por defecto; Aa las distingue y .* busca por regex (`^fix|feat`). Una regex inválida (`fix(`) pone el campo y el contador en rojo con "Expresión regular no válida" y no marca nada. Aa, .* y "Abrir detalle" se recuerdan al cerrar la barra, en otras pestañas y al reabrir Ramal.
+  - [ ] Las filas que coinciden tienen un fondo tenue y la actual uno más fuerte; el texto encontrado (asunto, fecha, autor, hash) sale resaltado, también en un asunto con emoji o Markdown. Con "Atenuar merges" o "Atenuar lo que no es de HEAD", la coincidencia actual se ve normal.
+  - [ ] Enter va a la siguiente (más antigua) y Shift+Enter a la anterior, igual que ↓ y ↑ de la barra; cada salto selecciona la fila y la centra. Con todo cargado, al pasar de la última vuelve a la primera con "Vuelta al principio" (y con Shift+Enter, "Vuelta al final").
+  - [ ] En CPython (sin todo cargado), al acabarse las coincidencias cargadas sale "No hay más coincidencias en lo cargado" con "Buscar en todo el historial", sin cargar nada por su cuenta (el scroll y la barra de desplazamiento no cambian). Pulsarlo carga el resto y salta a la siguiente coincidencia.
+  - [ ] Con "Abrir detalle" marcada, cada salto abre el detalle de la coincidencia; sin marcar, solo la selecciona (sin detalle) y un detalle abierto se cierra. Con el detalle abajo, el panel sigue a la coincidencia.
+  - [ ] Un refresco (Ctrl+R, o un commit desde la terminal) conserva el texto, las marcas y la coincidencia actual, aunque cambie de fila.
+  - [ ] Esc con el foco en la barra la cierra (las marcas se van y la fila sigue seleccionada); ✕ también. Esc con el foco en la lista quita la selección.
+  - [ ] Ctrl+H y Ver → "Ir a HEAD": selecciona HEAD y lo centra, sin detalle; con un detalle abierto, pasa al de HEAD. Con HEAD muy atrás (`git checkout` de un commit antiguo de CPython), carga hasta encontrarlo. Con el filtro en una rama que no contiene HEAD, avisa "HEAD no está en el filtro actual". Con el foco en el campo del buscador, Ctrl+H también va a HEAD y el foco se queda en el campo.
+  - [ ] La paleta lista "Buscar…" e "Ir a HEAD" con sus atajos (Ctrl+F, Ctrl+H).
+  - [ ] Textos en español completos (placeholder, contador, tooltips, avisos y menú Ver).
+
+- [ ] **Qué se carga:**
+  - [ ] El combobox de ramas marca varias a la vez: "Todas" desmarca las demás, y desmarcarlo todo vuelve a "Todas". El resumen dice p. ej. "main, release/* +2". El filtro se aplica al cerrar la lista.
+  - [ ] "Rama actual" sigue a HEAD: tras un checkout desde la terminal, la historia es la de la rama nueva; con HEAD desenganchado, la de HEAD.
+  - [ ] Escribir `release/*` enseña las ramas que casan y "Añadir patrón «release/*»"; añadido, una rama nueva que case sale al refrescar; la ✕ lo borra. Probar `**` y `?`.
+  - [ ] Ver → mostrar u ocultar tags, stashes y ramas remotas quita lo que solo ellos alcanzan y recarga; mostrar u ocultar `origin/HEAD` quita la etiqueta sin recargar.
+  - [ ] Ver → Order: Commit Date, Author Date (en un repo grande sin commit-graph sale el esqueleto la primera vez) y Topological; un error de git enseña la orden con el orden elegido.
+  - [ ] First Parent: sin flechas ↓ huérfanas; el detalle de un merge enseña todos sus padres y Cherry Pick/Revert de un merge siguen pidiendo el padre.
+  - [ ] Stashes con filtro (solo los de las ramas elegidas), con Author Date y con Topological (justo encima de su base).
+  - [ ] Cambiar el filtro, el orden o first parent deja a la vista el commit abierto; sin commit abierto, HEAD.
+  - [ ] Todo se recuerda por repo al reabrir Ramal; una rama borrada sale del filtro; "Show only the current branch" solo vale para un repo sin filtro guardado.
+
+- [ ] **Mensajes** (corte 7, [#105](https://github.com/fcohermoso/ramal/issues/105)). Prepara un repo con commits firmados: GPG con la clave en el anillo, GPG con la clave borrada (`gpg --delete-keys`), con una clave caducada o revocada, un commit firmado y luego modificado con `git hash-object` (firma mala), y SSH (`gpg.format=ssh`) con y sin `gpg.ssh.allowedSignersFile`.
+  - [ ] **Firma:** el detalle de un commit firmado enseña la fila "Firma" justo después de Committer, **un instante después** que el resto (autor, mensaje y ficheros no esperan a gpg). Verificada: "✔ Verificada: <firmante>" en verde; clave sin confianza o SSH fuera de `allowedSignersFile`: "✔ Válida, confianza desconocida" en verde atenuado; caducada: ámbar; revocada y firma mala: rojo.
+  - [ ] Sin la clave: "Firmado, sin verificar: falta la clave" en gris. SSH sin `allowedSignersFile`: "…: falta gpg.ssh.allowedSignersFile". Con `git config gpg.program C:/no/existe.exe`: "…: no se puede lanzar C:/no/existe.exe"; con `gpg.ssh.program` inexistente, lo mismo y **nunca** "Firma no válida". En ningún caso dice "sin firma".
+  - [ ] El tooltip de la fila da la huella, la clave y la confianza (— si git no la sabe).
+  - [ ] Un commit sin firmar no tiene fila "Firma"; un stash tampoco.
+  - [ ] Preferencias → "Mostrar la firma de un commit en su detalle" desmarcada: la fila desaparece del detalle abierto y no vuelve a pedirse (sin procesos `gpg` en el Administrador de tareas); al marcarla, aparece sin cerrar el detalle.
+  - [ ] Con `git config --global log.showSignature true`, el detalle y la firma siguen funcionando.
+  - [ ] **Mailmap:** con un `.mailmap` que reescribe un autor (`Nombre Bueno <bueno@x> <viejo@x>`), la columna Autor, el detalle (Autor y Committer, y su `mailto:`) usan el nombre canónico, también con `git config log.mailmap false`.
+  - [ ] **gitmoji:** `:sparkles: Añadir`, `:bug::fire:` y `:t-rex:` se ven como ✨, 🐛🔥 y 🦖 en el grafo y en el detalle; `:no_existe:` y `10:30:00` se quedan tal cual; dentro de `` `código` `` y de una URL no se convierten.
+  - [ ] Ver → "Mostrar los shortcodes de gitmoji como emoji" (marcada al empezar) los apaga y los enciende en todas las pestañas al momento; Preferencias refleja el cambio y se recuerda al reabrir Ramal.
+  - [ ] **Markdown en línea:** en el asunto del grafo y en el detalle, `` `código` `` (fondo; en el detalle, además, letra de código), `**negrita**`, `*cursiva*`, `_cursiva_` y `~~tachado~~`. `# título`, `- lista`, `> cita`, `1. uno`, una línea con 4 espacios y `<b>html</b>` se ven tal cual; `snake_case_name` y `2 * 3 * 4` no cambian.
+  - [ ] El cuerpo conserva los saltos de línea, las líneas vacías (también dos seguidas) y la sangría.
+  - [ ] Ver → "Mostrar el Markdown de los mensajes" (marcada al empezar) enseña las marcas tal cual (`**x**`) y las vuelve a aplicar; los enlaces siguen funcionando.
+  - [ ] **URLs:** en el detalle, `https://…` y `http://…` son enlaces (también entre paréntesis y con un punto final, que se queda fuera); clic abre el navegador. Clic derecho sobre un enlace: "Abrir enlace" y "Copiar enlace" (pegar da la URL exacta); clic derecho fuera de un enlace no abre ese menú. `www.ejemplo.com`, `correo@ejemplo.com` y `ftp://…` no son enlaces. En el grafo las URLs no se enlazan.
+  - [ ] Seleccionar y copiar texto del mensaje sigue funcionando (Ctrl+C), con emoji y marcas.
+  - [ ] Textos en español completos (fila Firma, motivos, tooltip, menú del enlace, menú Ver y Preferencias).
+
+- [ ] **Presentación** (corte 5, [#103](https://github.com/fcohermoso/ramal/issues/103)). Usa un repo con merges, una rama que HEAD no alcanza, un stash, una rama local con upstream en el mismo commit (`main` y `origin/main`) y otra con upstream en otro commit.
+  - [ ] **Ajustes globales:** Ver → "Atenuar merges", "Atenuar lo que no es de HEAD", "Combinar ramas locales y remotas" y Detalle → "En línea"/"Abajo" cambian todas las pestañas al momento, sin recargar (el scroll y la selección se quedan); Preferencias enseña lo mismo y también lo cambia; todo se recuerda al reabrir Ramal.
+  - [ ] **Atenuar:** con "Atenuar merges", los merges salen con el texto y el vértice al 50 %, pero las líneas a color entero. Con "Atenuar lo que no es de HEAD", lo mismo con la rama que HEAD no alcanza y el stash; los ancestros de HEAD, normales. La fila seleccionada se ve siempre normal. Las dos desmarcadas al empezar.
+  - [ ] **Tooltip de vértice:** con el ratón quieto ~0,5 s sobre el vértice de un commit: asunto completo (con emoji y sin marcas de Markdown), autor con correo, fecha absoluta, hash corto y refs (la etiqueta combinada como "main ⇅ origin"). Sobre un stash: su mensaje y "Base: <hash> <asunto>". La fila de cambios sin confirmar no tiene. Fuera del vértice (en el texto de la fila) no sale.
+  - [ ] **Etiqueta combinada:** `main` y `origin/main` en el mismo commit salen como una etiqueta "main ⇅ origin" (en negrita si es la actual); con upstream en otro commit, dos etiquetas. Su menú tiene las entradas de la rama local y, al final, un submenú "origin/main" con las de la remota (Checkout, Delete Remote Branch, Pull into Current Branch…, Copy Branch Name), que actúan sobre `origin/main`. Doble clic hace checkout de la local. Desmarcar la casilla de Ver vuelve a las dos etiquetas.
+  - [ ] **Detalle abajo:** con Ver → Detalle → Abajo, el panel está bajo el grafo y dice "Selecciona un commit" sin selección. Un clic en una fila la resalta y el panel la enseña (un segundo clic la deja seleccionada); Esc quita la selección. El divisor se arrastra (y con foco, ↑/↓ lo cambian) y la altura se recuerda al reabrir. Con un detalle abierto en línea, cambiar a Abajo lo pasa al panel, y al revés.
+  - [ ] **Árbol | lista:** la cabecera de ficheros del detalle de un commit, de un stash y de los cambios sin confirmar tiene el conmutador Árbol | Lista. La lista enseña la ruta completa con la carpeta atenuada, ordenada por ruta; el árbol compacta las carpetas de hijo único (`crates/ramal-ui/src`), que se pliegan de una vez. La elección vale para todas las pestañas y se recuerda.
+  - [ ] **Padres enlazados:** en el detalle, los padres son hashes cortos azules con su asunto en un tooltip; un clic selecciona el padre con su detalle. En un repo grande con un padre lejano (el de un merge antiguo), carga lo que haga falta hasta encontrarlo.
+  - [ ] **Teclado con el detalle abierto:** ↑/↓ van a la fila anterior y siguiente sin cerrarlo (también a la fila de cambios sin confirmar); Ctrl+↓ va al primer padre y Ctrl+↑ al hijo por primer padre (desde HEAD, a los cambios sin confirmar); Ctrl+Shift+↓ va al segundo padre de un merge; Ctrl+Shift+↑, a otro hijo si hay varios. Con el foco en un campo de un diálogo o en el divisor, las flechas no mueven la selección.
+  - [ ] Textos en español completos (menú Ver, Preferencias, panel, conmutador, tooltips).
+- [ ] **Operación en curso con rebase** (corte 8, [#106](https://github.com/fcohermoso/ramal/issues/106)). Prepara un repo con `main` y `topic` (3 commits de otro autor) que chocan en el mismo fichero, `origin/main` = `main`, y lanza cada caso **desde la terminal**, con Ramal abierto.
+  - [ ] `git rebase origin/main` en `topic`: la barra dice "Rebase de topic sobre origin/main · 1 de 3", con Continuar (desactivado mientras haya conflictos, con "Resuelve 1 conflicto para continuar"), "Continuar con otro mensaje…", Saltar y Abortar. Los conflictos salen en "En conflicto" como en la v0.2.
+  - [ ] Resolver y Continuar: pasa a "2 de 3" sin abrir ningún editor ni ventana de consola. Saltar: pasa a "3 de 3". Abortar pide confirmación ("La rama vuelve a donde estaba antes del rebase") y deja `topic` como estaba.
+  - [ ] Durante el rebase, checkout, merge, cherry-pick, reset, pull y stash están desactivados con "Hay un rebase en curso".
+  - [ ] Resolver y "Continuar con otro mensaje…": el diálogo trae el mensaje del commit parado; Intro añade una línea y Ctrl+Intro continúa. El commit lleva el mensaje escrito (también una línea que empieza por `#`) y conserva el autor (`git log --format=%an`).
+  - [ ] `git rebase -i HEAD~2` cambiando el primer `pick` por `edit`: la barra dice "Parado para editar «asunto»". "Continuar con otro mensaje…" cambia el mensaje de ese commit sin cambiar el autor y sigue con el rebase.
+  - [ ] `git rebase --apply origin/main` (backend antiguo): la misma barra con "n de m", sin "Continuar con otro mensaje…".
+  - [ ] `git format-patch` de `topic` y `git am -3 0*.patch` en `main`: "Aplicando parches (git am) · 1 de 3", con Continuar, Saltar y Abortar.
+  - [ ] `git merge --squash topic`: "Squash sin confirmar", sin Saltar. Resolver y Continuar crea un commit de un padre, sin líneas `# Conflicts`. Abortar pide confirmación y deja el árbol limpio. Escribiendo a mano `Squash de topic en main` como primera línea de `.git/SQUASH_MSG`, la barra dice "Squash de topic en main".
+  - [ ] `git cherry-pick -n topic~2`: "Cherry-pick de «topic 1» sin commit", sin Saltar; Continuar confirma con el mensaje del commit.
+  - [ ] `git cherry-pick -n main..topic` (para en un conflicto): solo Abortar, con "Termínalo en la terminal".
+  - [ ] "Continuar con otro mensaje…" también en un merge, un cherry-pick y un revert parados: el commit lleva el mensaje escrito; el del cherry-pick conserva el autor.
+  - [ ] Con Ramal instalado en `C:\Program Files\Ramal` (ruta con espacio), "Continuar con otro mensaje…" funciona igual.
+  - [ ] Textos en español completos (títulos, botones, diálogo, motivos y confirmaciones).
+- [ ] **Rebase y Drop** (corte 10, [#108](https://github.com/fcohermoso/ramal/issues/108)). Prepara un repo con `base`; `main` con un commit más; `topic` (actual) con `a`, `b` y `c`, cada uno con su fichero y fechas antiguas; y `origin/main` = `main`.
+  - [ ] Menú de commit: "Rebase de la rama actual sobre este commit…" y "Drop…" debajo de Reset. Menú de rama local y de rama remota: "Rebase de la rama actual sobre esta rama…".
+  - [ ] El rebase no se ofrece (entrada desactivada) sobre la rama actual, sobre `base` ni sobre ningún antepasado de HEAD, ni con HEAD desenganchado.
+  - [ ] "…sobre esta rama…" en `main`: el diálogo dice "¿Rebase de topic sobre main?", con "Ignore Date" desmarcada y la nota "Reescribe todos los commits del rango con la fecha de hoy", y "Launch Interactive Rebase" activa (desde el corte 11).
+  - [ ] Rebase: `topic` queda sobre `main` sin abrir ningún editor ni ventana de consola, y `git log --format=%ad` conserva las fechas de autor. Repetir sobre `origin/main` (desde la etiqueta remota) y sobre un commit.
+  - [ ] Con "Ignore Date" marcada, los commits de `topic` llevan la fecha de hoy. Al volver a abrir el diálogo en el mismo repo sale marcada; en otro repo, desmarcada. Se recuerda al reabrir Ramal.
+  - [ ] Con un merge entre la base y HEAD: aviso en rojo con el hash y el asunto del merge, "Launch Interactive Rebase" desmarcada; el rebase se lanza y aplana el merge.
+  - [ ] Con un fichero con seguimiento modificado: "Hay cambios sin confirmar: haz Stash o descártalos" y Rebase desactivado. Un fichero sin seguimiento no bloquea.
+  - [ ] Un rebase con conflicto se queda en la barra de operación en curso ("Rebase de topic sobre main · n de m"), con Continuar, Saltar y Abortar.
+  - [ ] Durante un merge o un rebase en curso, las tres entradas salen desactivadas con "Hay un … en curso".
+  - [ ] **Drop…** de `b`: "Quitar «b» de la historia de topic; se reescribe 1 commit". Al confirmar, `b` desaparece del grafo y su fichero del árbol, sin editor ni consola; `c` conserva su fecha de autor. Drop de `c` (HEAD): "se reescriben 0 commits".
+  - [ ] Drop de la raíz (`base`) con más commits detrás: funciona (`--root`).
+  - [ ] Drop… desactivado, con el motivo en el tooltip: en un commit de `main` ("El commit no está en la historia de HEAD"), en un merge ("El commit es un merge"), en un commit con un merge después ("Hay merges después del commit"), con cambios sin confirmar ("Hay cambios sin confirmar"), en el único commit de un repo nuevo ("Es el único commit de la rama") y con HEAD desenganchado ("HEAD no está en ninguna rama").
+  - [ ] Con Ramal instalado en una carpeta con espacio, tilde y apóstrofo (`C:\Prueba\O'Brien José\ramal.exe`), Drop funciona igual.
+  - [ ] Textos en español completos (entradas, diálogos, notas, avisos y tooltips).
+- [ ] **Rebase interactivo** (corte 11, [#109](https://github.com/fcohermoso/ramal/issues/109)). El mismo repo de "Rebase y Drop", con `d` además en `topic` y un mensaje con cuerpo en `a`.
+  - [ ] "…sobre esta rama…" en `main` con "Launch Interactive Rebase" marcada: Rebase abre el editor en toda la pestaña, con el título "Rebase interactivo de topic sobre main" y la línea "Se aplica de arriba abajo, sobre main". Al volver a abrir el diálogo, la casilla sale marcada; tras un rebase normal, desmarcada.
+  - [ ] Lista del más antiguo (`a`) arriba al más nuevo abajo. Cada fila: asa ⠿, la acción en un botón de color con su desplegable (pick, reword, edit, squash, fixup, drop), hash corto, asunto, autor y fecha.
+  - [ ] Teclado: ↑/↓ cambian de fila; P, R, E, S, F y D cambian la acción; Alt+↑/↓ mueven la fila. El desplegable de la acción hace lo mismo con el ratón.
+  - [ ] Arrastrar una fila por el asa: sale una línea encima de la fila sobre la que caerá, y al soltar queda ahí; debajo de la última fila, al final.
+  - [ ] Squash y fixup salen sangrados con un conector bajo su commit; drop, tachado.
+  - [ ] Panel derecho en un pick o edit: el mensaje de solo lectura y "Pulsa R para cambiar el mensaje" (en edit, también que el rebase se para ahí). En un drop: "Este commit se quitará". En un fixup: "fixup: se une a «…» y su mensaje se descarta", con "Ir al commit resultante", que selecciona la cabeza.
+  - [ ] R lleva el foco al mensaje, editable; Intro enfoca el mensaje; Esc sale del mensaje y otro Esc cancela. Tras escribir, "· editado" y "Restablecer mensaje", que vuelve al mensaje de partida.
+  - [ ] Un grupo con squash muestra "«a» + 1 squash" (y "+ n fixup" si los hay) y el mensaje combinado: el de `a` (o su reword), una línea en blanco y el de cada squash.
+  - [ ] Pie: un squash o fixup en la primera fila marca ⛔ en la fila y "⛔ <hash>: no hay un commit anterior al que unirlo", y desactiva "Lanzar rebase"; borrar todo el mensaje de un reword lo desactiva con "el mensaje está vacío"; todo en drop avisa "⚠ topic quedará en main"; sin cambios, "ℹ Sin cambios".
+  - [ ] Cancelar o Esc: vuelve al grafo y `git log` no ha cambiado.
+  - [ ] Lanzar rebase (o Ctrl+Intro) con un reword de `a` cuyo mensaje tiene una línea que empieza por `#`, `b` como squash, `c` en drop y `d` arriba: sin editor ni consola, `git log` muestra `d`, el reword con su línea `#` y el cuerpo de `b`, y sin `c`. Autor y fecha de autor de los commits se conservan.
+  - [ ] Con un `edit`: la barra dice "Parado para editar «…»"; Continuar termina. Con un orden que choca: la barra muestra el conflicto y, al resolverlo y continuar, el mensaje nuevo sigue ahí con su línea `#` y sin "# Conflicts". Lo mismo con un fixup que choca: el commit lleva el mensaje del grupo, sin "# This is a combination…".
+  - [ ] Con el editor abierto, un commit hecho desde la terminal en `topic` y después Lanzar rebase: no se lanza y sale "La rama ha cambiado desde que se abrió el editor: vuelve a abrirlo."
+  - [ ] Con Ramal en una carpeta con espacio, tilde y apóstrofo, el rebase interactivo funciona igual.
+  - [ ] Textos en español completos (título, panel, pie y botones).
+
+- [ ] **Comparación y menú de fichero** (corte 6, [#104](https://github.com/fcohermoso/ramal/issues/104)). Prepara un repo con `main` y `topic` divergentes (cada una con commits propios que tocan el mismo fichero), un fichero renombrado, uno borrado, un binario (`.png`), uno de más de 5 MB, un stash con un fichero sin seguimiento y, en el trabajo, un fichero modificado y otro sin seguimiento.
+  - [ ] Con el detalle de un commit abierto, Ctrl+clic en otra fila: el detalle pasa a "Comparación" con "antiguo → nuevo" (hash de 8 y asunto de cada lado), ⇄, ✕ y el número de ficheros; las dos filas salen resaltadas. Da igual qué fila se pulsó primero: va del más antiguo al más nuevo.
+  - [ ] Entre la punta de `main` y la de `topic` salen los cambios de árbol a árbol, también los de `main` que `topic` no tiene (sin merge-base). Coincide con `git diff main topic --stat`.
+  - [ ] ⇄ invierte el sentido (añadidos pasan a borrados). Pulsar un fichero abre la vista de diff con todos los ficheros de la comparación y el título "a → b". Esc vuelve a la comparación.
+  - [ ] Ctrl+clic en una tercera fila cambia la segunda; Ctrl+clic en una de las dos, Esc o ✕ vuelven al detalle normal de la primera. Un clic normal en otra fila abre su detalle sin comparación.
+  - [ ] Con el detalle abajo (Preferencias), la comparación sale en el panel de abajo y funciona igual.
+  - [ ] Menú de commit: "Comparar con el seleccionado" (desactivada sobre la propia fila seleccionada) y "Comparar con los cambios sin confirmar" (solo si se ve esa fila). También en el menú de stash y en la paleta.
+  - [ ] Ctrl+clic en la fila de cambios sin confirmar (o desde el menú): sale el grupo "Sin seguimiento" aparte y ⇄ sale desactivado con su motivo. Al modificar o crear un fichero desde fuera, la comparación se actualiza sola.
+  - [ ] Un stash se compara por su estado de trabajo guardado (como `git diff <commit> stash@{0}`).
+  - [ ] Clic derecho en un fichero del detalle de commit, de stash, de la comparación y de la lista de la vista de diff: Ver el fichero en esta revisión, Diff con el fichero de trabajo, Abrir, Mostrar en la carpeta, Reset del fichero a esta revisión…, Copiar ruta relativa y Copiar ruta absoluta. En los cambios sin confirmar (y en una comparación hacia ellos), solo Abrir, Mostrar en la carpeta y copiar rutas.
+  - [ ] "Esta revisión": en un commit, ese commit; en un stash, el stash (y los sin seguimiento del stash, también); en una comparación, el lado nuevo; en un renombrado, la ruta nueva.
+  - [ ] Ver el fichero: ocupa la pestaña, con resaltado y números de línea, título "ruta en a1b2c3d4" y ←; Esc vuelve a donde estaba (detalle o vista de diff). El binario dice "Fichero binario (n KB)"; el de más de 5 MB avisa y no lo carga.
+  - [ ] Diff con el fichero de trabajo: abre la vista de diff de ese fichero contra el trabajo, con título "ruta: a1b2c3d4 → trabajo"; el difftool también funciona.
+  - [ ] Abrir lo abre con la aplicación del sistema; Mostrar en la carpeta abre el Explorador con el fichero seleccionado. Copiar ruta relativa y absoluta (con `\` en Windows) van al portapapeles.
+  - [ ] Reset del fichero: pide confirmación ("Se perderán los cambios sin confirmar de <ruta>") y deja el fichero y el índice como en la revisión. Durante un merge parado sale desactivado con "Hay un merge en curso".
+  - [ ] En un fichero borrado en esa revisión, Ver y Reset salen atenuados con "El fichero no existe en esta revisión"; Abrir, con "El fichero ya no existe en el directorio de trabajo" si tampoco está en el trabajo.
+  - [ ] Textos en español completos (cabecera, tooltips, menú, diálogo y vista del fichero).
+
+- [ ] **Squash, No Commit y Record Origin** (corte 9, [#107](https://github.com/fcohermoso/ramal/issues/107)). Prepara un repo con `main` y un commit propio, `topic` (dos commits que añaden `a.txt` y `b.txt`), `conf` (cambia una línea que `main` también cambia) y un `origin` con `topic` subida como `feature`.
+  - [ ] Merge de `topic`: salen "Squash de los commits" y "No Commit" desmarcadas la primera vez, debajo de No fast-forward.
+  - [ ] Al marcar Squash, No fast-forward sale desmarcada y desactivada, y aparece el mensaje con el foco: "Squash de topic en main", una línea en blanco y "* asunto" por commit, del más antiguo al más nuevo. Intro es salto de línea y Ctrl+Intro hace el merge. Con el mensaje vacío el botón se desactiva.
+  - [ ] Squash limpio: un solo commit nuevo en `main`, con un padre (`git log --format=%P -1`) y el mensaje tal como se escribió. No queda barra ni `.git/SQUASH_MSG`.
+  - [ ] Squash con `merge.ff=false` en la configuración: funciona igual (Ramal pasa `--ff`).
+  - [ ] Squash con conflictos (rama `conf`): la barra dice "Squash de conf en main", con Continuar, "Continuar con otro mensaje…" y Abortar, sin Saltar. Al resolver y Continuar, el commit lleva el mensaje del diálogo, sin "# Conflicts". Abortar deja `main` como estaba.
+  - [ ] Squash con No Commit: no se confirma; queda la barra Squash con Continuar activo desde el principio.
+  - [ ] Más de 50 commits: el mensaje lista 50 y termina con "… y N más".
+  - [ ] No Commit sin Squash en un merge que podría ser fast-forward (desde una rama detrás de `topic`): No fast-forward sale marcada y desactivada; la rama no avanza y queda la barra de merge con Continuar activo. Continuar crea un merge de dos padres.
+  - [ ] "Pull into current branch…" de `origin/feature`: solo Squash (sin No Commit), desmarcada. Con Squash, trae y confirma un solo commit "Squash de origin/feature en main". El botón Pull de la barra de herramientas no cambia.
+  - [ ] Cherry Pick…: "No Commit" y "Record Origin" desmarcadas la primera vez. Con No Commit, los cambios quedan preparados y la barra dice "Cherry-pick de «asunto» sin commit"; Continuar confirma con el mensaje del commit (el autor pasa a ser el tuyo).
+  - [ ] Record Origin: el commit acaba en "(cherry picked from commit <hash completo>)". También con No Commit (al continuar), con conflictos (tras resolver y continuar) y en un merge con la elección de padre.
+  - [ ] Las cinco casillas se recuerdan al volver a abrir cada diálogo, también tras cerrar y abrir Ramal.
+  - [ ] Textos en español completos (casillas y mensaje del Squash).
+
+## macOS, pendiente
+
+No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

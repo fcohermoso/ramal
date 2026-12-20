@@ -8,8 +8,8 @@ use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 use ramal_core::settings::{
-    Choice, DateFormat, DateType, GraphStyle, LanguageChoice, MAX_SEARCH_DEPTH, Settings,
-    ThemeChoice, format_colour, parse_colour,
+    Choice, DateFormat, DateType, DetailPosition, FileView, GraphStyle, LanguageChoice,
+    MAX_SEARCH_DEPTH, Settings, ThemeChoice, format_colour, parse_colour,
 };
 
 use crate::i18n::{after_restart, tr};
@@ -345,11 +345,49 @@ impl Render for Preferences {
                 |s, v| s.graph_style = v,
                 cx,
             ))
+            // How the graph and the detail show (PRD 02, stories 27-32).
+            .child(self.check(
+                "pref-dim-merges",
+                tr!("prefs.dim_merges"),
+                |s| s.presentation.dim_merges,
+                |s, on| s.presentation.dim_merges = on,
+                cx,
+            ))
+            .child(self.check(
+                "pref-dim-not-head",
+                tr!("prefs.dim_not_head"),
+                |s| s.presentation.dim_not_head,
+                |s, on| s.presentation.dim_not_head = on,
+                cx,
+            ))
+            .child(self.check(
+                "pref-combine-labels",
+                tr!("prefs.combine_labels"),
+                |s| s.presentation.combine_labels,
+                |s, on| s.presentation.combine_labels = on,
+                cx,
+            ))
             .child(self.field(COLOURS, cx))
             .child(Self::row(tr!("prefs.columns"), columns, cx))
             .child(self.field(INITIAL, cx))
             .child(self.field(MORE, cx))
             .child(self.field(DEPTH, cx))
+            .child(self.choice::<DetailPosition>(
+                "pref-detail",
+                tr!("prefs.detail_position"),
+                &[tr!("prefs.detail_inline"), tr!("prefs.detail_bottom")],
+                |s| s.presentation.detail,
+                |s, v| s.presentation.detail = v,
+                cx,
+            ))
+            .child(self.choice::<FileView>(
+                "pref-files",
+                tr!("prefs.files"),
+                &[tr!("prefs.files_tree"), tr!("prefs.files_list")],
+                |s| s.presentation.files,
+                |s, v| s.presentation.files = v,
+                cx,
+            ))
             .child(self.check(
                 "pref-centre-detail",
                 tr!("prefs.centre_detail"),
@@ -369,6 +407,27 @@ impl Render for Preferences {
                 tr!("prefs.only_current_branch"),
                 |s| s.only_current_branch,
                 |s, on| s.only_current_branch = on,
+                cx,
+            ))
+            .child(self.check(
+                "pref-show-signature",
+                tr!("prefs.show_signature"),
+                |s| s.messages.signature,
+                |s, on| s.messages.signature = on,
+                cx,
+            ))
+            .child(self.check(
+                "pref-shortcodes",
+                tr!("prefs.shortcodes"),
+                |s| s.messages.shortcodes,
+                |s, on| s.messages.shortcodes = on,
+                cx,
+            ))
+            .child(self.check(
+                "pref-markdown",
+                tr!("prefs.markdown"),
+                |s| s.messages.markdown,
+                |s, on| s.messages.markdown = on,
                 cx,
             ))
     }

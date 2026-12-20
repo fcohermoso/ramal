@@ -1,0 +1,13 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (stash_on_a_side_branch))
+---
+*        M c0  out 0>1 c1
+|\
+| | *    S (stash) c2
+| | |
+* | |    C c0
+| |/|
+| *      F c1  in 2>1 c2
+|/|
+*        A c0  in 1>0 c1

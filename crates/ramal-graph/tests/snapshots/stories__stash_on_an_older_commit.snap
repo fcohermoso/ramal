@@ -1,0 +1,13 @@
+---
+source: crates/ramal-graph/tests/stories.rs
+expression: story(stringify! (stash_on_an_older_commit))
+---
+*      H2 c0
+|
+*      H1 c0
+|
+| *    S (stash) c1
+|/|
+*      B c0  in 1>0 c1
+|
+*      A c0

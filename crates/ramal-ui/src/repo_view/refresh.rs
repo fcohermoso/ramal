@@ -44,13 +44,17 @@ impl RepoView {
         let repo = session.repo().clone();
         let fingerprint = cx.background_spawn(async move {
             let f = repo.fingerprint().ok();
-            (f, repo.remotes().unwrap_or_default())
+            // The counters of Pull and Push are read again with each load.
+            let sync = repo.sync_state().ok();
+            (f, repo.remotes().unwrap_or_default(), sync)
         });
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let (f, remotes) = fingerprint.await;
-            let _ = this.update(cx, |v, _| {
+            let (f, remotes, sync) = fingerprint.await;
+            let _ = this.update(cx, |v, cx| {
                 v.fingerprint = f;
                 v.remotes = remotes;
+                v.sync = sync;
+                cx.notify();
             });
         }));
     }
@@ -91,6 +95,13 @@ impl RepoView {
     /// the same commits, and recounts the uncommitted changes (stories 45
     /// and 47).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.reload(false, cx);
+    }
+
+    /// Loads again. With `selection`, what loads changed (PRD 02, story
+    /// 26): the view goes back to the selected commit, or to HEAD, or to
+    /// the top; otherwise to the commits it showed.
+    pub(super) fn reload(&mut self, selection: bool, cx: &mut Context<Self>) {
         if self.session.is_none() {
             return;
         }
@@ -105,7 +116,7 @@ impl RepoView {
                 let rows = (f32::from(self.list.viewport_bounds().size.height) / ROW_HEIGHT).ceil()
                     as usize
                     + 1;
-                let open_row = match self.open.as_ref().map(|o| o.target) {
+                let open_row = match self.selected_target() {
                     Some(Target::Commit { row, .. }) => Some(row),
                     _ => None,
                 };
@@ -113,7 +124,11 @@ impl RepoView {
                 // screen still shows the history it was taken from.
                 if self.reload.is_none() {
                     self.reload = Some(Reload {
-                        anchor: Anchor::capture(h, top_row..top_row + rows, open_row),
+                        anchor: if selection {
+                            Anchor::selection(h, top_row..top_row + rows, open_row)
+                        } else {
+                            Anchor::capture(h, top_row..top_row + rows, open_row)
+                        },
                         keep: h.len(),
                         offset_in_item: top.offset_in_item,
                     });
@@ -201,18 +216,29 @@ impl RepoView {
         (row < h.len()).then(|| h.hash(row))
     }
 
-    /// Counts the uncommitted changes again (story 46), and reads the
-    /// files of their detail if it is open.
+    /// Counts the uncommitted changes again (story 46), reads the operation
+    /// in progress and its conflicts (PRD 01, story 31), and the files of
+    /// their detail if it is open.
     pub(super) fn recount(&mut self, cx: &mut Context<Self>) {
-        if !self.config.show_uncommitted {
-            return;
-        }
         let Some(session) = &self.session else { return };
+        // The operation in progress is read even with the row hidden.
         let probe = RepoSession::new(session.repo().clone());
-        let status = cx.background_spawn(async move { probe.uncommitted_files() });
+        let status = cx.background_spawn(async move {
+            let state = probe.worktree_state()?;
+            let tool = if state.conflicts.is_empty() {
+                None
+            } else {
+                probe.repo().merge_tool().ok().flatten()
+            };
+            Ok::<_, ramal_git::GitError>((state, tool))
+        });
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let n = status.await.ok();
+            let read = status.await.ok();
             let _ = this.update(cx, |v, cx| {
+                let n = read.as_ref().map(|(s, _)| s.uncommitted);
+                if let Some((state, tool)) = read {
+                    v.set_worktree(state, tool);
+                }
                 // Hidden from the preferences meanwhile.
                 v.uncommitted = n.filter(|_| v.config.show_uncommitted);
                 v.sync_list();
@@ -238,6 +264,9 @@ impl RepoView {
                 });
             }));
         }
+        // A comparison with the uncommitted changes follows them (PRD 02,
+        // story 37).
+        self.recompare_uncommitted(cx);
     }
 
     /// A snapshot of a refresh: once it has as many rows as before, it
@@ -267,6 +296,19 @@ impl RepoView {
                 }
                 None => self.open = None,
             }
+        }
+        if self.open.is_none() {
+            self.compare = None;
+        }
+        self.refind_compare();
+        // A row selected without its detail stays, by its hash (PRD 02,
+        // story 7).
+        if let Some(Target::Commit { id, .. }) = self.picked {
+            self.picked = self
+                .history
+                .as_ref()
+                .and_then(|h| h.find(&id))
+                .map(|row| Target::Commit { row, id });
         }
         cx.notify();
     }

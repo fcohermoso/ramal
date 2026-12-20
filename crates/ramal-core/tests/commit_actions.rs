@@ -126,6 +126,8 @@ fn cherry_pick_and_revert_take_one_side_of_a_merge() {
         Action::CherryPick {
             commit: m.clone(),
             parent: None,
+            no_commit: false,
+            record_origin: false,
         },
     )
     .unwrap_err();
@@ -137,6 +139,8 @@ fn cherry_pick_and_revert_take_one_side_of_a_merge() {
         Action::CherryPick {
             commit: m.clone(),
             parent: Some(1),
+            no_commit: false,
+            record_origin: false,
         },
     )
     .unwrap();
@@ -171,6 +175,7 @@ fn a_commit_is_merged_into_the_current_branch() {
         Action::Merge {
             rev: side,
             no_ff: true,
+            no_commit: false,
         },
     )
     .unwrap();

@@ -12,12 +12,15 @@ use gpui_kit::component::diff::{
     Diff, DiffFile, DiffFileStatus, DiffHoverHighlight, DiffInlineUnit, DiffMode, DiffSide,
     DiffState,
 };
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 use ramal_core::DiffReader;
+use ramal_core::compare::Ends;
 use ramal_git::{DifftoolTarget, ObjectId};
 
 use crate::diff_options::{DiffPrefs, DifftoolButton, format_size, starts_collapsed};
+use crate::file_view::FileTarget;
 use crate::i18n::{error_text, tr};
 
 /// What the diff view compares.
@@ -30,15 +33,62 @@ pub enum DiffSource {
         /// Short hash and subject, for the toolbar.
         title: String,
     },
+    /// A stash against its base, and the untracked files it keeps (its
+    /// third parent) as added (PRD 01, story 39).
+    Stash {
+        id: ObjectId,
+        base: Option<ObjectId>,
+        untracked: Option<ObjectId>,
+        /// `stash@{n}` and the message, for the toolbar.
+        title: String,
+    },
     /// The uncommitted changes against HEAD, untracked files as added.
     Uncommitted,
+    /// A comparison (PRD 02, stories 35-38): from commit `from` to commit
+    /// `to`, tree against tree, or to the working tree when `to` is `None`.
+    Compare {
+        from: ObjectId,
+        to: Option<ObjectId>,
+        /// "a1b2c3d4 → e5f6a7b8", for the toolbar.
+        title: String,
+    },
+    /// One file from `rev` to the working tree ("Diff with Working File",
+    /// story 39).
+    Working {
+        rev: ObjectId,
+        path: String,
+        title: String,
+    },
 }
 
 impl DiffSource {
     fn title(&self) -> SharedString {
         match self {
-            DiffSource::Commit { title, .. } => title.clone().into(),
+            DiffSource::Commit { title, .. }
+            | DiffSource::Stash { title, .. }
+            | DiffSource::Compare { title, .. }
+            | DiffSource::Working { title, .. } => title.clone().into(),
             DiffSource::Uncommitted => tr!("common.uncommitted"),
+        }
+    }
+
+    /// The file `path` of this diff as its menu acts on it (story 40): in
+    /// the revision of the new side, if it is not the working tree. An
+    /// untracked file of a stash is in its third parent.
+    fn file_target(&self, path: &str, deleted: bool, untracked: bool) -> FileTarget {
+        let rev = match self {
+            DiffSource::Commit { id, .. } => Some(*id),
+            DiffSource::Stash { untracked: u, .. } if untracked => *u,
+            DiffSource::Stash { id, .. } => Some(*id),
+            DiffSource::Compare { to, .. } if !untracked => *to,
+            DiffSource::Compare { .. } | DiffSource::Uncommitted | DiffSource::Working { .. } => {
+                None
+            }
+        };
+        FileTarget {
+            path: path.to_string(),
+            rev,
+            in_revision: !deleted,
         }
     }
 
@@ -48,10 +98,26 @@ impl DiffSource {
                 id: *id,
                 parent: *parent,
             },
+            DiffSource::Stash { id, base, .. } => DifftoolTarget::Commit {
+                id: *id,
+                parent: *base,
+            },
             DiffSource::Uncommitted => DifftoolTarget::Uncommitted,
+            DiffSource::Compare {
+                from, to: Some(to), ..
+            } => DifftoolTarget::Commit {
+                id: *to,
+                parent: Some(*from),
+            },
+            DiffSource::Compare { from, to: None, .. } => DifftoolTarget::Working { base: *from },
+            DiffSource::Working { rev, .. } => DifftoolTarget::Working { base: *rev },
         }
     }
 }
+
+/// Fills the menu of a file of the list (PRD 02, story 39): the view that
+/// opened the diff selects the file and offers the commands of files.
+pub(crate) type FileMenu = std::rc::Rc<dyn Fn(FileTarget, PopupMenu, &mut App) -> PopupMenu>;
 
 /// What the diff view tells the view that opened it.
 #[derive(Clone, Copy, Debug)]
@@ -83,6 +149,7 @@ pub struct DiffView {
     /// Large files being read, or why they could not be.
     large_reads: HashMap<String, Option<String>>,
     _large_tasks: Vec<Task<()>>,
+    file_menu: Option<FileMenu>,
 }
 
 impl EventEmitter<DiffViewEvent> for DiffView {}
@@ -123,7 +190,19 @@ impl DiffView {
             _load: load,
             large_reads: HashMap::new(),
             _large_tasks: Vec::new(),
+            file_menu: None,
         }
+    }
+
+    /// Gives it the focus back, for Esc.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+    }
+
+    /// The menu of each file of the list (PRD 02, story 39).
+    pub(crate) fn with_file_menu(mut self, menu: FileMenu) -> Self {
+        self.file_menu = Some(menu);
+        self
     }
 
     fn set_patch(&mut self, patch: Result<Patch, String>, file: &str, cx: &mut Context<Self>) {
@@ -306,8 +385,9 @@ impl DiffView {
             .into_any_element()
     }
 
-    fn render_file_list(&self, files: &[DiffFile], cx: &mut Context<Self>) -> AnyElement {
+    fn render_file_list(&self, p: &Patch, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        let files = &p.files;
         v_flex()
             .id("diff-files")
             .flex_none()
@@ -327,7 +407,13 @@ impl DiffView {
                     _ => ("M", theme.warning),
                 };
                 let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-                h_flex()
+                let target = self.source.file_target(
+                    &path,
+                    f.status() == DiffFileStatus::Deleted,
+                    p.untracked.contains(path.as_ref()),
+                );
+                let menu = self.file_menu.clone();
+                let row = h_flex()
                     .id(SharedString::from(format!("diff-list:{path}")))
                     .test_support()
                     .gap_1()
@@ -339,7 +425,13 @@ impl DiffView {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let path = path.clone();
                         this.state.update(cx, |s, cx| s.scroll_to_file(&path, cx));
-                    }))
+                    }));
+                match menu {
+                    Some(menu) => row
+                        .context_menu(move |m, _, cx| menu(target.clone(), m, cx))
+                        .into_any_element(),
+                    None => row.into_any_element(),
+                }
             }))
             .into_any_element()
     }
@@ -412,6 +504,25 @@ fn read_patch(reader: &DiffReader, source: &DiffSource) -> Result<Patch, String>
             let p = reader.uncommitted().map_err(|e| error_text(&e))?;
             (p.text, p.untracked, p.large)
         }
+        DiffSource::Stash { id, untracked, .. } => {
+            let p = reader.stash(*id, *untracked).map_err(|e| error_text(&e))?;
+            (p.text, p.untracked, p.large)
+        }
+        DiffSource::Compare { from, to, .. } => {
+            let ends = Ends {
+                from: *from,
+                to: *to,
+            };
+            let p = reader.compare(ends).map_err(|e| error_text(&e))?;
+            (p.text, p.untracked, p.large)
+        }
+        DiffSource::Working { rev, path, .. } => (
+            reader
+                .working_file(*rev, path)
+                .map_err(|e| error_text(&e))?,
+            vec![],
+            vec![],
+        ),
     };
     let files =
         DiffFile::parse(&text).map_err(|e| tr!("diff.patch_failed", error = e).to_string())?;
@@ -444,7 +555,7 @@ impl Render for DiffView {
                 .flex_1()
                 .min_h_0()
                 .size_full()
-                .child(self.render_file_list(&p.files, cx))
+                .child(self.render_file_list(p, cx))
                 .child(
                     div()
                         .flex_1()

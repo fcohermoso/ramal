@@ -5,8 +5,8 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use ramal_core::ActionQueue;
 use ramal_core::watch::{Change, RepoWatcher};
+use ramal_core::{ActionEvent, ActionQueue};
 use ramal_git::{Action, ActionError, Repo};
 use ramal_test_support::TestRepo;
 
@@ -109,6 +109,7 @@ fn merge_makes_a_merge_commit_unless_it_may_fast_forward() {
         Action::Merge {
             rev: "topic".into(),
             no_ff: true,
+            no_commit: false,
         },
     )
     .unwrap();
@@ -122,6 +123,7 @@ fn merge_makes_a_merge_commit_unless_it_may_fast_forward() {
         Action::Merge {
             rev: "topic".into(),
             no_ff: false,
+            no_commit: false,
         },
     )
     .unwrap();
@@ -145,6 +147,7 @@ fn a_merge_conflict_shows_what_git_said() {
         Action::Merge {
             rev: "topic".into(),
             no_ff: true,
+            no_commit: false,
         },
     )
     .unwrap_err();
@@ -343,4 +346,88 @@ fn the_watcher_stays_quiet_during_an_action() {
         }
     }
     assert!(seen, "an outside checkout after the action");
+}
+
+/// A hook that never ends and writes a heartbeat to `beat`.
+fn endless_hook(path: &std::path::Path, beat: &std::path::Path) {
+    let beat = beat.to_string_lossy().replace('\\', "/");
+    std::fs::write(
+        path,
+        format!("#!/bin/sh\ncat > /dev/null\nwhile true; do echo x >> '{beat}'; sleep 0.1; done\n"),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+#[test]
+fn a_network_action_reports_when_it_starts_and_how_it_goes() {
+    let mut t = repo();
+    let _origin = with_origin(&t);
+    // Annotated, so that there is an object to send.
+    t.annotated_tag("v1", "first");
+    let q = queue(&t);
+    let (tx, rx) = mpsc::channel();
+    let (etx, erx) = mpsc::channel();
+    q.start_tracked(
+        vec![push("v1", "origin")],
+        move |e| {
+            let _ = etx.send(e);
+        },
+        move |r| {
+            let _ = tx.send(r);
+        },
+    )
+    .unwrap();
+    rx.recv_timeout(WAIT).unwrap().unwrap();
+    let events: Vec<ActionEvent> = erx.try_iter().collect();
+    assert_eq!(events.first(), Some(&ActionEvent::Started(0)));
+    assert!(
+        events.iter().any(|e| matches!(e, ActionEvent::Progress(_))),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn cancel_leaves_no_process_and_frees_the_queue() {
+    let t = repo();
+    let origin = with_origin(&t);
+    let bare = origin.path().join("origin.git");
+    let beat = t.path().join("beat.txt");
+    endless_hook(&bare.join("hooks/pre-receive"), &beat);
+    t.tag("v1");
+    let q = queue(&t);
+    let (tx, rx) = mpsc::channel();
+    // The second push never starts.
+    let cancel = q
+        .start_tracked(
+            vec![push("v1", "origin"), push("v1", "origin")],
+            |_| {},
+            move |r| {
+                let _ = tx.send(r);
+            },
+        )
+        .unwrap();
+    let len = || std::fs::metadata(&beat).map_or(0, |m| m.len());
+    let deadline = Instant::now() + WAIT;
+    while len() < 4 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(q.is_busy());
+    cancel.cancel();
+    let e = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("Cancel did not end the action")
+        .unwrap_err();
+    assert!(e.cancelled, "{e:?}");
+    assert!(!q.is_busy());
+    let before = len();
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(len(), before, "a process of the action is still running");
+
+    // The queue takes the next write.
+    run(&q, Action::DeleteTag { name: "v1".into() }).unwrap();
 }

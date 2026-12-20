@@ -7,23 +7,27 @@ use std::time::Duration;
 
 use gpui_kit::base::Selectable as _;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::AppMenuBar;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable as _, Theme, ThemeMode, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use ramal_core::settings::{GraphStyle, Settings, SettingsFile, ThemeChoice, Warning};
+use ramal_core::settings::{
+    DetailPosition, FileView, GraphStyle, MessageSettings, Presentation, Settings, SettingsFile,
+    ThemeChoice, Warning,
+};
 use ramal_core::state::{AppState, StateFile, WindowState, repo_key};
 use ramal_core::{BranchFilter, Discovery, discover};
 use ramal_git::{Git, GitError, Repo};
 
+use crate::commands::{self, Command, Facts};
 use crate::i18n::{error_text, format_number, tr, warning_text};
 use crate::menus;
+use crate::palette::{self, PaletteView, RefChoice};
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
-use crate::{About, OpenPreferences, OpenWebsite, Refresh, ToggleGraphStyle, ToggleRemotes};
-
-actions!(ramal, [OpenFolder, CloseTab]);
 
 /// How long the window must stay put before its bounds are saved.
 const BOUNDS_SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -66,6 +70,8 @@ pub struct Workspace {
     _activation: Subscription,
     _appearance: Subscription,
     save_bounds: Option<Task<()>>,
+    /// The user agreed to cancel what runs and close.
+    closing: bool,
 }
 
 /// The Preferences window: there is one at most.
@@ -90,12 +96,19 @@ impl Workspace {
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
             apply_theme(this.settings.theme, window, cx);
         });
+        menus::tick(settings.messages, settings.presentation, cx);
         let menu_bar = (!menus::SYSTEM_BAR).then(|| AppMenuBar::new(cx));
         let bounds = cx.observe_window_bounds(window, |this, window, cx| {
             this.window_moved(window, cx);
         });
         // Back to the window: did something change while away? (story 48)
         let activation = cx.observe_window_activation(window, |this, window, cx| {
+            // The periodic fetch only runs with the window focused (PRD 01,
+            // story 12).
+            let focused = window.is_window_active();
+            for t in &this.tabs {
+                t.view.update(cx, |v, _| v.set_window_focused(focused));
+            }
             if window.is_window_active()
                 && let Some(t) = this.active.and_then(|i| this.tabs.get(i))
             {
@@ -121,7 +134,13 @@ impl Workspace {
             _activation: activation,
             _appearance: appearance,
             save_bounds: None,
+            closing: false,
         };
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            this.update(cx, |ws, cx| ws.close_window(false, window, cx))
+                .unwrap_or(true)
+        });
         let saved = std::mem::take(&mut ws.state.tabs);
         let active = ws.state.active_tab;
         let mut active_root = None;
@@ -176,6 +195,12 @@ impl Workspace {
         if s.theme != self.settings.theme {
             apply_theme(s.theme, window, cx);
         }
+        if s.messages != self.settings.messages || s.presentation != self.settings.presentation {
+            menus::tick(s.messages, s.presentation, cx);
+            if let Some(bar) = &self.menu_bar {
+                bar.update(cx, |bar, cx| bar.reload(cx));
+            }
+        }
         self.settings = s;
         if let Err(e) = self.settings_file.save(&self.settings) {
             self.error = Some(tr!("prefs.save_failed", error = e).to_string());
@@ -227,6 +252,32 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// View → the gitmoji shortcodes or the Markdown marks of the messages
+    /// (PRD 02, stories 46 and 47), for every tab and saved.
+    fn toggle_message(
+        &mut self,
+        flip: fn(&mut MessageSettings),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut s = self.settings.clone();
+        flip(&mut s.messages);
+        self.set_settings(s, window, cx);
+    }
+
+    /// View, Preferences or the detail change how the graph and the detail
+    /// show (PRD 02, stories 27-32), for every tab and saved.
+    fn present(
+        &mut self,
+        change: fn(&mut Presentation),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut s = self.settings.clone();
+        change(&mut s.presentation);
+        self.set_settings(s, window, cx);
     }
 
     fn toggle_graph_style(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -327,9 +378,17 @@ impl Workspace {
         let repo_state = self.state.repo(&root).cloned().unwrap_or_default();
         let mut config = self.config.view.clone().with_settings(&self.settings);
         config.history.remotes = !repo_state.hide_remotes;
-        if self.settings.only_current_branch {
-            config.history.branch = BranchFilter::Current;
-        }
+        // PRD 02, story 25: what the repo loaded last time; a repo without
+        // a filter of its own opens as `only_current_branch` says.
+        config.history.branch = match &repo_state.filter {
+            Some(f) => f.clone(),
+            None if self.settings.only_current_branch => BranchFilter::current(),
+            None => BranchFilter::all(),
+        };
+        config.history.tags = !repo_state.hide_tags;
+        config.history.stashes = !repo_state.hide_stashes;
+        config.history.order = repo_state.order;
+        config.history.first_parent = repo_state.first_parent;
         let remembered = Remembered {
             columns: repo_state.columns,
             advice_dismissed: repo_state.commit_graph_advice_dismissed,
@@ -337,10 +396,17 @@ impl Workspace {
             detail_height: self.state.detail_height,
             dialogs: self.state.dialogs,
             visible_columns: repo_state.visible_columns,
+            fetch: repo_state.fetch,
+            patterns: repo_state.patterns.clone(),
+            filter_chosen: repo_state.filter.is_some(),
+            hide_remote_head: repo_state.hide_remote_head,
+            ignore_date: repo_state.rebase_ignore_date,
+            find: self.state.find,
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
             v.restore(remembered);
+            v.set_window_focused(window.is_window_active());
             v
         });
         let key = root.clone();
@@ -382,8 +448,27 @@ impl Workspace {
                 self.state.repo_mut(root).visible_columns = Some(v);
             }
             RepoViewEvent::HideRemotes(hide) => self.state.repo_mut(root).hide_remotes = hide,
+            RepoViewEvent::Loads => {
+                let v = from.read(cx);
+                let h = &v.config().history;
+                let s = self.state.repo_mut(root);
+                s.filter = v.filter_chosen().then(|| v.filter().clone());
+                s.patterns = v.patterns().to_vec();
+                s.hide_tags = !h.tags;
+                s.hide_stashes = !h.stashes;
+                s.hide_remote_head = v.hides_remote_head();
+                s.order = h.order;
+                s.first_parent = h.first_parent;
+                cx.notify();
+            }
+            RepoViewEvent::Fetch(c) => self.state.repo_mut(root).fetch = c,
+            RepoViewEvent::IgnoreDate(on) => self.state.repo_mut(root).rebase_ignore_date = on,
+            RepoViewEvent::Find(c) => {
+                self.state.find = c;
+                self.for_other_tabs(from, cx, |v, _| v.set_find_choices(c));
+            }
             // Shown in the tab bar; nothing to remember.
-            RepoViewEvent::Pending(_) => {
+            RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) | RepoViewEvent::Attention(_) => {
                 cx.notify();
                 return;
             }
@@ -399,9 +484,149 @@ impl Workspace {
         }
     }
 
-    fn refresh_active(&self, cx: &mut Context<Self>) {
-        if let Some(t) = self.active.and_then(|i| self.tabs.get(i)) {
-            t.view.update(cx, |v, cx| v.refresh(cx));
+    fn active_view(&self) -> Option<Entity<RepoView>> {
+        self.active
+            .and_then(|i| self.tabs.get(i))
+            .map(|t| t.view.clone())
+    }
+
+    /// What the commands need to know (ADR 0005): of the active tab, if
+    /// there is one.
+    pub fn command_facts(&self, cx: &App) -> Facts {
+        let facts = match self.active_view() {
+            Some(v) => v.read(cx).command_facts(),
+            None => Facts {
+                tabs: !self.tabs.is_empty(),
+                ..Facts::default()
+            },
+        };
+        Facts {
+            other_tabs: self.tabs.len() > 1,
+            ..facts
+        }
+    }
+
+    /// The palette of commands (PRD 02, story 9), on the refs of the active
+    /// tab with `refs` ("Go to Branch or Tag…", story 11). Only one dialog
+    /// at a time.
+    fn open_palette(&mut self, refs: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let facts = self.command_facts(cx);
+        let recent = palette::recent(&self.state.recent_commands);
+        let sections = palette::sections(&facts, &recent);
+        let subject = self
+            .active_view()
+            .and_then(|v| v.read(cx).selected_subject());
+        let ws = cx.entity().downgrade();
+        let view = cx.new(|cx| PaletteView::new(ws, sections, subject, window, cx));
+        if refs {
+            let choices = self.ref_choices(cx);
+            view.update(cx, |p, cx| p.show_refs(choices, window, cx));
+        }
+        let shown = view.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.w(px(640.)).close_button(false).child(shown.clone())
+        });
+        view.update(cx, |p, cx| p.focus(window, cx));
+    }
+
+    /// A command launched from the palette goes first in "Recent".
+    pub(crate) fn remember_command(&mut self, command: Command) {
+        palette::remember(&mut self.state.recent_commands, command);
+        self.save();
+    }
+
+    /// The refs of the active tab, for "Go to Branch or Tag…".
+    pub(crate) fn ref_choices(&self, cx: &App) -> Vec<RefChoice> {
+        self.active_view()
+            .map(|v| v.read(cx).ref_choices())
+            .unwrap_or_default()
+    }
+
+    /// Selects a ref chosen in the palette in the graph of the active tab.
+    pub(crate) fn go_to_ref(&mut self, choice: RefChoice, window: &mut Window, cx: &mut App) {
+        if let Some(v) = self.active_view() {
+            v.update(cx, |v, cx| v.go_to_ref(choice, window, cx));
+        }
+    }
+
+    /// The next tab, or the previous one, round the end.
+    fn switch_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let n = self.tabs.len();
+        if let Some(i) = self.active.filter(|_| n > 1) {
+            let next = if forward {
+                (i + 1) % n
+            } else {
+                (i + n - 1) % n
+            };
+            self.activate(next, window, cx);
+        }
+    }
+
+    /// A command, from a menu, a shortcut or a button: the global ones run
+    /// here, the others in the active tab, which knows its selection.
+    pub(crate) fn command(
+        &mut self,
+        command: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !command.app_wide() {
+            if let Some(v) = self.active_view() {
+                v.update(cx, |v, cx| v.command(command, window, cx));
+            }
+            return;
+        }
+        let facts = self.command_facts(cx);
+        if !commands::may_run(command, &facts, window, cx) {
+            return;
+        }
+        match command {
+            Command::OpenFolder => self.prompt_open(window, cx),
+            Command::CloseTab => {
+                if let Some(i) = self.active {
+                    self.close_tab(i, window, cx);
+                }
+            }
+            Command::OpenPreferences => self.open_preferences(cx),
+            Command::Quit => {
+                if self.close_window(true, window, cx) {
+                    cx.quit();
+                }
+            }
+            Command::About => Self::show_about(window, cx),
+            Command::OpenWebsite => cx.open_url(menus::WEBSITE),
+            Command::OpenCommandPalette => self.open_palette(false, window, cx),
+            Command::GoToRef => self.open_palette(true, window, cx),
+            Command::NextTab => self.switch_tab(true, window, cx),
+            Command::PreviousTab => self.switch_tab(false, window, cx),
+            Command::ToggleGraphStyle => self.toggle_graph_style(window, cx),
+            Command::ToggleShortcodes => {
+                self.toggle_message(|m| m.shortcodes = !m.shortcodes, window, cx);
+            }
+            Command::ToggleMarkdown => {
+                self.toggle_message(|m| m.markdown = !m.markdown, window, cx);
+            }
+            Command::ToggleDimMerges => {
+                self.present(|p| p.dim_merges = !p.dim_merges, window, cx);
+            }
+            Command::ToggleDimNotHead => {
+                self.present(|p| p.dim_not_head = !p.dim_not_head, window, cx);
+            }
+            Command::ToggleCombineLabels => {
+                self.present(|p| p.combine_labels = !p.combine_labels, window, cx);
+            }
+            Command::DetailInline => {
+                self.present(|p| p.detail = DetailPosition::Inline, window, cx);
+            }
+            Command::DetailBottom => {
+                self.present(|p| p.detail = DetailPosition::Bottom, window, cx);
+            }
+            Command::FilesAsTree => self.present(|p| p.files = FileView::Tree, window, cx),
+            Command::FilesAsList => self.present(|p| p.files = FileView::List, window, cx),
+            _ => {}
         }
     }
 
@@ -424,10 +649,69 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Closes a tab. With a push or a pull running it asks first; any
+    /// other network action is cancelled without asking (PRD 01, story 7).
     fn close_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if i >= self.tabs.len() {
+        let Some(t) = self.tabs.get(i) else { return };
+        let view = t.view.clone();
+        if !view.read(cx).close_needs_confirmation() {
+            self.remove_tab(&view, window, cx);
             return;
         }
+        let answer = ask_cancel_and_close(&tr!("network.close_tab_ask"), window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await {
+                let _ = this.update_in(cx, |ws, window, cx| ws.remove_tab(&view, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Whether some tab runs a push or a pull.
+    fn needs_close_confirmation(&self, cx: &App) -> bool {
+        self.tabs
+            .iter()
+            .any(|t| t.view.read(cx).close_needs_confirmation())
+    }
+
+    fn cancel_all(&self, cx: &mut Context<Self>) {
+        for t in &self.tabs {
+            t.view.update(cx, |v, cx| v.cancel_action(cx));
+        }
+    }
+
+    /// Closing the window or quitting: asks first while a push or a pull
+    /// runs, and cancels every network action (PRD 01, story 7). Returns
+    /// whether it may close now.
+    fn close_window(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.closing || !self.needs_close_confirmation(cx) {
+            self.cancel_all(cx);
+            return true;
+        }
+        let answer = ask_cancel_and_close(&tr!("network.close_app_ask"), window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if !answer.await {
+                return;
+            }
+            let _ = this.update_in(cx, |ws, window, cx| {
+                ws.closing = true;
+                ws.cancel_all(cx);
+                if quit {
+                    cx.quit();
+                } else {
+                    window.remove_window();
+                }
+            });
+        })
+        .detach();
+        false
+    }
+
+    fn remove_tab(&mut self, view: &Entity<RepoView>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(i) = self.tabs.iter().position(|t| &t.view == view) else {
+            return;
+        };
+        view.update(cx, |v, cx| v.cancel_action(cx));
         self.tabs.remove(i);
         self.active = match self.active {
             _ if self.tabs.is_empty() => None,
@@ -491,6 +775,22 @@ impl Workspace {
             .iter()
             .map(|t| t.view.read(cx).is_pending())
             .collect();
+        // A background tab shows its action, and whether it failed (PRD 01,
+        // story 6).
+        let activity: Vec<(bool, bool)> = self
+            .tabs
+            .iter()
+            .map(|t| {
+                let v = t.view.read(cx);
+                (v.is_busy(), v.action_error().is_some())
+            })
+            .collect();
+        // A question of git waits there (PRD 01, story 26).
+        let attention: Vec<bool> = self
+            .tabs
+            .iter()
+            .map(|t| t.view.read(cx).needs_attention())
+            .collect();
         h_flex()
             .id("tab-bar")
             .w_full()
@@ -520,6 +820,44 @@ impl Workspace {
                             .border_r_1()
                             .border_color(theme.border)
                             .when(active, |d| d.bg(theme.background))
+                            .when(!active && activity[i].0, |d| {
+                                d.child(
+                                    div()
+                                        .id(SharedString::from(format!("tab-running:{i}")))
+                                        .test_support()
+                                        .child(Spinner::new().xsmall()),
+                                )
+                            })
+                            .when(!active && !activity[i].0 && activity[i].1, |d| {
+                                d.child(
+                                    div()
+                                        .id(SharedString::from(format!("tab-error:{i}")))
+                                        .test_support()
+                                        .size(px(6.))
+                                        .rounded_full()
+                                        .bg(theme.danger),
+                                )
+                            })
+                            .when(!active && attention[i], |d| {
+                                d.child(
+                                    div()
+                                        .id(SharedString::from(format!("tab-attention:{i}")))
+                                        .test_support()
+                                        .tooltip(|window, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(tr!(
+                                                "credentials.attention"
+                                            ))
+                                            .build(window, cx)
+                                        })
+                                        .child(
+                                            gpui_kit::component::Icon::new(
+                                                gpui_kit::component::IconName::TriangleAlert,
+                                            )
+                                            .xsmall()
+                                            .text_color(theme.warning),
+                                        ),
+                                )
+                            })
                             .when(pending, |d| {
                                 d.child(
                                     div()
@@ -576,7 +914,9 @@ impl Workspace {
                             "Ctrl+R"
                         }
                     ))
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh_active(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.command(Command::Refresh, window, cx)
+                    })),
             )
             .into_any_element()
     }
@@ -840,35 +1180,23 @@ impl Render for Workspace {
         let tab_bar = (!self.tabs.is_empty()).then(|| self.render_tab_bar(cx));
         let welcome = active.is_none().then(|| self.render_welcome(cx));
         let picker = self.picker.as_ref().map(|p| self.render_picker(p, cx));
+        if let Some(v) = &active {
+            let checks = v.read(cx).view_checks();
+            menus::set_view_checks(checks, cx);
+        }
         let menu_bar = self.render_menu_bar(cx);
         let warnings = self.render_settings_warnings(cx);
-        v_flex()
+        // Every command passes through here, wherever the focus is in the
+        // window (ADR 0005).
+        let root = v_flex()
             .id("workspace")
             .key_context("Workspace")
-            .track_focus(&self.focus)
+            .track_focus(&self.focus);
+        commands::on_commands(root, cx, Self::command)
             .relative()
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_active(cx)))
-            .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.prompt_open(window, cx)))
-            .on_action(cx.listener(|this, _: &OpenPreferences, _, cx| this.open_preferences(cx)))
-            .on_action(cx.listener(|this, _: &ToggleGraphStyle, window, cx| {
-                this.toggle_graph_style(window, cx);
-            }))
-            // Also when the list does not have the focus.
-            .on_action(cx.listener(|this, _: &ToggleRemotes, _, cx| {
-                if let Some(t) = this.active.and_then(|i| this.tabs.get(i)) {
-                    t.view.update(cx, |v, cx| v.toggle_remotes(cx));
-                }
-            }))
-            .on_action(|_: &About, window, cx| Self::show_about(window, cx))
-            .on_action(|_: &OpenWebsite, _, cx| cx.open_url(menus::WEBSITE))
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                if let Some(i) = this.active {
-                    this.close_tab(i, window, cx);
-                }
-            }))
             .drag_over::<ExternalPaths>(|s, _, _, cx| s.bg(cx.theme().drop_target))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.open_paths(paths.paths().to_vec(), window, cx);
@@ -934,4 +1262,21 @@ pub fn window_bounds(saved: Option<WindowState>, cx: &App) -> WindowBounds {
         (true, true) => WindowBounds::Maximized(b),
         (true, false) => WindowBounds::Windowed(b),
     }
+}
+
+/// "Cancel it and close?" (PRD 01, story 7): resolves to whether to close.
+fn ask_cancel_and_close(
+    message: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl std::future::Future<Output = bool> + use<> {
+    let (ok, cancel) = (tr!("network.close_confirm"), tr!("common.cancel"));
+    let answer = window.prompt(
+        PromptLevel::Warning,
+        message,
+        None,
+        &[ok.as_ref(), cancel.as_ref()],
+        cx,
+    );
+    async move { answer.await == Ok(0) }
 }

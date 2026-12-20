@@ -2,17 +2,22 @@
 //! gpui lives in plain modules, tested without a window.
 
 pub mod columns;
+pub mod commands;
 pub mod detail_layout;
 pub mod diff_options;
 mod diff_view;
 pub mod file_tree;
+mod file_view;
 mod graph_paint;
 pub mod graph_shapes;
 pub mod i18n;
 pub mod labels;
 mod menus;
+pub mod message_text;
 pub mod pager;
+pub mod palette;
 mod preferences;
+mod rebase_editor;
 mod repo_view;
 mod workspace;
 
@@ -25,33 +30,34 @@ use ramal_core::settings::SettingsFile;
 use ramal_core::state::StateFile;
 
 pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
+pub use file_view::{FileTarget, FileView, FileViewEvent};
+pub use rebase_editor::{RebaseEditor, RebaseEditorEvent};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
-pub use workspace::{CloseTab, OpenFolder, Workspace, WorkspaceConfig, window_bounds};
+pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 
+pub use commands::{
+    About, CloseTab, NextStash, NextTab, OpenCommandPalette, OpenFolder, OpenPreferences,
+    OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically, PreviousStash,
+    PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
+    ToggleRemoteHead, ToggleRemotes, ToggleShortcodes, ToggleStashes, ToggleTags,
+};
 pub use menus::menus;
-
-actions!(
-    ramal,
-    [
-        Quit,
-        ToggleGraphStyle,
-        ToggleRemotes,
-        Refresh,
-        OpenPreferences,
-        OpenWebsite,
-        About
-    ]
-);
 
 /// The shortcuts and menus of Ramal. Called once at startup (and by tests).
 pub fn init(cx: &mut App) {
     menus::init(cx);
+    rebase_editor::init(cx);
 }
 
 /// Opens the Ramal window: the tabs of the last session, plus `paths`.
 /// `incoming` brings the paths that other `ramal` launches hand over
-/// (single instance, story 4).
-pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>) {
+/// (single instance, story 4). `askpass` answers the questions of git
+/// in the tab that started the action (PRD 01, "Credenciales").
+pub fn run(
+    paths: Vec<PathBuf>,
+    incoming: async_channel::Receiver<Vec<PathBuf>>,
+    askpass: Option<ramal_core::askpass::Askpass>,
+) {
     let store = ramal_core::state::StateFile::default_location();
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     // macOS: folders dropped on the Dock icon arrive as file URLs.
@@ -68,6 +74,9 @@ pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>)
     });
     app.run(move |cx| {
         gpui_kit::init(cx);
+        if let Some(a) = askpass {
+            use_askpass(a, cx);
+        }
 
         cx.activate(true);
         cx.on_action(|_: &Quit, cx| cx.quit());
@@ -115,6 +124,12 @@ pub fn run(paths: Vec<PathBuf>, incoming: async_channel::Receiver<Vec<PathBuf>>)
     });
 }
 
+/// Sends the questions of git to the tabs through `askpass`. Without it,
+/// git asks with GCM's window or not at all.
+pub fn use_askpass(askpass: ramal_core::askpass::Askpass, cx: &mut App) {
+    cx.set_global(repo_view::AskpassGlobal(askpass));
+}
+
 /// `%20` and friends in a file URL.
 fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
@@ -134,4 +149,11 @@ fn percent_decode(s: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The program git runs as its sequence editor, in place of Ramal itself
+/// (`ramal --rebase-todo`, PRD 02 "Rebase y Drop"). For tests, whose own
+/// binary is not Ramal.
+pub fn use_rebase_todo_program(program: std::path::PathBuf, cx: &mut App) {
+    cx.set_global(repo_view::RebaseTodoProgram(program));
 }

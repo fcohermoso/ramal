@@ -169,9 +169,16 @@ pub fn settle(cx: &mut TestAppContext, o: &Open) {
 pub fn wait_for_menu(cx: &mut TestAppContext, o: &Open) {
     wait_until(cx, o, "the menu", |w, _| {
         w.try_find("popup-menu").is_some()
-            && ["Copy Branch Name", "Copy Tag Name", "Copy Commit Hash"]
-                .iter()
-                .any(|l| w.within("popup-menu").try_find_by_label(l).is_some())
+            && [
+                "Copy Branch Name",
+                "Copy Tag Name",
+                "Copy Commit Hash",
+                "Copy Stash Hash",
+                "Clean Untracked…",
+                "Copy Relative Path",
+            ]
+            .iter()
+            .any(|l| w.within("popup-menu").try_find_by_label(l).is_some())
     });
 }
 

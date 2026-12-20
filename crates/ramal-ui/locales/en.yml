@@ -46,6 +46,22 @@ menu:
   view: "View"
   toggle_remotes: "Show or Hide Remote Branches"
   toggle_graph_style: "Graph Style: Rounded or Angular"
+  toggle_tags: "Show or Hide Tags"
+  toggle_stashes: "Show or Hide Stashes"
+  toggle_remote_head: "Show or Hide origin/HEAD"
+  order: "Order"
+  order_date: "Commit Date"
+  order_author_date: "Author Date"
+  order_topo: "Topological"
+  first_parent: "First Parent"
+  toggle_shortcodes: "Show gitmoji Shortcodes as Emoji"
+  toggle_markdown: "Show Markdown in Messages"
+  dim_merges: "Dim Merges"
+  dim_not_head: "Dim What Is Not in HEAD"
+  combine_labels: "Combine Local and Remote Branches"
+  detail: "Detail"
+  detail_inline: "Inline"
+  detail_bottom: "Bottom"
   repository: "Repository"
   refresh: "Refresh"
   help: "Help"
@@ -57,6 +73,8 @@ menu:
     rename: "Rename Branch…"
     delete: "Delete Branch…"
     merge: "Merge into current branch…"
+    rebase: "Rebase current branch on Branch…"
+    push: "Push Branch…"
     copy: "Copy Branch Name"
   tag:
     delete: "Delete Tag…"
@@ -70,13 +88,29 @@ menu:
     revert: "Revert…"
     merge: "Merge into current branch…"
     reset: "Reset current branch to this Commit…"
+    rebase: "Rebase current branch on this Commit…"
+    drop: "Drop…"
     copy_hash: "Copy Commit Hash"
     copy_subject: "Copy Commit Subject"
+  stash:
+    apply: "Apply Stash…"
+    create_branch: "Create Branch from Stash…"
+    pop: "Pop Stash…"
+    drop: "Drop Stash…"
+    copy_name: "Copy Stash Name"
+    copy_hash: "Copy Stash Hash"
 
 dialog:
   invalid_branch: "Not a valid branch name."
   invalid_tag: "Not a valid tag name."
   no_ff: "Create a new commit even if fast-forward is possible"
+  squash: "Squash Commits"
+  # The first line of the message of a Squash, and what goes after its
+  # list of commits when there are more than 50.
+  squash_title: "Squash of %{source} into %{target}"
+  squash_more:
+    one: "… and %{count} more"
+    other: "… and %{count} more"
   rename:
     ask: "Enter the new name for branch %{name}:"
     ok: "Rename Branch"
@@ -91,6 +125,7 @@ dialog:
     ask: "Are you sure you want to merge branch %{name} into the current branch?"
     ask_commit: "Are you sure you want to merge commit %{commit} into the current branch?"
     ok: "Yes, merge"
+    no_commit: "No Commit: stage the changes and stop before committing"
   delete_tag:
     ask: "Are you sure you want to delete the tag %{name}?"
     ok: "Yes, delete"
@@ -98,6 +133,14 @@ dialog:
     ask: "Are you sure you want to push the tag %{name} to %{remote}?"
     ask_remotes: "Push the tag %{name} to the remotes ticked:"
     ok: "Yes, push"
+  push_branch:
+    ask: "Push the branch %{name} to %{remote}:"
+    ask_remotes: "Push the branch %{name} to the remotes ticked:"
+    set_upstream: "Set Upstream"
+    normal: "Normal"
+    lease: "Force With Lease: only if the remote branch is still where Ramal shows it"
+    force: "Force: overwrite the remote branch"
+    ok: "Push"
   add_tag:
     ask: "Add tag to commit %{commit}"
     annotated: "Annotated"
@@ -113,6 +156,8 @@ dialog:
   cherry_pick:
     ask: "Are you sure you want to cherry pick commit %{commit}?"
     ok: "Yes, cherry pick commit"
+    no_commit: "No Commit: stage the changes without committing (the commit will be yours)"
+    record_origin: "Record Origin: append \"(cherry picked from commit …)\" to the message"
   revert:
     ask: "Are you sure you want to revert commit %{commit}?"
     ok: "Yes, revert commit"
@@ -124,6 +169,39 @@ dialog:
     mixed: "Mixed - Keep working tree, but reset index"
     hard: "Hard - Discard all changes"
     ok: "Yes, reset"
+  stash:
+    apply: "Are you sure you want to apply the stash %{name}?"
+    apply_ok: "Yes, apply stash"
+    pop: "Are you sure you want to pop the stash %{name}?"
+    pop_ok: "Yes, pop stash"
+    reinstate_index: "Reinstate Index"
+    drop: "Are you sure you want to drop the stash %{name}? This cannot be undone."
+    drop_ok: "Yes, drop"
+    branch: "Enter the name of the branch to create from the stash %{name}:"
+    branch_ok: "Create Branch"
+    # Shown over git's output when a pop stops with conflicts.
+    not_dropped: "The stash was not dropped: it is still there after resolving the conflicts."
+
+# Remote branches (PRD 01, stories 20-24).
+remote_branch:
+  delete: "Delete Remote Branch…"
+  fetch_into: "Fetch into local branch…"
+  pull_into: "Pull into current branch…"
+  delete_ask: "Are you sure you want to delete the remote branch %{name}? It is deleted on %{remote}."
+  delete_ok: "Yes, delete"
+  # The tick box of Delete Branch when the branch has an upstream.
+  delete_too: "Also delete %{name} on the remote"
+  fetch_into_ask: "Are you sure you want to fetch the remote branch %{name} into the local branch %{local}?"
+  force_fetch: "Force Fetch"
+  fetch_into_ok: "Yes, fetch"
+  pull_into_ask: "Are you sure you want to pull the remote branch %{name} into the current branch %{branch}?"
+  pull_into_ok: "Yes, pull"
+  checkout_exists: "A local branch %{local} already exists. What would you like to do with %{name}?"
+  checkout_and_pull: "Checkout the existing branch and pull (fast-forward only)"
+  checkout_new_name: "Checkout as a new branch with another name"
+  name_taken: "A branch with this name already exists."
+  # Shown over git's output when the pull of Checkout and pull fails.
+  not_pulled: "%{branch} was checked out, but it cannot fast-forward to %{remote}: nothing was merged."
 
 column:
   graph: "Graph"
@@ -137,6 +215,22 @@ filter:
   all: "Show All"
   search: "Filter branches"
   remotes: "Show Remote Branches"
+  current: "Current Branch"
+  add_pattern: "Add Pattern «%{pattern}»"
+  remove_pattern: "Remove the pattern"
+  more: "+%{count}"
+
+fetch:
+  button: "Fetch"
+  hint: "Fetch every remote"
+  no_remotes: "This repository has no remotes"
+  menu: "Fetch options"
+  remote: "Fetch from %{remote}"
+  prune: "Prune"
+  prune_tags: "Prune tags"
+  periodic: "Periodic fetch (every 5 minutes)"
+  periodic_running: "Periodic fetch running…"
+  periodic_failed: "The periodic fetch failed: %{reason}. It resumes after a manual fetch that succeeds."
 
 repo:
   reading: "Reading the history… %{seconds} s"
@@ -163,6 +257,136 @@ detail:
   date: "Date"
   committer: "Committer"
   binary: "binary"
+  stash: "Stash"
+  base: "Base"
+  untracked: "Untracked"
+  # The base of a stash that is not loaded yet.
+  not_loaded: "not loaded"
+  signature: "Signature"
+  signature_good: "✔ Verified: %{signer}"
+  signature_good_unknown: "✔ Valid, unknown trust: %{signer}"
+  signature_expired: "Signature or key expired: %{signer}"
+  signature_revoked: "Key revoked: %{signer}"
+  signature_bad: "Signature not valid: %{signer}"
+  signature_unverified: "Signed, not verified: %{reason}"
+  signature_missing_key: "the key is missing"
+  signature_no_allowed_signers: "gpg.ssh.allowedSignersFile is not set"
+  signature_cannot_spawn: "%{program} cannot be started"
+  signature_unknown_reason: "unknown reason"
+  signature_unknown_signer: "unknown signer"
+  signature_details: "Fingerprint: %{fingerprint}\nKey: %{key}\nTrust: %{trust}"
+  open_link: "Open Link"
+  copy_link: "Copy Link"
+  select_commit: "Select a commit"
+  files: "Files"
+  files_tree: "Tree"
+  files_list: "List"
+  # The tooltip of a stash vertex (PRD 02, story 29).
+  vertex_base: "Base: %{commit}"
+
+# The operation in progress: a merge, cherry-pick, revert, rebase, git am,
+# squash or cherry-pick without commit that git stopped.
+operation:
+  merge: "Merging %{source} into %{target}"
+  merge_source: "Merging %{source}"
+  merge_unknown: "Merge in progress"
+  cherry_pick: "Cherry-picking %{commit}"
+  cherry_pick_unknown: "Cherry-pick in progress"
+  revert: "Reverting %{commit}"
+  revert_unknown: "Revert in progress"
+  rebase: "Rebasing %{branch} onto %{onto}"
+  rebase_detached: "Rebasing onto %{onto}"
+  rebase_unknown: "Rebase in progress"
+  # A rebase stopped by edit.
+  editing: "Stopped to edit «%{subject}»"
+  am: "Applying patches (git am)"
+  squash_unknown: "Squash not committed yet"
+  cherry_pick_no_commit: "Cherry-picking «%{subject}» without commit"
+  cherry_pick_no_commit_unknown: "Cherry-pick without commit"
+  # A sequence of cherry-pick -n started outside Ramal: only Abort.
+  finish_in_terminal: "Finish it in the terminal"
+  # Where a sequence of commits is.
+  step: "%{current} of %{total}"
+  conflicts: { one: "%{count} file in conflict", other: "%{count} files in conflict" }
+  no_conflicts: "No conflicts left"
+  continue: "Continue"
+  continue_message: "Continue with Another Message…"
+  message_ask: "The message of the commit (Ctrl+Enter continues):"
+  skip: "Skip"
+  abort: "Abort"
+  resolve_first:
+    one: "Resolve %{count} conflict to continue"
+    other: "Resolve %{count} conflicts to continue"
+  abort_ok: "Yes, abort"
+  abort_ask:
+    merge: "The changes of the merge will be discarded."
+    cherry_pick: "The changes of the cherry-pick will be discarded."
+    revert: "The changes of the revert will be discarded."
+    rebase: "The branch goes back to where it was before the rebase."
+    am: "The patches applied so far will be discarded."
+    squash: "Everything staged will be discarded, also what was staged before the squash."
+    cherry_pick_no_commit: "Everything staged will be discarded, also what was staged before the cherry-pick."
+  # Why a menu entry is disabled.
+  blocked:
+    merge: "A merge is in progress"
+    cherry_pick: "A cherry-pick is in progress"
+    revert: "A revert is in progress"
+    rebase: "A rebase is in progress"
+    am: "git am is in progress"
+    squash: "A squash is in progress"
+
+# The commands of the table (ADR 0005) that no menu names, or that a
+# menu names only inside a submenu (View → Order).
+command:
+  order_date: "Order by Commit Date"
+  order_author_date: "Order by Author Date"
+  order_topo: "Order Topologically"
+  next_stash: "Go to Next Stash"
+  previous_stash: "Go to Previous Stash"
+  detail_inline: "Show the Detail Inline"
+  detail_bottom: "Show the Detail at the Bottom"
+  files_tree: "Show Changed Files as a Tree"
+  files_list: "Show Changed Files as a List"
+  previous_row: "Go to the Previous Row"
+  next_row: "Go to the Next Row"
+  go_to_child: "Go to the Child"
+  go_to_parent: "Go to the Parent"
+  go_to_other_child: "Go to Another Child"
+  go_to_second_parent: "Go to the Second Parent"
+  # Why a command waits, in its menu entry and when its shortcut is pressed.
+  busy: "Wait for the action that is running to end"
+
+conflicts:
+  title: "In Conflict"
+  open: "Open"
+  mergetool: "Open Mergetool"
+  resolve: "Mark Resolved"
+  markers_ask: "%{path} still has conflict markers (<<<<<<<, =======, >>>>>>>). Mark it resolved anyway?"
+  markers_ok: "Yes, mark resolved"
+
+# The menu of the uncommitted changes row and its dialogs.
+uncommitted:
+  stash: "Stash…"
+  reset: "Reset…"
+  clean: "Clean Untracked…"
+  stash_ask: "Stash the uncommitted changes?"
+  stash_message: "Message (optional)"
+  stash_untracked: "Include Untracked"
+  # Only untracked files changed and Include Untracked is not ticked.
+  stash_nothing: "Only untracked files changed: tick Include Untracked to stash them."
+  stash_ok: "Stash"
+  reset_ask: "Reset the uncommitted changes?"
+  reset_mixed: "Mixed - Unstage the changes, keeping them in the files"
+  reset_hard: "Hard - Discard the changes to tracked files"
+  reset_ok: "Reset"
+  hard_ask: "Discard every change to tracked files? This cannot be undone."
+  hard_ok: "Yes, discard"
+  clean_ask:
+    one: "Remove %{count} untracked file or folder? Ignored files are kept. This cannot be undone."
+    other: "Remove %{count} untracked files or folders? Ignored files are kept. This cannot be undone."
+  clean_counting: "Counting the untracked files…"
+  clean_nothing: "There is nothing to remove: ignored files are kept."
+  clean_ok: "Yes, remove"
 
 diff:
   back: "← Graph"
@@ -180,6 +404,42 @@ diff:
   file_failed: "Could not read it: %{error}"
   patch_failed: "Could not read the patch: %{error}"
   patch_empty: "empty patch"
+
+network:
+  connecting: "Connecting to %{remote}…"
+  credentials_hint: "A credentials window may be waiting"
+  remote_phase: "Remote: %{phase}"
+  push_cancelled: "Push cancelled: the remote may already have the changes; the next fetch will tell."
+  close_tab_ask: "A push or a pull is running in this tab. Cancel it and close?"
+  close_app_ask: "A push or a pull is running. Cancel it and close?"
+  close_confirm: "Cancel it and close"
+  # The merge of a pull, once its fetch is done.
+  merging: "Merging…"
+  phase:
+    enumerating: "Enumerating objects"
+    counting: "Counting objects"
+    compressing: "Compressing objects"
+    writing: "Writing objects"
+    receiving: "Receiving objects"
+    resolving: "Resolving deltas"
+    unpacking: "Unpacking objects"
+    checking_objects: "Checking objects"
+    checking_connectivity: "Checking connectivity"
+    updating_files: "Updating files"
+
+# Pull and Push in the tab bar.
+sync:
+  pull: "Pull"
+  push: "Push"
+  detached: "HEAD is detached: check out a branch to pull or push"
+  no_upstream: "The branch does not track a remote branch"
+  no_remotes: "This repository has no remotes"
+  pull_hint:
+    default: "Fetches %{upstream} and merges it into %{branch}: a fast-forward when possible, a merge commit otherwise. pull.rebase is ignored and nothing is stashed."
+    only: "Fetches %{upstream} and merges it into %{branch} only if it is a fast-forward (pull.ff = only). pull.rebase is ignored and nothing is stashed."
+    no_ff: "Fetches %{upstream} and merges it into %{branch}, always with a merge commit (pull.ff = false). pull.rebase is ignored and nothing is stashed."
+  push_hint: "Pushes %{branch} to %{upstream}, without tags"
+  push_choose: "%{branch} does not track a remote branch: choose where to push it"
 
 window:
   about: "A desktop viewer of the history of git repositories."
@@ -237,11 +497,54 @@ prefs:
   centre_detail: "Centre the detail of a commit when it opens"
   show_uncommitted: "Show uncommitted changes"
   only_current_branch: "Show only the current branch when a repository opens"
+  show_signature: "Show the signature of a commit in its detail"
+  shortcodes: "Show gitmoji shortcodes as emoji"
+  markdown: "Show Markdown marks in messages (code, bold, italic, struck)"
+  dim_merges: "Dim merges"
+  dim_not_head: "Dim what is not in HEAD"
+  combine_labels: "Combine local and remote branches"
+  detail_position: "Commit detail"
+  detail_inline: "Inline, under its row"
+  detail_bottom: "At the bottom, under the graph"
+  files: "Changed files"
+  files_tree: "Tree"
+  files_list: "List"
   warning:
     not_valid: "%{value} is not valid; the default is used"
     unknown: "unknown setting"
     not_a_table: "must be a table; the defaults are used"
     unreadable: "%{file} cannot be read, so the defaults are used. %{error}"
+
+# What git and ssh ask through Ramal's askpass (PRD 01, stories 25-29).
+credentials:
+  username: "Username for %{url}"
+  password: "Password for %{url}"
+  passphrase: "Passphrase of the key %{key}"
+  host_key: "The authenticity of %{host} can't be established. Connect anyway? Its fingerprint is:"
+  accept: "Accept"
+  not_saved: "Ramal does not save it."
+  attention: "Needs your attention"
+  cancelled: "Cancelled"
+  periodic: "The periodic fetch needs credentials: do a manual fetch."
+
+# Network failures, with what to do (story 30).
+net_error:
+  auth: "Could not authenticate with %{host}, or the repository does not exist"
+  ssh_key: "%{host} rejected the SSH key"
+  ssh_key_hint: "Load the key into the agent with ssh-add, or check that the server has its public key."
+  host_changed: "The identity of %{host} has changed!"
+  host_changed_hint: "Ramal never accepts a changed host key. Check it with whoever runs the server before you change known_hosts."
+  offline: "No connection to %{host}"
+  tls: "Invalid certificate from %{host}"
+  non_fast_forward: "The remote has commits you don't have"
+  stale_lease: "The remote changed since what you see"
+  upstream_gone: "The remote branch no longer exists"
+  local_changes: "Your local changes clash with what is coming"
+  retry: "Retry"
+  push: "Push…"
+  stash: "Stash…"
+  details: "Details"
+  hide_details: "Hide details"
 
 # What git says is shown as it is, always in English.
 error:
@@ -253,3 +556,134 @@ error:
   spawn: "could not run `%{command}`: %{error}"
   failed: "`%{command}` failed (%{code}): %{output}"
   parse: "git gave an unexpected answer: %{error}"
+
+# The palette of commands (PRD 02, stories 9-14).
+palette:
+  open: "Command Palette…"
+  go_to_ref: "Go to Branch or Tag…"
+  next_tab: "Next Tab"
+  previous_tab: "Previous Tab"
+  placeholder: "Type a command…"
+  empty: "No command matches"
+  heading:
+    recent: "Recent"
+    global: "Global"
+    repository: "Repository"
+    commit: "Selected commit «%{subject}»"
+    commit_plain: "Selected commit"
+    operation: "Operation in progress"
+  refs:
+    placeholder: "Choose a branch or a tag…"
+    branches: "Branches"
+    remotes: "Remote branches"
+    tags: "Tags"
+    not_shown: "%{name} is not in the current filter"
+
+rebase:
+  # The rebase dialog (PRD 02, stories 59 and 60).
+  ask: "Rebase %{branch} on %{onto}?"
+  checking: "Checking the branch…"
+  ignore_date: "Ignore Date"
+  ignore_date_note: "Rewrites every commit of the range with today's date"
+  interactive: "Launch Interactive Rebase"
+  merges: "The range has merges (%{commit} «%{subject}»): the rebase flattens them and the interactive one is not available."
+  uncommitted: "There are uncommitted changes: stash or discard them"
+  contained: "%{branch} already has %{onto}: there is nothing to rebase."
+  detached: "HEAD is not on a branch."
+  ok: "Rebase"
+  # Drop… (story 69).
+  drop_ask:
+    one: "Drop «%{subject}» from the history of %{branch}; %{count} commit is rewritten."
+    other: "Drop «%{subject}» from the history of %{branch}; %{count} commits are rewritten."
+  drop_ok: "Drop"
+  drop_blocked:
+    detached: "HEAD is not on a branch"
+    not_in_history: "The commit is not in the history of HEAD"
+    merge: "The commit is a merge"
+    merges_after: "There are merges after the commit"
+    uncommitted: "There are uncommitted changes"
+    only_commit: "It is the only commit of the branch"
+# The editor of the rebase list (PRD 02, stories 61-68).
+rebase_list:
+  title: "Interactive rebase of %{branch} on %{onto}"
+  order: "Applied from top to bottom, on %{onto}"
+  drop: "This commit will be dropped"
+  drop_hint: "Its changes do not reach the branch. Press P to keep it."
+  orphan: "There is no commit above to join"
+  orphan_hint: "Move it below another commit or change it to pick."
+  fixup: "fixup: joins «%{subject}» and its message is discarded"
+  go_to_result: "Go to the resulting commit"
+  message: "Message of the resulting commit"
+  combined: "«%{subject}» + %{squash} squash"
+  plus_fixup: " + %{fixup} fixup"
+  edited: " · edited"
+  reset: "Reset message"
+  press_r: "Press R to change the message"
+  press_r_edit: "Press R to change the message. With edit, the rebase stops after applying this commit."
+  foot_orphan: "⛔ %{commit}: there is no commit above to join"
+  foot_empty: "⛔ %{commit}: the message is empty"
+  foot_all_dropped: "⚠ %{branch} will be left on %{onto}"
+  foot_unchanged: "ℹ Nothing changed"
+  keys: "↑↓ select · Alt+↑↓ move · P R E S F D action · Enter message · Ctrl+Enter launch · Esc cancel"
+  launch: "Launch rebase"
+  stale: "The branch changed after the editor opened: open it again."
+# The finder and Go to HEAD (PRD 02, stories 1-8).
+find:
+  open: "Find…"
+  go_to_head: "Go to HEAD"
+  placeholder: "Find subject, author, hash, date, branch, tag…"
+  count: "%{n} of %{m}"
+  none: "No matches"
+  match_case: "Match Case"
+  regex: "Regular Expression"
+  invalid: "Invalid regular expression"
+  previous: "Previous Match (Shift+Enter)"
+  next: "Next Match (Enter)"
+  open_detail: "Open Detail"
+  close: "Close (Esc)"
+  wrapped_top: "Back to the top"
+  wrapped_bottom: "Back to the bottom"
+  end: "No more matches in what is loaded"
+  search_all: "Search the Whole History"
+  searching: "Loading the whole history…"
+  head_not_shown: "HEAD is not in the current filter"
+
+# The comparison of two commits, or of a commit with the uncommitted changes
+# (PRD 02, stories 35-38).
+compare:
+  with_selected: "Compare with Selected"
+  with_uncommitted: "Compare with Uncommitted Changes"
+  title: "Comparison"
+  ends: "%{from} → %{to}"
+  swap: "⇄"
+  swap_hint: "Swap the direction"
+  swap_uncommitted: "With the uncommitted changes the comparison always goes towards them"
+  close_hint: "Back to the detail (Esc)"
+  uncommitted: "Uncommitted Changes"
+  files:
+    one: "%{count} file changes"
+    other: "%{count} files change"
+  same: "Both sides are the same"
+  diff_title: "%{from} → %{to}"
+
+# The menu of a file in the detail, the comparison and the diff view (PRD 02,
+# stories 39-42).
+file_menu:
+  view: "View File at this Revision"
+  diff_working: "Diff with Working File"
+  open: "Open File"
+  show_in_folder: "Show in Folder"
+  reset: "Reset File to this Revision…"
+  copy_relative: "Copy Relative Path"
+  copy_absolute: "Copy Absolute Path"
+  not_in_revision: "The file does not exist in this revision"
+  not_in_worktree: "The file no longer exists in the working tree"
+  reset_ask: "Reset %{path} to %{commit}. The uncommitted changes of %{path} will be lost."
+  reset_ok: "Reset File"
+  diff_title: "%{path}: %{commit} → working tree"
+
+# A file in a revision (PRD 02, story 42).
+file_view:
+  title: "%{path} at %{commit}"
+  binary: "Binary file (%{size})"
+  too_large: "The file is %{size}: it is not loaded because it is over 5 MB"

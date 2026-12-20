@@ -45,6 +45,27 @@ fn the_index_and_the_files_are_the_working_tree() {
 }
 
 #[test]
+fn an_operation_in_progress_is_the_working_tree() {
+    for rel in [
+        ".git/MERGE_HEAD",
+        ".git/CHERRY_PICK_HEAD",
+        ".git/REVERT_HEAD",
+        ".git/sequencer",
+        ".git/sequencer/todo",
+        ".git/sequencer/head",
+        // PRD 02, stories 49-53.
+        ".git/rebase-merge",
+        ".git/rebase-merge/msgnum",
+        ".git/rebase-apply/next",
+        ".git/SQUASH_MSG",
+        ".git/MERGE_MSG",
+    ] {
+        assert_eq!(kind(rel), Some(Change::WorkTree), "{rel}");
+    }
+    assert_eq!(kind(".git/sequencer/todo.lock"), None);
+}
+
+#[test]
 fn objects_locks_and_other_git_files_are_ignored() {
     for rel in [
         ".git/objects/ab/cdef",
@@ -79,6 +100,15 @@ fn a_linked_worktree_reads_refs_from_the_common_dir() {
     assert_eq!(at("/work/app/.git/HEAD"), None, "another worktree's HEAD");
     assert_eq!(at("/work/app/.git/index"), None, "another worktree's index");
     assert_eq!(at("/work/wt/src/lib.rs"), Some(Change::WorkTree));
+    assert_eq!(
+        at("/work/app/.git/worktrees/wt/MERGE_HEAD"),
+        Some(Change::WorkTree)
+    );
+    assert_eq!(
+        at("/work/app/.git/worktrees/wt/sequencer/todo"),
+        Some(Change::WorkTree)
+    );
+    assert_eq!(at("/work/app/.git/MERGE_HEAD"), None, "another worktree's");
 }
 
 struct Watched {
@@ -143,4 +173,27 @@ fn ignored_files_and_objects_change_nothing() {
     w.t.git(&["hash-object", "-w", "--stdin"]);
     let got = collect(&w.rx, Duration::from_secs(2));
     assert_eq!(got, []);
+}
+
+#[test]
+fn a_merge_that_stops_on_a_conflict_is_seen_and_so_is_its_abort() {
+    let mut w = watched();
+    w.t.git(&["checkout", "-q", "-b", "topic"]);
+    w.t.write("f.txt", "topic\n");
+    w.t.commit_all("topic");
+    w.t.git(&["checkout", "-q", "main"]);
+    w.t.write("f.txt", "main\n");
+    w.t.commit_all("main");
+    // Only what the merge does counts.
+    std::thread::sleep(Duration::from_millis(800));
+    while w.rx.try_recv().is_ok() {}
+    let mut merge = w.t.git_exe().command(Some(w.t.path()));
+    merge.args(["merge", "--no-edit", "topic"]);
+    assert!(w.t.git_exe().run(merge).is_err(), "the merge conflicts");
+    let got = collect(&w.rx, Duration::from_secs(3));
+    assert!(got.contains(&Change::WorkTree), "{got:?}");
+
+    w.t.git(&["merge", "--abort"]);
+    let got = collect(&w.rx, Duration::from_secs(3));
+    assert!(got.contains(&Change::WorkTree), "{got:?}");
 }

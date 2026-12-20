@@ -1,4 +1,6 @@
-//! The collapsible tree of changed files of a detail (PRD story 30).
+//! The changed files of a detail (PRD story 30): a collapsible tree whose
+//! chains of only-child folders show as one row (`crates/ramal-ui/src`), or
+//! a list by full path (PRD 02, story 32).
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -86,7 +88,17 @@ fn push_rows(
     collapsed: &HashSet<String>,
     out: &mut Vec<TreeRow>,
 ) {
-    for ((_, name), sub) in &f.folders {
+    for ((_, first), folder) in &f.folders {
+        // A folder with only a folder inside shows as one row with it.
+        let mut name = first.clone();
+        let mut sub = folder;
+        while sub.files.is_empty()
+            && sub.folders.len() == 1
+            && let Some(((_, next), inner)) = sub.folders.iter().next()
+        {
+            name = format!("{name}/{next}");
+            sub = inner;
+        }
         let path = if prefix.is_empty() {
             name.clone()
         } else {
@@ -112,4 +124,34 @@ fn push_rows(
             depth,
         });
     }
+}
+
+/// A row of the list of files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListRow {
+    /// Index into the files the list was built from.
+    pub file: usize,
+    /// `src/ui/`, shown dimmed; empty at the root.
+    pub folder: String,
+    pub name: String,
+}
+
+/// The files by their full path, ignoring case.
+pub fn list_rows(files: &[ChangedFile]) -> Vec<ListRow> {
+    let mut rows: Vec<ListRow> = files
+        .iter()
+        .enumerate()
+        .map(|(file, f)| {
+            let (folder, name) = match f.path.rfind('/') {
+                Some(i) => (f.path[..=i].to_string(), f.path[i + 1..].to_string()),
+                None => (String::new(), f.path.clone()),
+            };
+            ListRow { file, folder, name }
+        })
+        .collect();
+    rows.sort_by_key(|r| {
+        let path = &files[r.file].path;
+        (path.to_lowercase(), path.clone())
+    });
+    rows
 }
