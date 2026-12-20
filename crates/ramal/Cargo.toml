@@ -35,7 +35,8 @@ before-packaging-command = "cargo build --release --locked -p ramal"
 out-dir = "../../target/packager"
 binaries-dir = "../../target/release"
 icons = ["icons/icon.ico", "icons/icon.icns"]
-# Next to ramal.exe: the licenses of what ships inside it (gitmoji).
+# Next to ramal.exe: the licenses of what ships inside it (gitmoji and the
+# crates), made by cargo about (about.toml, about.hbs).
 resources = ["../../THIRD-PARTY-NOTICES.txt"]
 
 [package.metadata.packager.nsis]
