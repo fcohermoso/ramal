@@ -3,8 +3,8 @@
 //! file in a revision (story 42) and its diff with the working file (story
 //! 39), with real git.
 
-use ramal_core::compare::{Ends, FILE_LIMIT, FileAt, Side, absolute_path, ends};
 use ramal_core::RepoSession;
+use ramal_core::compare::{Ends, FILE_LIMIT, FileAt, Side, absolute_path, ends};
 use ramal_git::{Action, ChangeKind, Lines, ObjectId, Repo};
 use ramal_test_support::TestRepo;
 
