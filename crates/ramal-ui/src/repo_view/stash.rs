@@ -58,7 +58,7 @@ impl RepoView {
             id: h.hash(row),
         };
         if self.open.as_ref().is_none_or(|o| o.target != target) {
-            self.toggle_detail(target, window, cx);
+            self.toggle_detail(target, false, window, cx);
         }
         if !self.config.centre_detail
             && let Some(ix) = self.item_of(target)
@@ -122,7 +122,7 @@ impl RepoView {
                     .text_color(theme.link)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let target = Target::Commit { row, id };
-                        this.toggle_detail(target, window, cx);
+                        this.toggle_detail(target, false, window, cx);
                         if let Some(ix) = this.item_of(target) {
                             this.list.scroll_to_reveal_item(ix);
                         }

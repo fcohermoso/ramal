@@ -23,10 +23,25 @@ use ramal_git::{ChangeKind, ChangedFile, Lines, ObjectId, Signature};
 use super::RepoView;
 use crate::commands::Command;
 use crate::file_tree::{FileTree, TreeRow, list_rows};
+use crate::file_view::FileTarget;
 use crate::i18n::{format_number, t_count, tr};
 use crate::labels::format_date;
 use crate::message_text::{MarkdownSource, Tone, flatten, signature_text, to_markdown};
 use ramal_core::settings::{DateFormat, FileView};
+
+/// The files of a detail or of a comparison, in their groups (the changed
+/// ones and the untracked ones), with the revision their menu acts on.
+pub(super) struct FileGroups<'a> {
+    pub tree: Option<&'a FileTree>,
+    pub files: &'a [ChangedFile],
+    pub untracked: Option<(&'a FileTree, &'a [ChangedFile])>,
+    pub collapsed: &'a HashSet<String>,
+    /// Before the ids of the rows and the keys of the folders.
+    pub group: &'static str,
+    pub untracked_group: &'static str,
+    pub rev: Option<ObjectId>,
+    pub untracked_rev: Option<ObjectId>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -263,6 +278,10 @@ impl RepoView {
         let Some(open) = &self.open else {
             return div().into_any_element();
         };
+        // A comparison takes the place of the detail (PRD 02, story 35).
+        if self.compare.is_some() {
+            return self.render_comparison(cx);
+        }
         let summary: AnyElement = match &open.loaded {
             Loaded::Loading => div()
                 .text_color(theme.muted_foreground)
@@ -300,7 +319,7 @@ impl RepoView {
         let files = if conflicts.is_some() && open.files().is_empty() {
             div().into_any_element()
         } else {
-            self.render_files(open, cx)
+            self.render_files(&self.detail_groups(open), cx)
         };
         h_flex()
             .id("detail")
@@ -442,13 +461,34 @@ impl RepoView {
             .into_any_element()
     }
 
-    fn render_files(&self, open: &OpenDetail, cx: &mut Context<Self>) -> AnyElement {
+    /// The files of the open detail, in the revision of its commit or stash
+    /// (PRD 02, story 40); the untracked ones of a stash in its third parent.
+    fn detail_groups<'a>(&self, open: &'a OpenDetail) -> FileGroups<'a> {
+        let (rev, untracked_rev) = match (&open.target, &open.loaded) {
+            (Target::Commit { id, .. }, Loaded::Commit(d)) => {
+                (Some(*id), d.summary.parents.get(2).copied())
+            }
+            (Target::Commit { id, .. }, _) => (Some(*id), None),
+            (Target::Uncommitted, _) => (None, None),
+        };
+        FileGroups {
+            tree: open.tree.as_ref(),
+            files: open.files(),
+            untracked: open.untracked.as_ref().map(|t| (t, open.untracked_files())),
+            collapsed: &open.collapsed,
+            group: "",
+            untracked_group: UNTRACKED,
+            rev,
+            untracked_rev,
+        }
+    }
+
+    pub(super) fn render_files(&self, g: &FileGroups<'_>, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let Some(tree) = &open.tree else {
+        let Some(tree) = g.tree else {
             return div().into_any_element();
         };
-        let files = open.files();
-        let untracked = open.untracked.as_ref().map(|t| (t, open.untracked_files()));
+        let (files, untracked) = (g.files, g.untracked);
         if files.is_empty() && untracked.is_none() {
             return div()
                 .text_color(theme.muted_foreground)
@@ -456,17 +496,20 @@ impl RepoView {
                 .into_any_element();
         }
         let list = self.config.presentation.files == FileView::List;
-        let group =
-            |tree: &FileTree, files: &[ChangedFile], key: &'static str, cx: &mut Context<Self>| {
-                if list {
-                    self.render_list(files, key, cx)
-                } else {
-                    self.render_tree(tree, files, &open.collapsed, key, cx)
-                }
-            };
+        let group = |tree: &FileTree,
+                     files: &[ChangedFile],
+                     key: &'static str,
+                     rev: Option<ObjectId>,
+                     cx: &mut Context<Self>| {
+            if list {
+                self.render_list(files, key, rev, cx)
+            } else {
+                self.render_tree(tree, files, g.collapsed, key, rev, cx)
+            }
+        };
         v_flex()
             .child(self.render_files_header(list, cx))
-            .child(group(tree, files, "", cx))
+            .child(group(tree, files, g.group, g.rev, cx))
             .when_some(untracked, |d, (tree, files)| {
                 d.child(
                     div()
@@ -476,7 +519,7 @@ impl RepoView {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(tr!("detail.untracked")),
                 )
-                .child(group(tree, files, UNTRACKED, cx))
+                .child(group(tree, files, g.untracked_group, g.untracked_rev, cx))
             })
             .into_any_element()
     }
@@ -489,6 +532,7 @@ impl RepoView {
         files: &[ChangedFile],
         collapsed: &HashSet<String>,
         group: &'static str,
+        rev: Option<ObjectId>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -536,7 +580,7 @@ impl RepoView {
                         None,
                         name,
                         depth as f32 * 14. + 10.,
-                        group,
+                        (group, rev),
                         cx,
                     ),
                 }
@@ -547,14 +591,15 @@ impl RepoView {
 
 impl RepoView {
     /// A changed file: its kind, its name (after its folder, dimmed, in the
-    /// list) and its lines. A click opens its diff.
+    /// list) and its lines. A click opens its diff; a right click, its menu
+    /// in revision `rev` (PRD 02, stories 39 and 40).
     fn render_file(
         &self,
         f: &ChangedFile,
         folder: Option<String>,
         name: String,
         indent: f32,
-        group: &'static str,
+        (group, rev): (&'static str, Option<ObjectId>),
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -569,6 +614,12 @@ impl RepoView {
             None => name,
         };
         let path = f.path.clone();
+        let target = FileTarget {
+            path: f.path.clone(),
+            rev,
+            in_revision: f.kind != ChangeKind::Deleted,
+        };
+        let view = cx.entity().downgrade();
         h_flex()
             .h(px(22.))
             .gap_2()
@@ -595,6 +646,9 @@ impl RepoView {
                     .child(div().min_w_0().truncate().child(shown)),
             )
             .child(counts(&theme, f.lines))
+            .context_menu(move |menu, _, cx| {
+                Self::select_file_for_menu(&view, target.clone(), menu, cx)
+            })
             .into_any_element()
     }
 
@@ -603,12 +657,13 @@ impl RepoView {
         &self,
         files: &[ChangedFile],
         group: &'static str,
+        rev: Option<ObjectId>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         v_flex()
             .children(list_rows(files).into_iter().map(|r| {
                 let folder = (!r.folder.is_empty()).then_some(r.folder);
-                self.render_file(&files[r.file], folder, r.name, 10., group, cx)
+                self.render_file(&files[r.file], folder, r.name, 10., (group, rev), cx)
             }))
             .into_any_element()
     }

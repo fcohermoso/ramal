@@ -144,6 +144,12 @@ pub enum Action {
     MarkResolved {
         path: String,
     },
+    /// Puts `path` back as it is in `source`, in the index and in the
+    /// working tree (PRD 02, story 41): its uncommitted changes are lost.
+    RestoreFile {
+        source: String,
+        path: String,
+    },
     /// The first half of Pull (PRD 01, story 16): brings `branch` of
     /// `remote` into its remote-tracking ref `tracking`, and nothing else.
     FetchUpstream {
@@ -360,6 +366,14 @@ impl Action {
                 a
             }
             Self::MarkResolved { path } => v(&["add", "--", path]),
+            Self::RestoreFile { source, path } => vec![
+                "restore".into(),
+                format!("--source={source}"),
+                "--staged".into(),
+                "--worktree".into(),
+                "--".into(),
+                path.clone(),
+            ],
             Self::FetchUpstream {
                 remote,
                 branch,

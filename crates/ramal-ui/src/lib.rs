@@ -7,6 +7,7 @@ pub mod detail_layout;
 pub mod diff_options;
 mod diff_view;
 pub mod file_tree;
+mod file_view;
 mod graph_paint;
 pub mod graph_shapes;
 pub mod i18n;
@@ -28,6 +29,7 @@ use ramal_core::settings::SettingsFile;
 use ramal_core::state::StateFile;
 
 pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
+pub use file_view::{FileTarget, FileView, FileViewEvent};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
 pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 

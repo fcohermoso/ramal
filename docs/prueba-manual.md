@@ -183,6 +183,24 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] Con Ramal instalado en una carpeta con espacio, tilde y apóstrofo (`C:\Prueba\O'Brien José\ramal.exe`), Drop funciona igual.
   - [ ] Textos en español completos (entradas, diálogos, notas, avisos y tooltips).
 
+- [ ] **Comparación y menú de fichero** (corte 6, [#104](https://github.com/fcohermoso/ramal/issues/104)). Prepara un repo con `main` y `topic` divergentes (cada una con commits propios que tocan el mismo fichero), un fichero renombrado, uno borrado, un binario (`.png`), uno de más de 5 MB, un stash con un fichero sin seguimiento y, en el trabajo, un fichero modificado y otro sin seguimiento.
+  - [ ] Con el detalle de un commit abierto, Ctrl+clic en otra fila: el detalle pasa a "Comparación" con "antiguo → nuevo" (hash de 8 y asunto de cada lado), ⇄, ✕ y el número de ficheros; las dos filas salen resaltadas. Da igual qué fila se pulsó primero: va del más antiguo al más nuevo.
+  - [ ] Entre la punta de `main` y la de `topic` salen los cambios de árbol a árbol, también los de `main` que `topic` no tiene (sin merge-base). Coincide con `git diff main topic --stat`.
+  - [ ] ⇄ invierte el sentido (añadidos pasan a borrados). Pulsar un fichero abre la vista de diff con todos los ficheros de la comparación y el título "a → b". Esc vuelve a la comparación.
+  - [ ] Ctrl+clic en una tercera fila cambia la segunda; Ctrl+clic en una de las dos, Esc o ✕ vuelven al detalle normal de la primera. Un clic normal en otra fila abre su detalle sin comparación.
+  - [ ] Con el detalle abajo (Preferencias), la comparación sale en el panel de abajo y funciona igual.
+  - [ ] Menú de commit: "Comparar con el seleccionado" (desactivada sobre la propia fila seleccionada) y "Comparar con los cambios sin confirmar" (solo si se ve esa fila). También en el menú de stash y en la paleta.
+  - [ ] Ctrl+clic en la fila de cambios sin confirmar (o desde el menú): sale el grupo "Sin seguimiento" aparte y ⇄ sale desactivado con su motivo. Al modificar o crear un fichero desde fuera, la comparación se actualiza sola.
+  - [ ] Un stash se compara por su estado de trabajo guardado (como `git diff <commit> stash@{0}`).
+  - [ ] Clic derecho en un fichero del detalle de commit, de stash, de la comparación y de la lista de la vista de diff: Ver el fichero en esta revisión, Diff con el fichero de trabajo, Abrir, Mostrar en la carpeta, Reset del fichero a esta revisión…, Copiar ruta relativa y Copiar ruta absoluta. En los cambios sin confirmar (y en una comparación hacia ellos), solo Abrir, Mostrar en la carpeta y copiar rutas.
+  - [ ] "Esta revisión": en un commit, ese commit; en un stash, el stash (y los sin seguimiento del stash, también); en una comparación, el lado nuevo; en un renombrado, la ruta nueva.
+  - [ ] Ver el fichero: ocupa la pestaña, con resaltado y números de línea, título "ruta en a1b2c3d4" y ←; Esc vuelve a donde estaba (detalle o vista de diff). El binario dice "Fichero binario (n KB)"; el de más de 5 MB avisa y no lo carga.
+  - [ ] Diff con el fichero de trabajo: abre la vista de diff de ese fichero contra el trabajo, con título "ruta: a1b2c3d4 → trabajo"; el difftool también funciona.
+  - [ ] Abrir lo abre con la aplicación del sistema; Mostrar en la carpeta abre el Explorador con el fichero seleccionado. Copiar ruta relativa y absoluta (con `\` en Windows) van al portapapeles.
+  - [ ] Reset del fichero: pide confirmación ("Se perderán los cambios sin confirmar de <ruta>") y deja el fichero y el índice como en la revisión. Durante un merge parado sale desactivado con "Hay un merge en curso".
+  - [ ] En un fichero borrado en esa revisión, Ver y Reset salen atenuados con "El fichero no existe en esta revisión"; Abrir, con "El fichero ya no existe en el directorio de trabajo" si tampoco está en el trabajo.
+  - [ ] Textos en español completos (cabecera, tooltips, menú, diálogo y vista del fichero).
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).
