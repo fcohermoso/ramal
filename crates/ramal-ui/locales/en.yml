@@ -73,6 +73,7 @@ menu:
     rename: "Rename Branch…"
     delete: "Delete Branch…"
     merge: "Merge into current branch…"
+    rebase: "Rebase current branch on Branch…"
     push: "Push Branch…"
     copy: "Copy Branch Name"
   tag:
@@ -87,6 +88,8 @@ menu:
     revert: "Revert…"
     merge: "Merge into current branch…"
     reset: "Reset current branch to this Commit…"
+    rebase: "Rebase current branch on this Commit…"
+    drop: "Drop…"
     copy_hash: "Copy Commit Hash"
     copy_subject: "Copy Commit Subject"
   stash:
@@ -566,6 +569,31 @@ palette:
     tags: "Tags"
     not_shown: "%{name} is not in the current filter"
 
+rebase:
+  # The rebase dialog (PRD 02, stories 59 and 60).
+  ask: "Rebase %{branch} on %{onto}?"
+  checking: "Checking the branch…"
+  ignore_date: "Ignore Date"
+  ignore_date_note: "Rewrites every commit of the range with today's date"
+  interactive: "Launch Interactive Rebase"
+  interactive_later: "Coming with the editor of the rebase list"
+  merges: "The range has merges (%{commit} «%{subject}»): the rebase flattens them and the interactive one is not available."
+  uncommitted: "There are uncommitted changes: stash or discard them"
+  contained: "%{branch} already has %{onto}: there is nothing to rebase."
+  detached: "HEAD is not on a branch."
+  ok: "Rebase"
+  # Drop… (story 69).
+  drop_ask:
+    one: "Drop «%{subject}» from the history of %{branch}; %{count} commit is rewritten."
+    other: "Drop «%{subject}» from the history of %{branch}; %{count} commits are rewritten."
+  drop_ok: "Drop"
+  drop_blocked:
+    detached: "HEAD is not on a branch"
+    not_in_history: "The commit is not in the history of HEAD"
+    merge: "The commit is a merge"
+    merges_after: "There are merges after the commit"
+    uncommitted: "There are uncommitted changes"
+    only_commit: "It is the only commit of the branch"
 # The finder and Go to HEAD (PRD 02, stories 1-8).
 find:
   open: "Find…"

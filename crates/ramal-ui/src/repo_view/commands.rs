@@ -248,6 +248,7 @@ impl RepoView {
             untracked: self.untracked(),
             selected: self.selection.as_ref().map(Selection::selected),
             detail: self.open.is_some() && self.diff.is_none() && self.dialog.is_none(),
+            rewrite: self.rewrite_facts(),
         }
     }
 
@@ -410,6 +411,14 @@ impl RepoView {
                     }),
                     Command::MergeCommit => ask(Ask::MergeCommit { commit }),
                     Command::ResetToCommit => ask(Ask::Reset { commit }),
+                    Command::RebaseOnCommit => ask(Ask::Rebase {
+                        name: format!("{} «{}»", &commit[..commit.len().min(8)], m.subject),
+                        onto: commit,
+                    }),
+                    Command::DropCommit => ask(Ask::Drop {
+                        commit,
+                        subject: m.subject,
+                    }),
                     Command::CopyCommitHash => copy(commit, cx),
                     Command::CopyCommitSubject => copy(m.subject, cx),
                     _ => None,
@@ -440,6 +449,10 @@ impl RepoView {
                     (Command::RenameBranch, _) => ask(Ask::Rename { from: name }),
                     (Command::DeleteBranch, _) => ask(Ask::Delete { name }),
                     (Command::MergeBranch, _) => ask(Ask::Merge { rev: name }),
+                    (Command::RebaseOnBranch, _) => ask(Ask::Rebase {
+                        onto: name.clone(),
+                        name,
+                    }),
                     (Command::PushBranch, _) => ask(Ask::PushBranch { branch: name }),
                     (Command::CheckoutRemoteBranch, _) => ask(Ask::CheckoutRemote {
                         remote_branch: name,

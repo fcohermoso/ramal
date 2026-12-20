@@ -17,6 +17,7 @@ mod parse;
 mod progress;
 mod refs;
 mod repo;
+mod rewrite;
 mod signature;
 mod stash;
 mod status;
@@ -52,6 +53,7 @@ pub use parse::ParseError;
 pub use progress::{Progress, ProgressEvent, ProgressParser};
 pub use refs::{GitRef, RefKind, Refs, parse_show_ref, show_ref_command};
 pub use repo::{CommitGraph, Fingerprint, Repo};
+pub use rewrite::{DropBlocked, DropPlan, MergeInRange, RebaseCheck};
 pub use signature::{
     Signature, SignatureStatus, Unverified, commit_object_command, is_signed, parse_signature,
     signature_command, signature_command_without_trust, trust_bug,

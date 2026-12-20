@@ -122,6 +122,17 @@ pub(super) enum Ask {
         remote: String,
         branch: String,
     },
+    /// Rebase of the current branch onto `onto`, a branch or a hash, shown
+    /// as `name` (PRD 02, stories 58-60).
+    Rebase {
+        onto: String,
+        name: String,
+    },
+    /// Drop… of `commit` (story 69).
+    Drop {
+        commit: String,
+        subject: String,
+    },
 }
 
 /// The kinds of `git reset`, in the order the dialog lists them, and the keys
@@ -133,7 +144,7 @@ const RESET_MODES: [(ResetMode, &str); 3] = [
 ];
 
 /// The short hash the dialogs show.
-fn short(commit: &str) -> &str {
+pub(super) fn short(commit: &str) -> &str {
     &commit[..commit.len().min(8)]
 }
 
@@ -141,7 +152,7 @@ pub(super) struct Dialog {
     pub(super) ask: Ask,
     input: Option<Entity<InputState>>,
     /// The tick box of the dialog, if it has one.
-    check: Option<bool>,
+    pub(super) check: Option<bool>,
     /// Whether the name typed is valid; `None` while git checks it.
     valid: Option<bool>,
     /// The remotes a tag may go to, and whether each is ticked.
@@ -154,6 +165,8 @@ pub(super) struct Dialog {
     textarea: Option<Entity<TextareaState>>,
     /// Delete Branch's "Also delete it on the remote" (PRD 01, story 21).
     pub(super) delete_too: Option<super::remote::DeleteToo>,
+    /// What git said of a rebase or a Drop; `None` while it checks.
+    pub(super) rewrite: Option<super::rebase::Rewriting>,
     focus: FocusHandle,
     _sub: Option<Subscription>,
 }
@@ -340,6 +353,9 @@ impl RepoView {
             Ask::FetchInto { .. } => (None, Some(false)),
             Ask::PullInto { .. } => (None, Some(self.dialog_choices.pull_no_ff)),
             Ask::DeleteRemoteBranch { .. } => (None, None),
+            // Ignore Date, as left last time in this repo (story 60).
+            Ask::Rebase { .. } => (None, Some(self.ignore_date)),
+            Ask::Drop { .. } => (None, None),
             Ask::StashBranch { .. } => (Some(String::new()), None),
             Ask::AddTag { .. } | Ask::CreateBranch { .. } => (Some(String::new()), None),
             Ask::DeleteTag { .. }
@@ -445,6 +461,7 @@ impl RepoView {
             }
         };
         let clean = matches!(ask, Ask::Clean { .. });
+        let rewrite = matches!(ask, Ask::Rebase { .. } | Ask::Drop { .. });
         self.dialog = Some(Dialog {
             ask,
             input,
@@ -455,11 +472,15 @@ impl RepoView {
             message,
             textarea,
             delete_too,
+            rewrite: None,
             focus,
             _sub: sub,
         });
         if clean {
             self.count_clean(cx);
+        }
+        if rewrite {
+            self.check_rewrite(cx);
         }
         cx.notify();
     }
@@ -514,6 +535,8 @@ impl RepoView {
         let something = match d.ask {
             Ask::StashChanges => d.check == Some(true) || self.tracked_changes() > 0,
             Ask::Clean { files } => files.is_some_and(|n| n > 0),
+            // Git has answered and nothing stands in the way.
+            Ask::Rebase { .. } | Ask::Drop { .. } => Self::rewrite_ready(d),
             // Git refuses an empty message.
             Ask::ContinueMessage { .. } => d
                 .textarea
@@ -566,6 +589,17 @@ impl RepoView {
             message.push('\n');
             window.focus(&self.focus, cx);
             match self.reword_actions(operation, &message) {
+                Ok(actions) => self.run_all(actions, cx),
+                Err(e) => {
+                    self.action_error = Some(e);
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        if matches!(d.ask, Ask::Rebase { .. } | Ask::Drop { .. }) {
+            window.focus(&self.focus, cx);
+            match self.rewrite_actions(&d, cx) {
                 Ok(actions) => self.run_all(actions, cx),
                 Err(e) => {
                     self.action_error = Some(e);
@@ -727,9 +761,11 @@ impl RepoView {
                 mode: ResetMode::Hard,
             },
             Ask::Clean { .. } => Action::Clean,
-            Ask::DeleteRemoteBranch { .. } | Ask::FetchInto { .. } | Ask::PullInto { .. } => {
-                unreachable!("run above")
-            }
+            Ask::DeleteRemoteBranch { .. }
+            | Ask::FetchInto { .. }
+            | Ask::PullInto { .. }
+            | Ask::Rebase { .. }
+            | Ask::Drop { .. } => unreachable!("run above"),
         };
         window.focus(&self.focus, cx);
         self.run(action, cx);
@@ -860,6 +896,10 @@ impl RepoView {
         let d = self.dialog.as_ref()?;
         let theme = cx.theme().clone();
         let (message, check_label, ok) = match &d.ask {
+            Ask::Rebase { .. } | Ask::Drop { .. } => {
+                let (message, ok) = Self::rewrite_texts(d);
+                (message, None, ok)
+            }
             Ask::DeleteRemoteBranch { .. } | Ask::FetchInto { .. } | Ask::PullInto { .. } => {
                 self.remote_dialog_texts(&d.ask).unwrap_or_default()
             }
@@ -1182,6 +1222,7 @@ impl RepoView {
                                 .into_any_element()
                         }))
                         .children(self.render_delete_too(d, cx))
+                        .children(self.render_rewrite(d, cx))
                         .when(stash_nothing, |c| {
                             c.child(
                                 div()

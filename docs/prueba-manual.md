@@ -167,6 +167,21 @@ Se pasa en Windows y en macOS (Apple Silicon) en cada actualización de GPUI Kit
   - [ ] "Continuar con otro mensaje…" también en un merge, un cherry-pick y un revert parados: el commit lleva el mensaje escrito; el del cherry-pick conserva el autor.
   - [ ] Con Ramal instalado en `C:\Program Files\Ramal` (ruta con espacio), "Continuar con otro mensaje…" funciona igual.
   - [ ] Textos en español completos (títulos, botones, diálogo, motivos y confirmaciones).
+- [ ] **Rebase y Drop** (corte 10, [#108](https://github.com/fcohermoso/ramal/issues/108)). Prepara un repo con `base`; `main` con un commit más; `topic` (actual) con `a`, `b` y `c`, cada uno con su fichero y fechas antiguas; y `origin/main` = `main`.
+  - [ ] Menú de commit: "Rebase de la rama actual sobre este commit…" y "Drop…" debajo de Reset. Menú de rama local y de rama remota: "Rebase de la rama actual sobre esta rama…".
+  - [ ] El rebase no se ofrece (entrada desactivada) sobre la rama actual, sobre `base` ni sobre ningún antepasado de HEAD, ni con HEAD desenganchado.
+  - [ ] "…sobre esta rama…" en `main`: el diálogo dice "¿Rebase de topic sobre main?", con "Ignore Date" desmarcada y la nota "Reescribe todos los commits del rango con la fecha de hoy", y "Launch Interactive Rebase" desactivada con "Llegará con el editor de la lista del rebase".
+  - [ ] Rebase: `topic` queda sobre `main` sin abrir ningún editor ni ventana de consola, y `git log --format=%ad` conserva las fechas de autor. Repetir sobre `origin/main` (desde la etiqueta remota) y sobre un commit.
+  - [ ] Con "Ignore Date" marcada, los commits de `topic` llevan la fecha de hoy. Al volver a abrir el diálogo en el mismo repo sale marcada; en otro repo, desmarcada. Se recuerda al reabrir Ramal.
+  - [ ] Con un merge entre la base y HEAD: aviso en rojo con el hash y el asunto del merge, "Launch Interactive Rebase" desmarcada; el rebase se lanza y aplana el merge.
+  - [ ] Con un fichero con seguimiento modificado: "Hay cambios sin confirmar: haz Stash o descártalos" y Rebase desactivado. Un fichero sin seguimiento no bloquea.
+  - [ ] Un rebase con conflicto se queda en la barra de operación en curso ("Rebase de topic sobre main · n de m"), con Continuar, Saltar y Abortar.
+  - [ ] Durante un merge o un rebase en curso, las tres entradas salen desactivadas con "Hay un … en curso".
+  - [ ] **Drop…** de `b`: "Quitar «b» de la historia de topic; se reescribe 1 commit". Al confirmar, `b` desaparece del grafo y su fichero del árbol, sin editor ni consola; `c` conserva su fecha de autor. Drop de `c` (HEAD): "se reescriben 0 commits".
+  - [ ] Drop de la raíz (`base`) con más commits detrás: funciona (`--root`).
+  - [ ] Drop… desactivado, con el motivo en el tooltip: en un commit de `main` ("El commit no está en la historia de HEAD"), en un merge ("El commit es un merge"), en un commit con un merge después ("Hay merges después del commit"), con cambios sin confirmar ("Hay cambios sin confirmar"), en el único commit de un repo nuevo ("Es el único commit de la rama") y con HEAD desenganchado ("HEAD no está en ninguna rama").
+  - [ ] Con Ramal instalado en una carpeta con espacio, tilde y apóstrofo (`C:\Prueba\O'Brien José\ramal.exe`), Drop funciona igual.
+  - [ ] Textos en español completos (entradas, diálogos, notas, avisos y tooltips).
 
 ## macOS, pendiente
 

@@ -534,6 +534,18 @@ Según [Rebase guiado por git](https://github.com/fcohermoso/ramal/issues/81), [
   - el arrastre se monta con `on_drag`, `drag_over` y `on_drop` de gpui (el Kit no lo trae; unas 100–200 líneas);
   - el modelo de grupos y la validación viven en `ramal-core`, sin gpui, y se prueban aparte.
 - **Versión de git:** basta la 2.31. `--reset-author-date` con `-i` necesita 2.29; `--update-refs` no se usa.
+- **Decidido en el corte 10 ([#108](https://github.com/fcohermoso/ramal/issues/108)):**
+  - **Menú con el grafo, diálogo con git.** La disponibilidad no puede lanzar git (la tabla decide sobre `Facts`, sin esperar), así que las entradas deciden con las filas cargadas (`lineage::reaches` y `lineage::drop_blocked`, en `ramal-core`): si HEAD alcanza el destino, si el commit es un merge, si hay merges entre él y HEAD (basta mirar las filas de encima: un merge del rango deja siempre uno encima) y si es la raíz y HEAD a la vez. El diálogo vuelve a comprobarlo todo con git en segundo plano (`Repo::rebase_check` y `Repo::drop_plan`, en `ramal-git/src/rewrite.rs`) y no deja lanzar hasta tener la respuesta. Cuando las filas no bastan (HEAD sin cargar, o first parent, que solo carga primeros padres), la entrada sale activa y el diálogo dice el motivo.
+  - **Una sola acción para ramas locales y remotas:** `RebaseOnBranch` (grupo Rama), como "Copiar nombre de la rama". `RebaseOnCommit` y `DropCommit` son del grupo Commit, así que salen en la paleta. Las tres esperan a la operación en curso.
+  - **Destino del rebase:** el nombre de la rama tal cual (`main`, `origin/main`) o el hash completo del commit, para que la barra del corte 8 diga "Rebase de topic sobre origin/main". En el diálogo, un commit se nombra "<hash corto> «asunto»".
+  - **Rebase normal:** `git -c rebase.updateRefs=false -c core.commentChar=auto rebase [--reset-author-date] <destino>`, con `GIT_EDITOR=:`. Con merges en el rango se lanza igual (los aplana); el aviso nombra el más reciente (`log --merges -n1 <destino>..HEAD`).
+  - **El diálogo no deja lanzar** con cambios sin confirmar, con HEAD desenganchado ni cuando el destino ya está en HEAD ("<rama> ya tiene <destino>: no hay nada que rebasar"), los dos últimos solo si el menú no lo pudo saber.
+  - **Cambios sin confirmar** son los de ficheros con seguimiento (`status --porcelain --untracked-files=no`, o `Facts::tracked` en el menú): un fichero sin seguimiento no bloquea, como no bloquea a git.
+  - **Drop tiene un sexto motivo:** HEAD desenganchado ("HEAD no está en ninguna rama"), porque no hay rama que reescribir. El orden es el de la historia 69, con este primero. "Se reescriben N commits" cuenta los commits posteriores (`X..HEAD`), así que un Drop de HEAD dice 0.
+  - **La lista del Drop** es `drop <X>` seguido de `pick` de cada commit de `rev-list --reverse X..HEAD`, con hashes completos y sin asunto. Ramal la escribe en `<git dir>/RAMAL_TODO`, que no se borra (la siguiente la sobrescribe). La base es el primer padre de X o `--root`.
+  - **Launch Interactive** sale desactivada, con la nota "Llegará con el editor de la lista del rebase", y enseña lo guardado en `DialogChoices::rebase_interactive` (desmarcada con merges en el rango). El corte 11 solo tiene que activarla.
+  - **Ignore Date** se guarda en `RepoState::rebase_ignore_date` al lanzar un rebase (no al cancelar).
+  - **Para los tests,** `ramal_ui::use_rebase_todo_program` cambia el programa que git lanza como `GIT_SEQUENCE_EDITOR` (el binario de los tests no es Ramal). El binario real se prueba en `crates/ramal/tests/rebase_todo.rs`, en una carpeta con espacio, tilde y apóstrofo.
 
 ## Decisiones de tests
 

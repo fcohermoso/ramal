@@ -400,6 +400,7 @@ impl Workspace {
             patterns: repo_state.patterns.clone(),
             filter_chosen: repo_state.filter.is_some(),
             hide_remote_head: repo_state.hide_remote_head,
+            ignore_date: repo_state.rebase_ignore_date,
             find: self.state.find,
         };
         let view = cx.new(|cx| {
@@ -461,6 +462,7 @@ impl Workspace {
                 cx.notify();
             }
             RepoViewEvent::Fetch(c) => self.state.repo_mut(root).fetch = c,
+            RepoViewEvent::IgnoreDate(on) => self.state.repo_mut(root).rebase_ignore_date = on,
             RepoViewEvent::Find(c) => {
                 self.state.find = c;
                 self.for_other_tabs(from, cx, |v, _| v.set_find_choices(c));
