@@ -25,6 +25,7 @@ mod resume;
 mod review;
 mod scrollbar;
 mod settings;
+pub(crate) use settings::RemoteChange;
 mod stash;
 mod sync;
 mod uncommitted;
@@ -375,6 +376,9 @@ pub struct RepoView {
     review_note: u64,
     /// The name shown for the repo, if it has one (PRD 04, story 3).
     display_name: Option<String>,
+    /// What the repository settings keep of the remotes (PRD 04, stories
+    /// 9 and 11).
+    remote_edit: settings::RemoteEdit,
     /// The issue linking of this repo (PRD 04, story 15), and the one
     /// that applies, compiled.
     issue_linking: Option<IssueLinking>,
@@ -464,6 +468,7 @@ impl RepoView {
             reviews: BTreeMap::new(),
             review_note: 0,
             display_name: None,
+            remote_edit: Default::default(),
             issue_linking: None,
             linker: None,
             _tasks: Vec::new(),

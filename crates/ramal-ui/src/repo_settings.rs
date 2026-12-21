@@ -89,6 +89,7 @@ pub struct RepoSettings {
     focus: FocusHandle,
     general: general::General,
     user: user::User,
+    remotes: remotes::Remotes,
     issues: issues::Issues,
     _subs: Vec<Subscription>,
 }
@@ -111,6 +112,7 @@ impl RepoSettings {
         let subs = vec![
             cx.observe_in(&view, window, |this: &mut Self, _, window, cx| {
                 user::view_changed(this, window, cx);
+                remotes::view_changed(this, window, cx);
                 issues::view_changed(this, window, cx);
                 cx.notify();
             }),
@@ -122,12 +124,14 @@ impl RepoSettings {
             focus: cx.focus_handle(),
             general,
             user,
+            remotes: remotes::Remotes::new(),
             issues,
             _subs: subs,
         };
         // The identity is read once on opening, and after each write: the
         // global file is not watched.
         user::read(&mut this, window, cx);
+        remotes::read(&mut this, window, cx);
         issues::read(&mut this, subjects, cx);
         this
     }

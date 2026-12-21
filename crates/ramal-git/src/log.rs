@@ -46,6 +46,9 @@ pub enum LogScope {
     All {
         tags: bool,
         remotes: bool,
+        /// Remotes whose branches are left out even with `remotes`: one
+        /// `--exclude=<remote>/*` each before `--remotes` (PRD 04, story 14).
+        hidden_remotes: Vec<String>,
         /// Commits whose history is loaded too: the bases of the stashes
         /// (PRD 01, story 38).
         also: Vec<ObjectId>,
@@ -62,6 +65,7 @@ impl Default for LogScope {
         Self::All {
             tags: true,
             remotes: true,
+            hidden_remotes: Vec::new(),
             also: Vec::new(),
         }
     }
@@ -90,6 +94,7 @@ pub fn log_command(git: &Git, repo: &Path, scope: &LogScope, options: LogOptions
         LogScope::All {
             tags,
             remotes,
+            hidden_remotes,
             also,
         } => {
             cmd.arg("--branches");
@@ -97,6 +102,10 @@ pub fn log_command(git: &Git, repo: &Path, scope: &LogScope, options: LogOptions
                 cmd.arg("--tags");
             }
             if *remotes {
+                // A remote name has no `*`, `?` or `[`: git refuses them.
+                for r in hidden_remotes {
+                    cmd.arg(format!("--exclude={r}/*"));
+                }
                 cmd.arg("--remotes");
             }
             cmd.args(also.iter().map(ObjectId::to_string));
@@ -116,12 +125,20 @@ pub fn log_command_line(scope: &LogScope, options: LogOptions) -> String {
         s.push_str(" --first-parent");
     }
     match scope {
-        LogScope::All { tags, remotes, .. } => {
+        LogScope::All {
+            tags,
+            remotes,
+            hidden_remotes,
+            ..
+        } => {
             s.push_str(" --branches");
             if *tags {
                 s.push_str(" --tags");
             }
             if *remotes {
+                for r in hidden_remotes {
+                    s.push_str(&format!(" --exclude={r}/*"));
+                }
                 s.push_str(" --remotes");
             }
         }

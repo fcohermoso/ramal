@@ -4,7 +4,7 @@
 //! recent repos and the state of each repo, keyed by the canonical path of
 //! its root. Ramal never writes inside `.git` for this.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -91,6 +91,9 @@ pub struct RepoState {
     pub commit_graph_advice_dismissed: bool,
     /// "Show Remote Branches" was unticked (story 22).
     pub hide_remotes: bool,
+    /// The remotes whose eye is crossed out in the repository settings
+    /// (PRD 04, story 14): their branches do not show.
+    pub hidden_remotes: BTreeSet<String>,
     /// The columns chosen for this repo (story 15); `None` follows the
     /// preferences.
     pub visible_columns: Option<VisibleColumns>,

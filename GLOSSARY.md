@@ -97,7 +97,7 @@ Una escritura que Ramal lanza sobre un repo con git (checkout, merge, push…). 
 _Avoid_: operación (reservada para la operación en curso), comando, tarea
 
 **Acción de red**:
-Una acción que habla con un remoto (fetch, pull, push, borrar rama remota). Muestra su progreso y se puede cancelar.
+Una acción que habla con un remoto (fetch, pull, push, borrar rama remota, prune de un remoto). Muestra su progreso y se puede cancelar.
 _Avoid_: operación de red, sincronización
 
 **Stash**:

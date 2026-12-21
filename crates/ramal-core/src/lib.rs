@@ -18,6 +18,7 @@ pub mod message;
 pub mod rebase_list;
 pub mod rebase_todo;
 mod refresh;
+pub mod remotes;
 pub mod review;
 pub mod search;
 mod session;

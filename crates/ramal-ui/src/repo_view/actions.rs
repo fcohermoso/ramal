@@ -400,6 +400,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         let running = self.running.take();
+        let remote_change = self.remote_edit.change.take();
         let by_question = self.credentials_done(cx);
         match result {
             // Cancelled from a question of git: nothing was sent (story 27).
@@ -421,10 +422,11 @@ impl RepoView {
                     .is_none_or(|r| r.current + 1 >= r.actions.len());
                 self.action_note = note.filter(|_| last);
             }
-            Ok(_) => {
+            Ok(out) => {
                 if let Some(r) = &running {
                     self.fetched(&r.actions, cx);
                 }
+                self.remote_changed(remote_change, &out, cx);
             }
         }
         cx.emit(RepoViewEvent::Running(false));

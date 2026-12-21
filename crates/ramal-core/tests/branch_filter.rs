@@ -106,6 +106,49 @@ fn without_remotes_neither_their_commits_nor_their_labels_show() {
 }
 
 #[test]
+fn a_hidden_remote_takes_its_commits_and_labels_away_and_others_stay() {
+    let t = repo();
+    let up = t.rev_parse("main");
+    t.git(&["update-ref", "refs/remotes/up/main", &up]);
+    t.git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/feature",
+    ]);
+    let hidden = |remotes: &[&str], branch: BranchFilter| {
+        load_with(
+            &t,
+            HistoryConfig {
+                branch,
+                hidden_remotes: remotes.iter().map(|r| r.to_string()).collect(),
+                ..HistoryConfig::default()
+            },
+        )
+    };
+    let h = hidden(&["origin"], BranchFilter::all());
+    assert_eq!(subjects(&h), ["main work", "topic work", "base"]);
+    let names: Vec<&str> = h.refs().refs.iter().map(|r| r.name.as_str()).collect();
+    assert!(names.contains(&"up/main"), "{names:?}");
+    assert!(names.iter().all(|n| !n.starts_with("origin/")), "{names:?}");
+
+    // Through a pattern too: its branches are not there to match.
+    let h = hidden(&["origin"], BranchFilter::new([pattern("origin/*")]));
+    assert_eq!(subjects(&h), ["main work", "topic work", "base"]);
+    assert!(h.tips().is_empty(), "nothing left: all the branches");
+
+    // Show Remote Branches still rules: unticked, none shows.
+    let h = load_with(
+        &t,
+        HistoryConfig {
+            remotes: false,
+            hidden_remotes: vec!["origin".into()],
+            ..HistoryConfig::default()
+        },
+    );
+    assert!(h.refs().refs.iter().all(|r| r.name != "up/main"));
+}
+
+#[test]
 fn one_branch_shows_what_it_reaches() {
     let t = repo();
     let h = load(&t, branch("refs/heads/topic"), true);
