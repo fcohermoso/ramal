@@ -2,6 +2,7 @@
 //! over bytes; every process is started through [`Git::command`].
 
 mod action;
+mod config;
 mod credentials;
 mod detail;
 mod diff;
@@ -25,6 +26,7 @@ mod sync;
 mod version;
 
 pub use action::{Action, ActionError, Network, ResetMode};
+pub use config::{CONFIG_KEYS, ConfigEntry, ConfigLevel, ConfigScope, RepoConfig, parse_config};
 pub use credentials::{AskpassProgram, Prompting, UserAskpass, prompting_env};
 pub use detail::{
     ChangeKind, ChangedFile, CommitSummary, FileChange, Lines, NumStat, commit_summary_command,

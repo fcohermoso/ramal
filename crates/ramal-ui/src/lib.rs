@@ -18,6 +18,7 @@ pub mod pager;
 pub mod palette;
 mod preferences;
 mod rebase_editor;
+mod repo_settings;
 mod repo_view;
 mod workspace;
 
@@ -32,13 +33,14 @@ use ramal_core::state::StateFile;
 pub use diff_view::{DiffReview, DiffSource, DiffView, DiffViewEvent, ReviewShown};
 pub use file_view::{FileTarget, FileView, FileViewEvent};
 pub use rebase_editor::{RebaseEditor, RebaseEditorEvent};
+pub use repo_settings::{RepoSettings, Section as RepoSettingsSection};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
 pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
 
 pub use commands::{
     About, CloseTab, NextStash, NextTab, OpenCommandPalette, OpenFolder, OpenPreferences,
-    OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically, PreviousStash,
-    PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
+    OpenRepoSettings, OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically,
+    PreviousStash, PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
     ToggleRemoteHead, ToggleRemotes, ToggleShortcodes, ToggleStashes, ToggleTags,
 };
 pub use menus::menus;

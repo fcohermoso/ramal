@@ -53,6 +53,14 @@ impl AppState {
         self.repos.get(&repo_key(root))
     }
 
+    /// The name shown for the repo at `root` (PRD 04, story 3): its
+    /// display name, or else the name of its folder.
+    pub fn display_name(&self, root: &Path) -> String {
+        self.repo(root)
+            .and_then(|r| r.display_name.clone())
+            .unwrap_or_else(|| folder_name(root))
+    }
+
     /// Removes the reviews of every repo without activity for 90 days
     /// (PRD 03, story 16). How many went.
     pub fn purge_reviews(&mut self, now: u64) -> usize {
@@ -107,6 +115,19 @@ pub struct RepoState {
     pub rebase_ignore_date: bool,
     /// The code reviews under way (PRD 03), by [`Review::key`].
     pub reviews: BTreeMap<String, Review>,
+    /// The name shown for the repo in its tab, the recents and the title
+    /// of the window (PRD 04, story 3); `None` shows the name of its
+    /// folder. Never empty.
+    pub display_name: Option<String>,
+}
+
+impl RepoState {
+    /// A new display name: without the spaces around it, and empty goes
+    /// back to the name of the folder.
+    pub fn set_display_name(&mut self, name: &str) {
+        let name = name.trim();
+        self.display_name = (!name.is_empty()).then(|| name.to_string());
+    }
 }
 
 /// [`LogOrder`] by name in `state.json`; a name it does not know is the
@@ -301,6 +322,15 @@ impl Recents {
         let i = self.entries.iter().position(|r| r.path == path)?;
         Some(self.entries.remove(i))
     }
+}
+
+/// The name of the folder of `root`, or the whole path if it has none (a
+/// drive).
+pub fn folder_name(root: &Path) -> String {
+    root.file_name().map_or_else(
+        || root.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 /// The key of a repo in [`AppState::repos`]: the canonical path of its root,

@@ -284,7 +284,16 @@ Cada corte del [PRD 03](prd/03-revision-de-codigo.md) añade aquí su parte.
 
 Cada corte del [PRD 04](prd/04-configuracion-e-integraciones.md) rellena aquí su parte.
 
-- [ ] **Panel, General y Usuario** (corte 1, [#140](https://github.com/fcohermoso/ramal/issues/140)). Por rellenar en el corte.
+- [ ] **Panel, General y Usuario** (corte 1, [#140](https://github.com/fcohermoso/ramal/issues/140)). Un repo con ramas remotas, tags y un stash, en español.
+  - [ ] El menú Repositorio tiene "Ajustes del repo…" debajo de "Actualizar", tras un separador. La paleta lo encuentra al escribir "ajustes", "settings", "email" o "remote".
+  - [ ] Se abre un diálogo "Ajustes del repo" sobre la pestaña, con la barra General, Usuario, Remotos, Issues, Pull requests y Compartir, y General a la vista. Las cuatro últimas dicen "Todavía no hay nada aquí.". Esc y la ✕ lo cierran.
+  - [ ] General marca lo mismo que el menú Ver: "Ramas remotas", "Tags", "Stashes", "origin/HEAD", el orden y "Solo el primer padre de los merges". Al cambiar una, el grafo se recarga detrás. Al cerrar el diálogo, el menú Ver la tiene igual; y lo que se cambia en Ver sale así al abrir otra vez el diálogo.
+  - [ ] "Nombre visible" muestra en gris el nombre de la carpeta. Al escribir "Mi repo", la pestaña y el título de la ventana ("Mi repo — Ramal") cambian con cada tecla. Al cerrar la pestaña, los recientes de la pantalla de inicio muestran "Mi repo" con la ruta debajo. Sigue igual al cerrar y abrir Ramal. Al vaciar el campo vuelve el nombre de la carpeta.
+  - [ ] Usuario dice "Cargando…" un momento y luego muestra `user.name` y `user.email`, cada uno con "Este repo" y "Global" ("Sin valor" en gris si no hay) y la línea "Se aplica: …, de este repo" o "…, el global".
+  - [ ] Cambiar el nombre de este repo y pulsar "Guardar" (o Intro): `git config --local user.name` lo da, y la línea pasa a "…, de este repo". El global no cambia. "Guardar" está atenuado mientras el texto es el de git, y durante un fetch, con el tooltip "Espera a que termine la acción en marcha".
+  - [ ] Vaciar el correo de este repo y guardar lo quita del `.git/config` (`git config --local --list` ya no lo tiene) y se aplica el global. Lo mismo con el global: vaciarlo lo quita de `~/.gitconfig` sin tocar el del repo.
+  - [ ] Con `[includeIf "gitdir:C:/ruta/del/repo/"]` y `path = C:/otro.gitconfig` (con un `[user] email = …`) al final de `.git/config`, el correo dice "Se aplica: …, de C:\otro.gitconfig" y sale el aviso de que lo de este repo no se aplica. Guardar otro correo en este repo lo guarda pero el aviso sigue.
+  - [ ] Textos en español completos (menú, paleta, secciones, campos, botones y avisos), y en inglés con el idioma en inglés.
 - [ ] **Remotos** (corte 2, [#141](https://github.com/fcohermoso/ramal/issues/141)). Por rellenar en el corte.
 - [ ] **Enlazado de issues** (corte 3, [#142](https://github.com/fcohermoso/ramal/issues/142)). Por rellenar en el corte.
 - [ ] **Creación de PRs** (corte 4, [#143](https://github.com/fcohermoso/ramal/issues/143)). Por rellenar en el corte.

@@ -72,6 +72,8 @@ pub struct Workspace {
     save_bounds: Option<Task<()>>,
     /// The user agreed to cancel what runs and close.
     closing: bool,
+    /// The title of the window, as last set.
+    title: String,
 }
 
 /// The Preferences window: there is one at most.
@@ -139,6 +141,7 @@ impl Workspace {
             _appearance: appearance,
             save_bounds: None,
             closing: false,
+            title: String::new(),
         };
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
@@ -407,6 +410,7 @@ impl Workspace {
             ignore_date: repo_state.rebase_ignore_date,
             find: self.state.find,
             reviews: repo_state.reviews.clone(),
+            display_name: repo_state.display_name.clone(),
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
@@ -474,6 +478,11 @@ impl Workspace {
             }
             RepoViewEvent::Reviews => {
                 self.state.repo_mut(root).reviews = from.read(cx).reviews().clone();
+            }
+            RepoViewEvent::DisplayName => {
+                let name = from.read(cx).display_name().unwrap_or_default().to_string();
+                self.state.repo_mut(root).set_display_name(&name);
+                cx.notify();
             }
             // Shown in the tab bar; nothing to remember.
             RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) | RepoViewEvent::Attention(_) => {
@@ -786,18 +795,28 @@ impl Workspace {
         let _ = self.store.save(&self.state);
     }
 
-    fn update_title(&self, window: &mut Window) {
+    /// The name of the active repo, or just Ramal (PRD 04, story 3). Set
+    /// only when it changes.
+    fn update_title(&mut self, window: &mut Window) {
         let title = match self.active.and_then(|i| self.tabs.get(i)) {
-            Some(t) => format!(
-                "{} — Ramal",
-                t.root.file_name().map_or_else(
-                    || t.root.display().to_string(),
-                    |n| n.to_string_lossy().into_owned()
-                )
-            ),
+            Some(t) => format!("{} — Ramal", self.state.display_name(&t.root)),
             None => "Ramal".to_string(),
         };
-        window.set_window_title(&title);
+        if self.title != title {
+            window.set_window_title(&title);
+            self.title = title;
+        }
+    }
+
+    /// The name a tab shows: the display name of its repo, or the name of
+    /// its folder (PRD 04, story 3).
+    pub fn tab_name(&self, i: usize) -> Option<String> {
+        self.tabs.get(i).map(|t| self.state.display_name(&t.root))
+    }
+
+    /// The title of the window.
+    pub fn title(&self) -> &str {
+        &self.title
     }
 
     fn window_moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -857,10 +876,7 @@ impl Workspace {
                     .enumerate()
                     .map(|(i, (t, pending))| {
                         let active = self.active == Some(i);
-                        let name = t.root.file_name().map_or_else(
-                            || t.root.display().to_string(),
-                            |n| n.to_string_lossy().into_owned(),
-                        );
+                        let name = self.state.display_name(&t.root);
                         h_flex()
                             .h_full()
                             .flex_none()
@@ -1083,6 +1099,8 @@ impl Workspace {
                         )
                         .children(recents.into_iter().map(|r| {
                             let shown = r.path.display().to_string();
+                            // The display name over its path (PRD 04, story 3).
+                            let name = self.state.display_name(&r.path);
                             let (open, pin, remove) =
                                 (r.path.clone(), r.path.clone(), r.path.clone());
                             let pinned = r.pinned;
@@ -1101,7 +1119,14 @@ impl Workspace {
                                         .py_1()
                                         .rounded_md()
                                         .hover(|s| s.bg(theme.secondary_hover))
-                                        .child(shown.clone())
+                                        .child(div().truncate().child(name))
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .text_xs()
+                                                .text_color(theme.muted_foreground)
+                                                .child(shown.clone()),
+                                        )
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.open_root(&open, window, cx);
                                         })),
@@ -1221,7 +1246,8 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.update_title(window);
         let theme = cx.theme().clone();
         let active = self
             .active

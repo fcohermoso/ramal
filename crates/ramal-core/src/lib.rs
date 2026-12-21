@@ -9,6 +9,7 @@ mod diff;
 mod discover;
 pub mod filter;
 mod history;
+pub mod identity;
 pub mod instance;
 pub mod lineage;
 mod loader;

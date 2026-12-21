@@ -296,6 +296,10 @@ impl RepoView {
                 self.refresh(cx);
                 None
             }
+            (Command::OpenRepoSettings, _) => {
+                self.open_repo_settings(window, cx);
+                None
+            }
             (Command::Fetch, _) => {
                 self.fetch_all(cx);
                 None
