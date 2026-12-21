@@ -559,6 +559,10 @@ palette:
     remotes: "Ramas remotas"
     tags: "Tags"
     not_shown: "%{name} no está en el filtro actual"
+  reviews:
+    placeholder: "Elige la revisión que retomar…"
+    placeholder_end: "Elige la revisión que terminar…"
+    heading: "Revisiones de este repo"
 
 rebase:
   # El diálogo del rebase (PRD 02, historias 59 y 60).
@@ -688,3 +692,16 @@ review:
   toggle_next: "Marcar o desmarcar revisado e ir al siguiente pendiente"
   next_pending: "Siguiente fichero pendiente"
   previous_pending: "Fichero pendiente anterior"
+  # Varias revisiones (PRD 03, historias 11-15).
+  resume: "Retomar una revisión…"
+  end_one: "Terminar una revisión…"
+  end_all: "Terminar todas las revisiones"
+  end_all_ask:
+    one: "Se terminará %{count} revisión de este repo"
+    other: "Se terminarán %{count} revisiones de este repo"
+  end_all_ok: "Terminarlas"
+  none: "No hay revisiones en curso"
+  progress_short: "%{done} de %{total}"
+  gone_title: "No se puede abrir la revisión"
+  gone: "La revisión de %{name} ya no se puede abrir: el commit no existe"
+  gone_end: "Terminarla"

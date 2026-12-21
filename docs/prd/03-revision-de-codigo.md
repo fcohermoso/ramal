@@ -161,6 +161,15 @@ Siguen el [ADR 0005](../adr/0005-comandos-como-acciones-de-gpui-con-una-tabla-co
   - Si el objeto no existe, sale un diálogo: "La revisión de a1b2c3d4 ya no se puede abrir: el commit no existe" con "Terminarla" y "Cancelar".
 - **Terminar todas:** un diálogo de confirmación del Kit. Solo afecta al repo de la pestaña.
 
+**Decidido en el corte 3 ([#131](https://github.com/fcohermoso/ramal/issues/131)):**
+- **Nombres y grupo:** `ResumeReview`, `EndReviewFrom` y `EndAllReviews`, en el grupo `Review` ("Revisión"), que la paleta pone entre "Commit seleccionado" y "Operación en curso". Retomar y Terminar una son de la ventana, como "Ir a rama o tag…": abren la paleta en su segundo paso aunque se lancen con una acción. No esperan a la operación en curso ni a la acción en marcha: solo escriben `state.json`. Sin revisiones, `Blocked::NoReviews` va antes que cualquier otro motivo; lanzados igualmente (acción), dan el aviso de siempre con el motivo.
+- **La lista:** `palette::review_choices` y `filter_reviews`, datos sin ventana como las refs. El orden es `review::by_activity` (la actividad más reciente arriba; a igualdad, por clave). El filtro mira los hashes completos y los asuntos, así que un hash más largo que el corto también la encuentra. "n de m" sale de lo guardado (`Review::saved_progress`: los revisados, nunca más que el total), porque la lista no lee git. La fecha es la relativa de siempre ("hace 2 horas").
+- **Retomar sin el grafo:** en segundo plano, `Repo::has_commit` (`git cat-file -e <hash>^{commit}`) dice si el commit, o cada extremo de la comparación, sigue existiendo. Un commit que está en `git stash list` se abre como stash (contra su base y con sus sin seguimiento); si no, como commit contra su primer padre. Una comparación se abre en el sentido en que empezó. Se abre en el primer pendiente según el orden de la lista de ficheros; si no queda ninguno, en el primero. Retomar cuenta como actividad y corrige el total.
+- **Lo que queda debajo:** si el grafo tiene el commit, Retomar abre también su detalle (Esc vuelve ahí, con la revisión). Si no lo tiene, o es una comparación, cierra el detalle que hubiera, para que el menú de la vista de diff no marque ficheros de otra revisión.
+- **Diálogos:** los dos son `AlertDialog` del Kit con su propio pie ("Cancelar" y "Terminarla" o "Terminarlas"). El de una revisión perdida se titula "No se puede abrir la revisión". Si git falla al leerla por otro motivo, sale un aviso de error con su mensaje y la revisión no se toca.
+- **Icono:** `IconName::Eye`, el mismo del último visto, después de las etiquetas de refs y de stash. La fila lo busca por su hash en las revisiones de la pestaña, sin un `HashSet` aparte. El tooltip usa el mismo "Revisión: n de m" del detalle, con lo guardado.
+- **Al momento:** terminar o retomar desde la paleta emite `RepoViewEvent::Reviews` y repinta la pestaña (detalle, comparación y grafo) y la vista de diff abierta.
+
 ## Decisiones de tests
 
 Las del MVP y de los PRD 01 y 02, más:

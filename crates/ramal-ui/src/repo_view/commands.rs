@@ -256,6 +256,7 @@ impl RepoView {
             uncommitted_row: self.uncommitted_row(),
             file: self.file_facts(),
             review: self.review_facts(),
+            reviews: self.reviews.len(),
         }
     }
 
@@ -406,6 +407,11 @@ impl RepoView {
             (Command::AbortOperation, _) => self
                 .blocked()
                 .and_then(|kind| ask(Ask::AbortOperation { kind })),
+            // The code reviews of the repo (PRD 03, story 13).
+            (Command::EndAllReviews, _) => {
+                self.ask_end_all_reviews(window, cx);
+                None
+            }
             // Comparison (PRD 02, stories 35-37).
             (Command::CompareWithSelected, Some(Selection::Commit(MenuCommit { hash, .. })))
             | (Command::CompareWithSelected, Some(Selection::Stash(MenuStash { hash, .. }))) => {

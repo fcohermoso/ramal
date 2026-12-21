@@ -15,6 +15,9 @@ use gpui_kit::component::command::{
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{Disableable as _, IndexPath, Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::*;
+use std::collections::BTreeMap;
+
+use ramal_core::review::{self, Review, ReviewId};
 use ramal_git::{ObjectId, RefKind, Refs};
 
 use crate::commands::{Availability, Command, Facts, Group, TABLE, availability};
@@ -246,6 +249,72 @@ pub fn filter_refs(choices: &[RefChoice], query: &str) -> Vec<RefChoice> {
         .collect()
 }
 
+/// A code review that "Resume a Review…" and "End a Review…" offer (PRD 03,
+/// stories 11 and 12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewChoice {
+    /// Its key in `state.json`.
+    pub key: String,
+    /// The short hash, or "a1b2c3d4 ↔ e5f6a7b8" for a comparison.
+    pub name: String,
+    /// The full hashes, so that a longer hash typed finds it too.
+    pub hashes: Vec<String>,
+    /// The subject, or both of a comparison.
+    pub subjects: Vec<String>,
+    /// "n of m", as saved.
+    pub done: usize,
+    pub total: usize,
+    /// Seconds since the Unix epoch.
+    pub last_active: u64,
+}
+
+/// The reviews of a repo for the second step, the most recent activity
+/// first.
+pub fn review_choices(reviews: &BTreeMap<String, Review>) -> Vec<ReviewChoice> {
+    review::by_activity(reviews)
+        .into_iter()
+        .map(|r| {
+            let ids = match r.id {
+                ReviewId::Commit(id) => vec![id],
+                ReviewId::Compare { from, to } => vec![from, to],
+            };
+            let hashes: Vec<String> = ids.iter().map(ToString::to_string).collect();
+            let name = hashes
+                .iter()
+                .map(|h| &h[..8])
+                .collect::<Vec<_>>()
+                .join(" ↔ ");
+            let (done, total) = r.saved_progress();
+            ReviewChoice {
+                key: r.key(),
+                name,
+                hashes,
+                subjects: r.subjects.clone(),
+                done,
+                total,
+                last_active: r.last_active,
+            }
+        })
+        .collect()
+}
+
+/// The reviews whose hash or subject matches `query`.
+pub fn filter_reviews(choices: &[ReviewChoice], query: &str) -> Vec<ReviewChoice> {
+    choices
+        .iter()
+        .filter(|c| {
+            let texts: Vec<&str> = c
+                .hashes
+                .iter()
+                .chain(&c.subjects)
+                .map(String::as_str)
+                .collect();
+            matches(query, &texts)
+        })
+        .cloned()
+        .collect()
+}
+
 /// The refs grouped as the second step shows them.
 fn ref_sections(choices: Vec<RefChoice>) -> Vec<(RefKind, Vec<RefChoice>)> {
     let mut out: Vec<(RefKind, Vec<RefChoice>)> = Vec::new();
@@ -267,12 +336,27 @@ enum Step {
     },
     /// "Go to Branch or Tag…".
     Refs(Vec<RefChoice>),
+    /// "Resume a Review…", or "End a Review…" with `end` (PRD 03, stories
+    /// 11 and 12).
+    Reviews { all: Vec<ReviewChoice>, end: bool },
+}
+
+/// What the palette opens on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaletteStart {
+    Commands,
+    Refs,
+    /// The reviews of the repo, to resume one or, with `end`, to end it.
+    Reviews {
+        end: bool,
+    },
 }
 
 /// What was chosen in the palette.
 enum Chosen {
     Command(Command),
     Ref(RefChoice),
+    Review { key: String, end: bool },
 }
 
 /// The palette, inside a dialog of GPUI Kit. It hands what is chosen to the
@@ -321,9 +405,30 @@ impl PaletteView {
         cx.notify();
     }
 
+    /// The second step of the reviews, with the query cleared.
+    pub(crate) fn show_reviews(
+        &mut self,
+        choices: Vec<ReviewChoice>,
+        end: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.step = Step::Reviews { all: choices, end };
+        self.query.clear();
+        self.state.update(cx, |s, cx| s.set_query("", window, cx));
+        cx.notify();
+    }
+
     /// What `ix` is, among what shows now.
     fn chosen(&self, ix: IndexPath) -> Option<Chosen> {
         match &self.step {
+            Step::Reviews { all, end } => (ix.section == 0)
+                .then(|| filter_reviews(all, &self.query).into_iter().nth(ix.row))
+                .flatten()
+                .map(|c| Chosen::Review {
+                    key: c.key,
+                    end: *end,
+                }),
             Step::Commands { all, .. } => {
                 let row = *filter(all, &self.query).get(ix.section)?.rows.get(ix.row)?;
                 (row.availability == Availability::Available)
@@ -351,6 +456,12 @@ impl PaletteView {
                 let choices = ws.read(cx).ref_choices(cx);
                 let _ = this.update(cx, |p, cx| p.show_refs(choices, window, cx));
             }
+            Chosen::Command(c @ (Command::ResumeReview | Command::EndReviewFrom)) => {
+                ws.update(cx, |ws, _| ws.remember_command(c));
+                let choices = ws.read(cx).review_choices(cx);
+                let end = c == Command::EndReviewFrom;
+                let _ = this.update(cx, |p, cx| p.show_reviews(choices, end, window, cx));
+            }
             Chosen::Command(c) => {
                 // The dialog gives the focus back first, so that what the
                 // command opens keeps it.
@@ -363,6 +474,10 @@ impl PaletteView {
             Chosen::Ref(r) => {
                 window.close_dialog(cx);
                 ws.update(cx, |ws, cx| ws.go_to_ref(r, window, cx));
+            }
+            Chosen::Review { key, end } => {
+                window.close_dialog(cx);
+                ws.update(cx, |ws, cx| ws.review_chosen(&key, end, window, cx));
             }
         }
     }
@@ -449,6 +564,51 @@ fn ref_item(choice: RefChoice) -> CommandItem {
     })
 }
 
+/// A row of a review (PRD 03, story 11): its hash or hashes, its subject or
+/// subjects, and on the right "3 of 12" and the last activity.
+fn review_item(choice: ReviewChoice, now: u64) -> CommandItem {
+    let id = SharedString::from(format!("palette-review:{}", choice.key));
+    let name = SharedString::from(choice.name);
+    let subjects = SharedString::from(choice.subjects.join(" ↔ "));
+    let progress = tr!(
+        "review.progress_short",
+        done = crate::i18n::format_number(choice.done),
+        total = crate::i18n::format_number(choice.total)
+    );
+    let ago = SharedString::from(crate::labels::format_date(
+        i64::try_from(choice.last_active).unwrap_or(i64::MAX),
+        &jiff::tz::TimeZone::UTC,
+        ramal_core::settings::DateFormat::Relative,
+        i64::try_from(now).unwrap_or(i64::MAX),
+    ));
+    let text = name.clone();
+    CommandItem::new().label(name).child(move |_, cx| {
+        let muted = cx.theme().muted_foreground;
+        h_flex()
+            .id(id.clone())
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .flex_none()
+                    .font_family("monospace")
+                    .text_color(muted)
+                    .child(text.clone()),
+            )
+            .child(div().flex_1().min_w_0().truncate().child(subjects.clone()))
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(format!("{progress} · {ago}")),
+            )
+    })
+}
+
 impl Render for PaletteView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
@@ -500,11 +660,29 @@ impl Render for PaletteView {
                     );
                 }
             }
+            Step::Reviews { all, end } => {
+                list = list.placeholder(if *end {
+                    tr!("palette.reviews.placeholder_end")
+                } else {
+                    tr!("palette.reviews.placeholder")
+                });
+                let shown = filter_reviews(all, &self.query);
+                if !shown.is_empty() {
+                    let now = review::now();
+                    list = list.group(
+                        CommandGroup::new()
+                            .label(tr!("palette.reviews.heading"))
+                            .items(shown.into_iter().map(|c| review_item(c, now))),
+                    );
+                }
+            }
         }
         div()
             .id(match self.step {
                 Step::Commands { .. } => "palette",
                 Step::Refs(_) => "palette-refs",
+                Step::Reviews { end: false, .. } => "palette-reviews",
+                Step::Reviews { end: true, .. } => "palette-reviews-end",
             })
             .test_support()
             .w_full()

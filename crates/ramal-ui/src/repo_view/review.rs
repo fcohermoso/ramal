@@ -350,7 +350,7 @@ impl RepoView {
         }
     }
 
-    fn reviews_changed(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reviews_changed(&mut self, cx: &mut Context<Self>) {
         cx.emit(RepoViewEvent::Reviews);
         self.sync_diff_review(cx);
         cx.notify();

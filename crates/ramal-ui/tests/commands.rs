@@ -106,9 +106,12 @@ fn without_a_repo_only_the_global_commands_apply() {
     for s in TABLE {
         let a = availability(s.command, &none);
         let expected = match s.command {
-            Command::CloseTab | Command::NextTab | Command::PreviousTab | Command::GoToRef => {
-                Availability::NotApplicable
-            }
+            Command::CloseTab
+            | Command::NextTab
+            | Command::PreviousTab
+            | Command::GoToRef
+            | Command::ResumeReview
+            | Command::EndReviewFrom => Availability::NotApplicable,
             // The preferences of the app that View changes.
             _ if s.command.app_wide() => Availability::Available,
             Command::ToggleShortcodes | Command::ToggleMarkdown => Availability::Available,

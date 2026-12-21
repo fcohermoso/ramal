@@ -20,6 +20,7 @@ mod operation;
 mod rebase;
 mod refresh;
 mod remote;
+mod resume;
 mod review;
 mod scrollbar;
 mod stash;
@@ -1361,6 +1362,7 @@ impl RepoView {
                     .overflow_hidden()
                     .children(stash.map(|n| self.render_stash_label(n, cx)))
                     .children(labels.into_iter().map(|l| self.render_label(l, cx)))
+                    .children(self.render_review_icon(h.hash(r), r, cx))
                     .child(fade(div().min_w_0().truncate().child(self.subject_marked(
                         h.subject(r),
                         matched,

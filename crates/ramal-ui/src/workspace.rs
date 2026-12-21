@@ -25,7 +25,7 @@ use ramal_git::{Git, GitError, Repo};
 use crate::commands::{self, Command, Facts};
 use crate::i18n::{error_text, format_number, tr, warning_text};
 use crate::menus;
-use crate::palette::{self, PaletteView, RefChoice};
+use crate::palette::{self, PaletteStart, PaletteView, RefChoice, ReviewChoice};
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
 
@@ -514,10 +514,11 @@ impl Workspace {
         }
     }
 
-    /// The palette of commands (PRD 02, story 9), on the refs of the active
-    /// tab with `refs` ("Go to Branch or Tag…", story 11). Only one dialog
-    /// at a time.
-    fn open_palette(&mut self, refs: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// The palette of commands (PRD 02, story 9), or straight on its second
+    /// step: the refs of the active tab ("Go to Branch or Tag…", story 11)
+    /// or its code reviews (PRD 03, stories 11 and 12). Only one dialog at
+    /// a time.
+    fn open_palette(&mut self, start: PaletteStart, window: &mut Window, cx: &mut Context<Self>) {
         if window.has_active_dialog(cx) {
             return;
         }
@@ -529,9 +530,16 @@ impl Workspace {
             .and_then(|v| v.read(cx).selected_subject());
         let ws = cx.entity().downgrade();
         let view = cx.new(|cx| PaletteView::new(ws, sections, subject, window, cx));
-        if refs {
-            let choices = self.ref_choices(cx);
-            view.update(cx, |p, cx| p.show_refs(choices, window, cx));
+        match start {
+            PaletteStart::Commands => {}
+            PaletteStart::Refs => {
+                let choices = self.ref_choices(cx);
+                view.update(cx, |p, cx| p.show_refs(choices, window, cx));
+            }
+            PaletteStart::Reviews { end } => {
+                let choices = self.review_choices(cx);
+                view.update(cx, |p, cx| p.show_reviews(choices, end, window, cx));
+            }
         }
         let shown = view.clone();
         window.open_dialog(cx, move |dialog, _, _| {
@@ -557,6 +565,34 @@ impl Workspace {
     pub(crate) fn go_to_ref(&mut self, choice: RefChoice, window: &mut Window, cx: &mut App) {
         if let Some(v) = self.active_view() {
             v.update(cx, |v, cx| v.go_to_ref(choice, window, cx));
+        }
+    }
+
+    /// The code reviews of the active tab, for "Resume a Review…" and "End
+    /// a Review…" (PRD 03, stories 11 and 12).
+    pub(crate) fn review_choices(&self, cx: &App) -> Vec<ReviewChoice> {
+        self.active_view()
+            .map(|v| palette::review_choices(v.read(cx).reviews()))
+            .unwrap_or_default()
+    }
+
+    /// A review chosen in the palette: the active tab resumes it or, with
+    /// `end`, ends it.
+    pub(crate) fn review_chosen(
+        &mut self,
+        key: &str,
+        end: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(v) = self.active_view() {
+            v.update(cx, |v, cx| {
+                if end {
+                    v.end_review_of(key, cx);
+                } else {
+                    v.resume_review(key, window, cx);
+                }
+            });
         }
     }
 
@@ -606,8 +642,14 @@ impl Workspace {
             }
             Command::About => Self::show_about(window, cx),
             Command::OpenWebsite => cx.open_url(menus::WEBSITE),
-            Command::OpenCommandPalette => self.open_palette(false, window, cx),
-            Command::GoToRef => self.open_palette(true, window, cx),
+            Command::OpenCommandPalette => self.open_palette(PaletteStart::Commands, window, cx),
+            Command::GoToRef => self.open_palette(PaletteStart::Refs, window, cx),
+            Command::ResumeReview => {
+                self.open_palette(PaletteStart::Reviews { end: false }, window, cx)
+            }
+            Command::EndReviewFrom => {
+                self.open_palette(PaletteStart::Reviews { end: true }, window, cx)
+            }
             Command::NextTab => self.switch_tab(true, window, cx),
             Command::PreviousTab => self.switch_tab(false, window, cx),
             Command::ToggleGraphStyle => self.toggle_graph_style(window, cx),

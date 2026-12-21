@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use ramal_core::review::{EXPIRY_SECS, Review, ReviewId, mark_file, purge, review_path, undo};
+use ramal_core::review::{
+    EXPIRY_SECS, Review, ReviewId, by_activity, mark_file, purge, review_path, undo,
+};
 use ramal_git::ObjectId;
 
 fn id(c: char) -> ObjectId {
@@ -207,4 +209,67 @@ fn the_next_and_previous_pending_go_round_the_end() {
     r.mark("a", 0);
     assert_eq!(r.next_pending(&all, Some("a"), true), None);
     assert_eq!(r.next_pending(&all, None, false), None);
+}
+
+#[test]
+fn the_list_of_reviews_puts_the_most_recent_activity_first() {
+    let commit = Review::start(ReviewId::Commit(id('a')), &files(&["x"]), vec![], 10);
+    let compare = Review::start(
+        ReviewId::Compare {
+            from: id('b'),
+            to: id('c'),
+        },
+        &files(&["x"]),
+        vec![],
+        30,
+    );
+    let stash = Review::start(ReviewId::Commit(id('d')), &files(&["x"]), vec![], 20);
+    let reviews: BTreeMap<String, Review> = [commit, compare, stash]
+        .into_iter()
+        .map(|r| (r.key(), r))
+        .collect();
+    let order: Vec<ReviewId> = by_activity(&reviews).iter().map(|r| r.id).collect();
+    assert_eq!(
+        order,
+        [
+            ReviewId::Compare {
+                from: id('b'),
+                to: id('c')
+            },
+            ReviewId::Commit(id('d')),
+            ReviewId::Commit(id('a')),
+        ]
+    );
+    assert!(by_activity(&BTreeMap::new()).is_empty());
+}
+
+#[test]
+fn saved_progress_first_pending_and_own_commit() {
+    let all = files(&["a", "b", "c"]);
+    let mut r = Review::start(ReviewId::Commit(id('a')), &all, vec![], 1);
+    assert_eq!(r.saved_progress(), (0, 3));
+    assert_eq!(r.first_pending(&all), Some("a"));
+    r.mark("a", 2);
+    r.mark("c", 3);
+    assert_eq!(r.saved_progress(), (2, 3));
+    assert_eq!(r.first_pending(&all), Some("b"));
+    // Reviewed files no longer in the diff never count past the total.
+    r.mark("gone-1", 4);
+    r.mark("gone-2", 4);
+    assert_eq!(r.saved_progress(), (3, 3));
+    r.mark("b", 5);
+    assert_eq!(r.first_pending(&all), None);
+    assert_eq!(r.own_commit(), Some(id('a')));
+
+    let c = Review::start(
+        ReviewId::Compare {
+            from: id('a'),
+            to: id('b'),
+        },
+        &all,
+        vec![],
+        1,
+    );
+    // A comparison has no row of its own in the graph (story 14).
+    assert_eq!(c.own_commit(), None);
 }

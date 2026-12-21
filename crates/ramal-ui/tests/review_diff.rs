@@ -231,7 +231,16 @@ fn the_palette_starts_and_ends_it_in_the_diff_view(cx: &mut TestAppContext) {
         .find(|s| s.heading == Heading::Group(ramal_ui::commands::Group::Review))
         .expect("the group Review");
     let listed: Vec<Command> = review.rows.iter().map(|r| r.command).collect();
-    assert_eq!(listed, [Command::StartReview]);
+    // Resume, End One and End All (slice 3) stay listed, dimmed without reviews.
+    assert_eq!(
+        listed,
+        [
+            Command::StartReview,
+            Command::ResumeReview,
+            Command::EndReviewFrom,
+            Command::EndAllReviews
+        ]
+    );
 
     act(cx, &o, |w, cx| {
         w.dispatch_action(Command::StartReview.action(), cx)

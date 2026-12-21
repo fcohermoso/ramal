@@ -182,6 +182,40 @@ impl Review {
     pub fn expired(&self, now: u64) -> bool {
         now.saturating_sub(self.last_active) > EXPIRY_SECS
     }
+
+    /// "n of m" without the files of the diff, as the palette and the
+    /// graph show it (stories 11 and 14): the files reviewed, never more
+    /// than the total kept.
+    pub fn saved_progress(&self) -> (usize, usize) {
+        (self.reviewed.len().min(self.total), self.total)
+    }
+
+    /// The first file of `files` still pending, to resume the review there
+    /// (story 11).
+    pub fn first_pending<'a>(&self, files: &'a [String]) -> Option<&'a str> {
+        self.pending(files).into_iter().next()
+    }
+
+    /// The commit or stash whose row in the graph shows the review (story
+    /// 14); a comparison has none.
+    pub fn own_commit(&self) -> Option<ObjectId> {
+        match self.id {
+            ReviewId::Commit(id) => Some(id),
+            ReviewId::Compare { .. } => None,
+        }
+    }
+}
+
+/// The reviews of a repo as "Resume a Review…" and "End a Review…" list
+/// them (stories 11 and 12): the most recent activity first.
+pub fn by_activity(reviews: &BTreeMap<String, Review>) -> Vec<&Review> {
+    let mut out: Vec<&Review> = reviews.values().collect();
+    out.sort_by(|a, b| {
+        b.last_active
+            .cmp(&a.last_active)
+            .then(a.key().cmp(&b.key()))
+    });
+    out
 }
 
 /// Marks `path` in the review of `key` and, when nothing is left pending
