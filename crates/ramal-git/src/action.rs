@@ -1,5 +1,6 @@
 //! Write actions (PRD stories 41-44, and 32-34 of PRD 01): each one is a
-//! single git command.
+//! single git command, but for the few that need several in a row (adding
+//! and editing a remote).
 //! The action queue in `ramal-core` runs them one at a time.
 
 use std::process::Command;
@@ -227,6 +228,33 @@ pub enum Action {
     UnsetConfig {
         scope: ConfigLevel,
         key: String,
+    },
+    /// A new remote (PRD 04, story 8): `git remote add` and, with a push
+    /// URL, `git remote set-url --push`. The fetch that may follow is an
+    /// [`Action::Fetch`] of its own.
+    AddRemote {
+        name: String,
+        fetch: String,
+        push: Option<String>,
+    },
+    /// Edits a remote (story 9): `git remote rename` if the name changes,
+    /// which keeps its branches following it, then its URLs. Without a
+    /// push URL its `pushurl` goes, and the fetch one is used again.
+    EditRemote {
+        name: String,
+        new_name: String,
+        fetch: String,
+        push: Option<String>,
+    },
+    /// `git remote remove` (story 10): its remote branches go, and the
+    /// local branches that followed it stop doing so.
+    RemoveRemote {
+        name: String,
+    },
+    /// `git remote prune` (story 13): removes the remote branches gone from
+    /// the remote, without bringing anything. It talks to the remote.
+    PruneRemote {
+        name: String,
     },
 }
 
@@ -499,21 +527,68 @@ impl Action {
                 v(&["config", scope.flag(), "--replace-all", key, value])
             }
             Self::UnsetConfig { scope, key } => v(&["config", scope.flag(), "--unset-all", key]),
+            Self::AddRemote { .. } | Self::EditRemote { .. } => self.steps().swap_remove(0).args,
+            // Without `--`, as `remote rename`: older git counts their
+            // arguments without parsing options. A name never starts with
+            // `-` (see `is_valid_remote_name`).
+            Self::RemoveRemote { name } => v(&["remote", "remove", name]),
+            Self::PruneRemote { name } => v(&["remote", "prune", "--", name]),
+        }
+    }
+
+    /// The commands of an action that takes several, in order: Ramal stops
+    /// at the first that fails. Every other action is [`Self::args`] alone.
+    fn steps(&self) -> Vec<GitStep> {
+        let v = |a: &[&str]| GitStep {
+            args: a.iter().map(|s| (*s).to_string()).collect(),
+            missing_ok: false,
+        };
+        match self {
+            Self::AddRemote { name, fetch, push } => {
+                let mut steps = vec![v(&["remote", "add", "--", name, fetch])];
+                if let Some(push) = push {
+                    steps.push(v(&["remote", "set-url", "--push", "--", name, push]));
+                }
+                steps
+            }
+            Self::EditRemote {
+                name,
+                new_name,
+                fetch,
+                push,
+            } => {
+                let mut steps = Vec::new();
+                if name != new_name {
+                    steps.push(v(&["remote", "rename", name, new_name]));
+                }
+                steps.push(v(&["remote", "set-url", "--", new_name, fetch]));
+                match push {
+                    Some(push) => {
+                        steps.push(v(&["remote", "set-url", "--push", "--", new_name, push]))
+                    }
+                    // Git exits with 5 when there was none to remove.
+                    None => steps.push(GitStep {
+                        missing_ok: true,
+                        ..v(&[
+                            "config",
+                            "--local",
+                            "--unset-all",
+                            &format!("remote.{new_name}.pushurl"),
+                        ])
+                    }),
+                }
+                steps
+            }
+            _ => vec![GitStep {
+                args: self.args(),
+                missing_ok: false,
+            }],
         }
     }
 
     /// What the user would type, shown when the action fails (story 40).
     pub fn command_line(&self) -> String {
-        let mut line = String::from("git");
-        for a in self.args() {
-            line.push(' ');
-            if a.is_empty() || a.contains([' ', '"', '\'']) {
-                line.push_str(&format!("{a:?}"));
-            } else {
-                line.push_str(&a);
-            }
-        }
-        line
+        command_line(&self.args())
     }
 
     /// Whether it talks to a remote, and how: network actions show their
@@ -523,9 +598,10 @@ impl Action {
             Self::PushTag { .. } | Self::Push { .. } | Self::DeleteRemoteBranch { .. } => {
                 Some(Network::Push)
             }
-            Self::Fetch { .. } | Self::FetchUpstream { .. } | Self::FetchInto { .. } => {
-                Some(Network::Fetch)
-            }
+            Self::Fetch { .. }
+            | Self::FetchUpstream { .. }
+            | Self::FetchInto { .. }
+            | Self::PruneRemote { .. } => Some(Network::Fetch),
             _ => None,
         }
     }
@@ -539,15 +615,17 @@ impl Action {
             | Self::FetchUpstream { remote, .. }
             | Self::DeleteRemoteBranch { remote, .. }
             | Self::FetchInto { remote, .. } => Some(remote),
+            Self::PruneRemote { name } => Some(name),
             _ => None,
         }
     }
 
     /// The arguments Ramal runs: [`Self::args`], with `--progress` for a
     /// network action (git writes no progress to a pipe without it).
+    /// `git remote prune` writes none and has no such option.
     pub fn run_args(&self) -> Vec<String> {
         let mut args = self.args();
-        if self.network().is_some() {
+        if self.network().is_some() && !matches!(self, Self::PruneRemote { .. }) {
             args.insert(1, "--progress".into());
         }
         args
@@ -577,6 +655,34 @@ impl Action {
         }
         cmd
     }
+}
+
+/// One command of an action that runs several.
+struct GitStep {
+    args: Vec<String>,
+    /// Exit code 5 of `git config --unset-all` (nothing to remove) is not a
+    /// failure.
+    missing_ok: bool,
+}
+
+impl GitStep {
+    fn command_line(&self) -> String {
+        command_line(&self.args)
+    }
+}
+
+/// What the user would type for `git <args>`.
+fn command_line(args: &[String]) -> String {
+    let mut line = String::from("git");
+    for a in args {
+        line.push(' ');
+        if a.is_empty() || a.contains([' ', '"', '\'']) {
+            line.push_str(&format!("{a:?}"));
+        } else {
+            line.push_str(a);
+        }
+    }
+    line
 }
 
 /// The arguments of `verb` (`--continue`, `--skip`, `--abort`) for the
@@ -633,7 +739,16 @@ impl std::error::Error for ActionError {}
 
 /// Runs `cmd` to completion and gives everything git printed, stdout and
 /// stderr, as is; `line` names it when it fails.
-fn run_command(mut cmd: Command, line: String) -> Result<String, ActionError> {
+fn run_command(cmd: Command, line: String) -> Result<String, ActionError> {
+    run_command_with(cmd, line, &[])
+}
+
+/// Like [`run_command`], with the exit codes in `also_ok` taken as success.
+fn run_command_with(
+    mut cmd: Command,
+    line: String,
+    also_ok: &[i32],
+) -> Result<String, ActionError> {
     let fail = |output: String| ActionError {
         command: line.clone(),
         output,
@@ -648,7 +763,7 @@ fn run_command(mut cmd: Command, line: String) -> Result<String, ActionError> {
         }
         text.push_str(&stderr);
     }
-    if out.status.success() {
+    if out.status.success() || out.status.code().is_some_and(|c| also_ok.contains(&c)) {
         Ok(text)
     } else {
         Err(fail(text.trim_end().to_string()))
@@ -668,7 +783,23 @@ impl Repo {
         {
             return self.run_squash(action, message, *commit);
         }
+        if matches!(action, Action::AddRemote { .. } | Action::EditRemote { .. }) {
+            return self.run_steps(action.steps());
+        }
         run_command(action.command(self.git(), self), action.command_line())
+    }
+
+    /// Runs `steps` in order and gives what all of them printed; a failure
+    /// names its own command.
+    fn run_steps(&self, steps: Vec<GitStep>) -> Result<String, ActionError> {
+        let mut text = String::new();
+        for step in steps {
+            let mut cmd = self.git().command(Some(self.root()));
+            cmd.args(&step.args);
+            let also_ok: &[i32] = if step.missing_ok { &[5] } else { &[] };
+            text.push_str(&run_command_with(cmd, step.command_line(), also_ok)?);
+        }
+        Ok(text)
     }
 
     /// `merge --squash`, then Ramal's message in `SQUASH_MSG` and, if git
@@ -736,6 +867,16 @@ impl Repo {
     /// Whether git accepts `name` for a new tag, by the same rules.
     pub fn is_valid_tag_name(&self, name: &str) -> Result<bool, GitError> {
         self.is_valid_ref_name("refs/tags/", name)
+    }
+
+    /// Whether git accepts `name` for a remote (PRD 04, story 8): as
+    /// `git remote add` checks it, `refs/remotes/<name>/x` must be a valid
+    /// ref name.
+    pub fn is_valid_remote_name(&self, name: &str) -> Result<bool, GitError> {
+        if name.is_empty() || name.starts_with('-') {
+            return Ok(false);
+        }
+        self.is_valid_ref_name("refs/remotes/", &format!("{name}/x"))
     }
 
     /// What [`Action::Clean`] would remove, as `git clean -nd` lists it: a

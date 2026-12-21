@@ -385,6 +385,7 @@ impl Workspace {
         let repo_state = self.state.repo(&root).cloned().unwrap_or_default();
         let mut config = self.config.view.clone().with_settings(&self.settings);
         config.history.remotes = !repo_state.hide_remotes;
+        config.history.hidden_remotes = repo_state.hidden_remotes.iter().cloned().collect();
         // PRD 02, story 25: what the repo loaded last time; a repo without
         // a filter of its own opens as `only_current_branch` says.
         config.history.branch = match &repo_state.filter {
@@ -468,6 +469,7 @@ impl Workspace {
                 s.hide_remote_head = v.hides_remote_head();
                 s.order = h.order;
                 s.first_parent = h.first_parent;
+                s.hidden_remotes = h.hidden_remotes.iter().cloned().collect();
                 cx.notify();
             }
             RepoViewEvent::Fetch(c) => self.state.repo_mut(root).fetch = c,

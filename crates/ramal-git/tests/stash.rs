@@ -84,6 +84,7 @@ fn the_log_also_walks_the_bases_of_stashes() {
         let scope = LogScope::All {
             tags: true,
             remotes: true,
+            hidden_remotes: Vec::new(),
             also,
         };
         let git = t.git_exe();

@@ -2,8 +2,12 @@
 //! the display name and the writes in git, which go through the queue of
 //! the tab like any other action.
 
+use std::collections::BTreeSet;
+
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
+
+use ramal_core::remotes::{forget_gone, rename_hidden};
 use ramal_core::state::folder_name;
 use ramal_git::{Action, Repo};
 
@@ -72,6 +76,112 @@ impl RepoView {
     pub(crate) fn run_setting(&mut self, action: Action, cx: &mut Context<Self>) {
         if !self.is_busy() {
             self.run(action, cx);
+        }
+    }
+}
+
+/// A change of a remote that Ramal follows in what it keeps by its name,
+/// once git has made it (story 11).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RemoteChange {
+    Renamed { from: String, to: String },
+    Removed { name: String },
+}
+
+/// The remotes as the repository settings change them.
+#[derive(Default)]
+pub(crate) struct RemoteEdit {
+    /// The change of the action that runs, applied if it succeeds.
+    pub(super) change: Option<RemoteChange>,
+    /// What git warned of the last edit of a remote (story 9): a refspec
+    /// of its own that `git remote rename` did not touch.
+    warning: Option<String>,
+}
+
+impl RepoView {
+    /// The remotes of the repo, as last read.
+    pub fn remote_names(&self) -> &[String] {
+        &self.remotes
+    }
+
+    /// The remotes whose eye is crossed out (story 14).
+    pub fn hidden_remotes(&self) -> &[String] {
+        &self.config.history.hidden_remotes
+    }
+
+    /// The eye of `remote`: its remote branches leave the graph and the
+    /// branch filter, or come back. The repo remembers it.
+    pub fn toggle_remote_hidden(&mut self, remote: &str, cx: &mut Context<Self>) {
+        let mut hidden = self.hidden_set();
+        if !hidden.remove(remote) {
+            hidden.insert(remote.to_string());
+        }
+        self.config.history.hidden_remotes = hidden.into_iter().collect();
+        cx.emit(RepoViewEvent::Loads);
+        self.reload(true, cx);
+        cx.notify();
+    }
+
+    fn hidden_set(&self) -> BTreeSet<String> {
+        self.config.history.hidden_remotes.iter().cloned().collect()
+    }
+
+    /// A write of the remotes from the settings panel: on the queue, refused
+    /// while another action runs. `change` is applied to what Ramal keeps
+    /// by the name of the remote when every action succeeded.
+    pub(crate) fn run_remote(
+        &mut self,
+        actions: Vec<Action>,
+        change: Option<RemoteChange>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_busy() {
+            return;
+        }
+        self.remote_edit.warning = None;
+        self.run_all(actions, cx);
+        if self.is_busy() {
+            self.remote_edit.change = change;
+        }
+    }
+
+    /// What git warned of the last edit of a remote, if anything.
+    pub fn remote_warning(&self) -> Option<&str> {
+        self.remote_edit.warning.as_deref()
+    }
+
+    /// The actions ended well: the eye follows the remote renamed or goes
+    /// with the one removed, and what git warned is kept to show.
+    pub(super) fn remote_changed(
+        &mut self,
+        change: Option<RemoteChange>,
+        out: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(change) = change else { return };
+        if out.contains("warning:") {
+            self.remote_edit.warning = Some(out.trim().to_string());
+        }
+        let mut hidden = self.hidden_set();
+        match &change {
+            RemoteChange::Renamed { from, to } => rename_hidden(&mut hidden, from, to),
+            RemoteChange::Removed { name } => {
+                hidden.remove(name);
+            }
+        }
+        let hidden: Vec<String> = hidden.into_iter().collect();
+        if hidden != self.config.history.hidden_remotes {
+            self.config.history.hidden_remotes = hidden;
+            cx.emit(RepoViewEvent::Loads);
+        }
+    }
+
+    /// The remotes were read: the eyes of those that are gone are forgotten.
+    pub(super) fn forget_gone_remotes(&mut self, remotes: &[String], cx: &mut Context<Self>) {
+        let mut hidden = self.hidden_set();
+        if forget_gone(&mut hidden, remotes) {
+            self.config.history.hidden_remotes = hidden.into_iter().collect();
+            cx.emit(RepoViewEvent::Loads);
         }
     }
 }

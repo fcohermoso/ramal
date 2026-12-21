@@ -46,13 +46,16 @@ impl RepoView {
             let f = repo.fingerprint().ok();
             // The counters of Pull and Push are read again with each load.
             let sync = repo.sync_state().ok();
-            (f, repo.remotes().unwrap_or_default(), sync)
+            (f, repo.remotes().ok(), sync)
         });
         self._tasks.push(cx.spawn(async move |this, cx| {
             let (f, remotes, sync) = fingerprint.await;
             let _ = this.update(cx, |v, cx| {
                 v.fingerprint = f;
-                v.remotes = remotes;
+                if let Some(remotes) = remotes {
+                    v.forget_gone_remotes(&remotes, cx);
+                    v.remotes = remotes;
+                }
                 v.sync = sync;
                 cx.notify();
             });
