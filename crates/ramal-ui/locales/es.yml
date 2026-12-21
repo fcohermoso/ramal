@@ -686,6 +686,12 @@ review:
     other: "Revisión terminada: %{count} ficheros"
   undo: "Deshacer"
   last_viewed: "Último visto"
+  # En la vista de diff y la paleta (PRD 03, historias 7 y 10).
+  reviewed: "Revisado"
+  end_command: "Terminar revisión"
+  toggle_next: "Marcar o desmarcar revisado e ir al siguiente pendiente"
+  next_pending: "Siguiente fichero pendiente"
+  previous_pending: "Fichero pendiente anterior"
   # Varias revisiones (PRD 03, historias 11-15).
   resume: "Retomar una revisión…"
   end_one: "Terminar una revisión…"

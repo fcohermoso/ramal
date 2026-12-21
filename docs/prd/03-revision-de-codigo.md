@@ -134,6 +134,18 @@ Según el [ADR 0007](../adr/0007-revision-de-codigo-guarda-revisados-y-no-marca-
 - **Aviso de fin:** notificación de tipo éxito. Si sale otro aviso antes de los 8 s, el temporizador del primero no cierra el segundo.
 - **`StartReview` y `EndReview` en la paleta:** se dejan para el corte 2, con la barra de la vista de diff. En este corte solo están los botones.
 
+**Decidido en el corte 2 ([#130](https://github.com/fcohermoso/ramal/issues/130)):**
+- **Quién manda:** la pestaña sigue siendo la dueña de la revisión. Tras cada cambio le pasa a la vista de diff una foto, `DiffReview` (`None`, `Startable` o `Active` con "n de m", qué ficheros son de la revisión y cuáles están revisados, y el último visto). La vista de diff le devuelve lo que hace el usuario con `DiffViewEvent` (`StartReview`, `EndReview`, `ReviewClicked`, `ReviewChecked`). Así la cabecera del `Diff` solo lee la foto capturada.
+- **Qué revisión enseña:** la del detalle o la comparación que la abrió, solo si la vista de diff es de ese mismo commit, stash o comparación. Con "Diff con el fichero de trabajo" no hay barra ni casillas, aunque el commit tenga una revisión en curso.
+- **Barra:** "Empezar revisión" o "Revisión: n de m · Terminar" va entre el título y los botones de modo, con los mismos estilos que en el detalle. Abrir la vista de diff de una revisión cuenta como actividad.
+- **Casilla:** "Revisado", delante del botón del difftool. Marcar y desmarcar también hacen último visto al fichero, como el menú. No se escucha `DiffEvent`: plegar con el botón del Kit no marca nada.
+- **Plegados al abrir:** empiezan plegados los revisados, salvo el fichero con el que se abre la vista de diff, que el clic acaba de marcar.
+- **Selección:** el fichero seleccionado de la lista es el último visto, y se resalta con el fondo de fila activa además del ojo. Alt+↓/↑ lo cambian y lo hacen último visto, sin marcar.
+- **Fichero actual sin último visto:** Alt+R y Alt+↓/↑ parten del fichero que está arriba en la vista. Si no se sabe (binario o plegado), Alt+R toma el primer pendiente y Alt+↓/↑ empiezan por el primero o el último.
+- **Alt+R:** si el siguiente pendiente es el mismo fichero (era el único), la revisión termina con el aviso y no salta. El orden es el de la lista de la vista de diff. La lógica de "siguiente pendiente con vuelta" es `Review::next_pending`, en `ramal-core`.
+- **Comandos:** `StartReview` y `EndReview` (etiqueta en la paleta "Terminar revisión") actúan sobre la vista de diff si está abierta, y si no sobre el detalle o la comparación. Ninguno de los cinco espera a la operación en curso ni a la acción en marcha. El grupo "Revisión" va el último en la paleta.
+- **Contexto de teclas:** `DiffView` (`menus::DIFF`). Un test comprueba que no hay dos atajos iguales en el mismo contexto entre los comandos de Ramal y el editor del rebase.
+
 ### Comandos
 
 Siguen el [ADR 0005](../adr/0005-comandos-como-acciones-de-gpui-con-una-tabla-comun.md): cada uno es una acción de gpui sin parámetros con su fila en `TABLE`.

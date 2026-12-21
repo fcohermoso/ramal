@@ -278,6 +278,9 @@ pub struct RepoView {
     open: Option<OpenDetail>,
     /// The diff view, over the whole tab while it is open (corte 4).
     diff: Option<Entity<DiffView>>,
+    /// The code review the diff view can show: of the commit, the stash or
+    /// the comparison it compares (PRD 03).
+    diff_review: Option<ramal_core::review::ReviewId>,
     /// The editor of the list of an interactive rebase, over the whole tab
     /// while it is open (PRD 02, story 61).
     rebase_list: Option<rebase::Editing>,
@@ -396,6 +399,7 @@ impl RepoView {
             details: None,
             open: None,
             diff: None,
+            diff_review: None,
             rebase_list: None,
             diff_prefs: DiffPrefs::default(),
             _subscriptions: Vec::new(),
@@ -668,6 +672,7 @@ impl RepoView {
         let Some(session) = &self.session else {
             return;
         };
+        self.diff_review = review::review_id_of(&source);
         let reader = session.diffs();
         let prefs = self.diff_prefs;
         let menu = Self::file_menu(cx);
@@ -679,6 +684,7 @@ impl RepoView {
             |this, _, e: &DiffViewEvent, window, cx| match e {
                 DiffViewEvent::Close => {
                     this.diff = None;
+                    this.diff_review = None;
                     window.focus(&this.focus, cx);
                     cx.notify();
                 }
@@ -686,11 +692,21 @@ impl RepoView {
                     this.diff_prefs = *p;
                     cx.emit(RepoViewEvent::DiffPrefs(*p));
                 }
+                DiffViewEvent::StartReview => this.start_review(cx),
+                DiffViewEvent::EndReview => this.end_review(cx),
+                DiffViewEvent::ReviewClicked(path) => this.review_mark(path, window, cx),
+                DiffViewEvent::ReviewChecked(path, true) => this.review_mark(path, window, cx),
+                DiffViewEvent::ReviewChecked(path, false) => this.review_unmark(path, cx),
             },
         );
         self._subscriptions = vec![sub];
         self.diff = Some(view);
         self.file_view = None;
+        // Opening the diff view of a review is activity (PRD 03, story 16).
+        if self.diff_review_context().is_some() {
+            self.touch_review(cx);
+        }
+        self.sync_diff_review(cx);
         cx.notify();
     }
 

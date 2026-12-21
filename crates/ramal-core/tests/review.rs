@@ -174,6 +174,44 @@ fn a_review_reads_back_what_it_wrote() {
 }
 
 #[test]
+fn the_next_and_previous_pending_go_round_the_end() {
+    let all = files(&["a", "b", "c", "d"]);
+    let mut r = Review::start(ReviewId::Commit(id('a')), &all, vec![], 0);
+    r.mark("b", 0);
+    r.mark("d", 0);
+    let cases = [
+        // (current, forward, expected)
+        (Some("a"), true, Some("c")),
+        (Some("c"), true, Some("a")),
+        (Some("b"), true, Some("c")),
+        (Some("d"), true, Some("a")),
+        (Some("a"), false, Some("c")),
+        (Some("c"), false, Some("a")),
+        (Some("b"), false, Some("a")),
+        (None, true, Some("a")),
+        (None, false, Some("c")),
+        // A last viewed no longer in the diff counts as none.
+        (Some("gone"), true, Some("a")),
+    ];
+    for (current, forward, expected) in cases {
+        assert_eq!(
+            r.next_pending(&all, current, forward),
+            expected,
+            "{current:?} forward {forward}"
+        );
+    }
+
+    // The only one pending is the next one, even from itself.
+    r.mark("c", 0);
+    assert_eq!(r.next_pending(&all, Some("a"), true), Some("a"));
+    assert_eq!(r.next_pending(&all, Some("b"), false), Some("a"));
+    // None pending: nothing.
+    r.mark("a", 0);
+    assert_eq!(r.next_pending(&all, Some("a"), true), None);
+    assert_eq!(r.next_pending(&all, None, false), None);
+}
+
+#[test]
 fn the_list_of_reviews_puts_the_most_recent_activity_first() {
     let commit = Review::start(ReviewId::Commit(id('a')), &files(&["x"]), vec![], 10);
     let compare = Review::start(

@@ -80,8 +80,8 @@ fn groups_come_in_order_and_rows_in_the_order_of_the_table() {
             Heading::Group(Group::Global),
             Heading::Group(Group::Repository),
             Heading::Group(Group::Commit),
-            Heading::Group(Group::Review),
             Heading::Group(Group::Operation),
+            Heading::Group(Group::Review),
         ]
     );
     for section in &s {

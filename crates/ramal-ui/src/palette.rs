@@ -32,8 +32,8 @@ pub const ORDER: [Group; 5] = [
     Group::Global,
     Group::Repository,
     Group::Commit,
-    Group::Review,
     Group::Operation,
+    Group::Review,
 ];
 
 /// The title of a group of the palette.
@@ -493,8 +493,8 @@ fn heading_text(heading: Heading, subject: Option<&str>) -> SharedString {
             Some(s) => tr!("palette.heading.commit", subject = s),
             None => tr!("palette.heading.commit_plain"),
         },
-        Heading::Group(Group::Review) => tr!("palette.heading.review"),
         Heading::Group(Group::Operation) => tr!("palette.heading.operation"),
+        Heading::Group(Group::Review) => tr!("palette.heading.review"),
         Heading::Group(_) => SharedString::default(),
     }
 }

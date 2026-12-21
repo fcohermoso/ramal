@@ -35,7 +35,7 @@ pub enum Group {
     /// A file of the detail, of a comparison or of the diff view (PRD 02,
     /// story 39).
     File,
-    /// The code reviews of the repo (PRD 03).
+    /// The code review of what is shown (PRD 03).
     Review,
 }
 
@@ -45,7 +45,7 @@ impl Group {
     pub fn in_palette(self) -> bool {
         matches!(
             self,
-            Group::Global | Group::Repository | Group::Commit | Group::Review | Group::Operation
+            Group::Global | Group::Repository | Group::Commit | Group::Operation | Group::Review
         )
     }
 }
@@ -227,6 +227,13 @@ commands! {
     // The code review of where the menu opened (PRD 03, story 8).
     MarkFileReviewed: File, "file_menu.mark_reviewed", ["review", "reviewed", "mark", "done"];
     MarkFileNotReviewed: File, "file_menu.mark_not_reviewed", ["review", "pending", "unmark"];
+    // The code review of the detail, the comparison or the diff view
+    // shown (PRD 03, stories 1, 3 and 10).
+    StartReview: Review, "review.start", ["review", "start", "begin"];
+    EndReview: Review, "review.end_command", ["review", "end", "finish", "stop"];
+    ToggleReviewedAndNext: Review, "review.toggle_next", ["review", "reviewed", "mark", "next", "done"];
+    NextPendingFile: Review, "review.next_pending", ["review", "pending", "next", "file"];
+    PreviousPendingFile: Review, "review.previous_pending", ["review", "pending", "previous", "file"];
     // The code reviews of the repo (PRD 03, stories 11-13), from the
     // palette whatever is shown.
     ResumeReview: Review, "review.resume", ["review", "resume", "continue", "open"];
@@ -338,6 +345,11 @@ impl Command {
                 | DiffFileWithWorking
                 | MarkFileReviewed
                 | MarkFileNotReviewed
+                | StartReview
+                | EndReview
+                | ToggleReviewedAndNext
+                | NextPendingFile
+                | PreviousPendingFile
                 | ResumeReview
                 | EndReviewFrom
                 | EndAllReviews
@@ -526,6 +538,12 @@ pub struct Facts {
 pub struct ReviewFacts {
     /// One is under way.
     pub active: bool,
+    /// What is shown can be reviewed: a commit, a stash or a comparison
+    /// between two of them that changes files (story 1).
+    pub reviewable: bool,
+    /// The diff view shows the review under way: its keys move through it
+    /// (story 10).
+    pub in_diff: bool,
     /// Whether the file whose menu opened last is reviewed; `None` when it
     /// is not part of the review.
     pub file_reviewed: Option<bool>,
@@ -624,6 +642,12 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         // Only while a review is under way, as the file is (story 8).
         MarkFileReviewed => facts.file.is_some() && facts.review.file_reviewed == Some(false),
         MarkFileNotReviewed => facts.file.is_some() && facts.review.file_reviewed == Some(true),
+        // Over what is shown (stories 1, 3 and 10).
+        StartReview => facts.repo && facts.review.reviewable && !facts.review.active,
+        EndReview => facts.repo && facts.review.active,
+        ToggleReviewedAndNext | NextPendingFile | PreviousPendingFile => {
+            facts.repo && facts.review.in_diff
+        }
         // From the palette with a repo; dimmed without reviews (story 13).
         ResumeReview | EndReviewFrom | EndAllReviews => facts.repo,
         ContinueOperation => facts.operation.is_some() && !facts.abort_only,

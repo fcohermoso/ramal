@@ -436,6 +436,18 @@ impl RepoView {
                 | Command::MarkFileNotReviewed,
                 _,
             ) => self.file_command(command, window, cx),
+            // The code review shown (PRD 03, stories 1, 3 and 10).
+            (
+                Command::StartReview
+                | Command::EndReview
+                | Command::ToggleReviewedAndNext
+                | Command::NextPendingFile
+                | Command::PreviousPendingFile,
+                _,
+            ) => {
+                self.review_command(command, window, cx);
+                None
+            }
             // The commit selected.
             (c, Some(Selection::Commit(m))) => {
                 let commit = m.hash.clone();

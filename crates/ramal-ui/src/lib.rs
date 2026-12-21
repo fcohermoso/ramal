@@ -29,7 +29,7 @@ use gpui_kit::*;
 use ramal_core::settings::SettingsFile;
 use ramal_core::state::StateFile;
 
-pub use diff_view::{DiffSource, DiffView, DiffViewEvent};
+pub use diff_view::{DiffReview, DiffSource, DiffView, DiffViewEvent, ReviewShown};
 pub use file_view::{FileTarget, FileView, FileViewEvent};
 pub use rebase_editor::{RebaseEditor, RebaseEditorEvent};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};

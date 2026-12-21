@@ -249,6 +249,19 @@ Cada corte del [PRD 03](prd/03-revision-de-codigo.md) añade aquí su parte.
   - [ ] Con la fila de cambios sin confirmar, sola o en una comparación, no sale el botón.
   - [ ] En `%APPDATA%\Ramal\state.json` hay `reviews` dentro del repo; cambiando a mano el `last_active` de una a hace más de 90 días, desaparece al abrir Ramal.
   - [ ] Textos en español completos (botón, contador, tooltip, menú y aviso).
+- [ ] **Revisión en la vista de diff** (corte 2, [#130](https://github.com/fcohermoso/ramal/issues/130)). El mismo repo; al commit de varios ficheros añádele dos más para tener al menos cinco.
+  - [ ] Pulsar un fichero del detalle sin revisión abre la vista de diff con "Empezar revisión" en la barra, entre el título y los botones de modo. Al pulsarlo pasa a "Revisión: 0 de 5 · Terminar", los ficheros de la lista salen en negrita y cada cabecera tiene la casilla "Revisado".
+  - [ ] Pulsar un fichero de la lista lo lleva arriba, le quita la negrita, le pone el ojo (tooltip "Último visto") y lo resalta como seleccionado. No se pliega.
+  - [ ] Marcar la casilla lo pliega y sube el contador; desmarcarla lo despliega y lo baja. La casilla funciona igual en la cabecera fija de arriba (con el fichero a medias por el scroll).
+  - [ ] Alt+↓ y Alt+↑ mueven el ojo y la selección al pendiente siguiente o anterior sin marcar nada, y dan la vuelta al llegar al final. Hacer scroll no marca nada.
+  - [ ] Alt+R marca el fichero seleccionado, lo pliega y salta al siguiente pendiente. Sobre uno ya revisado lo desmarca, lo despliega y se queda en él. Con el último pendiente, la revisión termina con el aviso "Revisión terminada: 5 ficheros" y vuelve "Empezar revisión".
+  - [ ] Al volver al detalle (Esc) se ve lo marcado en la vista de diff: negritas, ojo y contador. Y al revés: lo marcado en el detalle sale marcado en la vista de diff, y los revisados empiezan plegados, salvo el fichero que se pulsó para abrirla.
+  - [ ] Paleta (Ctrl+Mayús+P) con la vista de diff abierta: grupo "Revisión" con "Empezar revisión"; con la revisión en curso, "Terminar revisión", "Marcar o desmarcar revisado e ir al siguiente pendiente", "Siguiente fichero pendiente" y "Fichero pendiente anterior", con sus atajos.
+  - [ ] "Terminar" en la barra la acaba sin preguntar: sin negritas, ojo ni casillas.
+  - [ ] Stash y comparación (también tras ⇄): la barra sale igual en su vista de diff.
+  - [ ] Sin barra ni casillas en la vista de diff de los cambios sin confirmar, de una comparación con ellos ni de "Diff con el fichero de trabajo" (aunque el commit tenga una revisión en curso). Alt+R y Alt+↑/↓ no hacen nada.
+  - [ ] En el editor del rebase interactivo, Alt+↑ y Alt+↓ siguen moviendo las líneas.
+  - [ ] Textos en español completos (barra, casilla, tooltip y paleta).
 - [ ] **Varias revisiones** (corte 3, [#131](https://github.com/fcohermoso/ramal/issues/131)). En el mismo repo, empieza revisiones en dos commits (marca algún fichero en uno), en el stash y en una comparación, y crea un commit fuera de cualquier rama (`git commit` y luego `git reset --hard HEAD~1`) con una revisión empezada antes del reset.
   - [ ] En el grafo, el commit y el stash con revisión llevan un ojo detrás de sus etiquetas, con el tooltip "Revisión: 1 de 3". Los extremos de la comparación no llevan ninguno.
   - [ ] Paleta (Ctrl+Shift+P): el grupo "Revisión" tiene "Retomar una revisión…", "Terminar una revisión…" y "Terminar todas las revisiones". Escribir "revision" o "review" los encuentra.
