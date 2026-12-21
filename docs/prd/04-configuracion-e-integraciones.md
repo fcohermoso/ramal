@@ -239,6 +239,26 @@ Siguen el [ADR 0005](../adr/0005-comandos-como-acciones-de-gpui-con-una-tabla-co
 - **Menú Repositorio:** `OpenRepoSettings` debajo de "Refrescar", con separador. Sin atajo **(propuesto)**.
 - **Orden de los motivos:** `NoPullRequests` y `NothingToExport` van antes que la operación en curso y que la acción en marcha, como `NoReviews`.
 
+**Decidido en el corte 1 ([#140](https://github.com/fcohermoso/ramal/issues/140)):**
+- **El diálogo:** barra lateral hecha a mano, no el `Settings` del Kit: así cada sección es un módulo propio (`ramal-ui/src/repo_settings/<sección>.rs`, con su estado y su `render`) y los cortes 2 a 5 no se pisan. `repo_settings.rs` solo conoce los nombres de las secciones (`Section`) y el sitio de cada una. Es un `Dialog` del Kit de 820 px de ancho y 480 de alto, con el título "Ajustes del repo"; se abre siempre en General, y no se abre si ya hay otro diálogo encima. Las secciones aún vacías dicen "Todavía no hay nada aquí.".
+- **Comando:** `OpenRepoSettings` va en `TABLE` detrás de `Refresh` y es de los que cambian la vista (`views`), así que nunca espera. En el menú Repositorio va debajo de "Actualizar", con separador, sin atajo. Lo abre la pestaña (`RepoView::open_repo_settings`), que es la que tiene el repo y la cola de acciones.
+- **General:** cada casilla y cada radio lanza el mismo `Command` que el menú Ver (`RepoView::command`), así que es el mismo estado, se guarda igual y recarga el grafo. Con el diálogo abierto el menú no se alcanza, porque el diálogo es modal; al volver a abrirlo se ve lo que se cambió en Ver. "Ramas al cargar" sigue siendo el filtro de ramas de la barra, que ya se recuerda por repo; General no lo repite. First parent se titula "Solo el primer padre de los merges".
+- **Nombre visible:**
+  - Se guarda en cada tecla, como Preferencias, sin espacios alrededor; vacío o solo espacios es `None`. Lo resuelven `RepoState::set_display_name`, `AppState::display_name(root)` y `state::folder_name`.
+  - La pestaña lo copia en `Remembered::display_name` y avisa con `RepoViewEvent::DisplayName`.
+  - Los recientes muestran el nombre con la ruta debajo, en pequeño.
+  - El título de la ventana se pone en cada `render` del `Workspace`, solo si cambia.
+- **`read_config` son dos procesos, no uno:** `--show-origin` no distingue el `.git/config` del repo de un `include` suyo (los dos salen con ámbito `local`, y el del repo con la ruta relativa `.git/config`). Por eso se lee una vez con `--includes` (lo que se aplica: el último valor de cada clave) y otra con `--no-includes` (lo que dice el fichero de cada nivel, que es lo que escriben `--local` y `--global`). `ramal-git` da `RepoConfig { effective, own }` con `ConfigEntry { scope, origin, key, value }`, y `ramal-core::identity` saca `Identity { name, email }` con `Levels { local, global, applied }`. El valor que se aplica es `Source::Local` o `Source::Global` si es esa misma entrada (ámbito, fichero y valor); si no, `Source::Elsewhere { scope, file }`, con la ruta resuelta contra la raíz del repo y sin `..`.
+- **`SetConfig` y `UnsetConfig`:** `git config --local|--global --replace-all <clave> <valor>` y `--unset-all`, para que una clave escrita dos veces no haga fallar a git. El valor va detrás de la clave, así que uno que empieza por `-` no se toma por una opción. El nivel es `ConfigLevel { Local, Global }`, aparte de `ConfigScope`, que tiene todos los que lista git.
+- **Usuario:**
+  - Cada uno de los cuatro campos tiene su botón "Guardar" (o Intro). El texto se guarda sin espacios alrededor; vacío quita el valor de ese nivel solo si lo tiene.
+  - "Guardar" está atenuado si el texto no cambia lo que hay en git o mientras corre otra acción; en ese caso su tooltip es el motivo de siempre, "Espera a que termine la acción en marcha" (`Blocked::Busy`), en vez del "Hay otra acción en marcha" propuesto.
+  - Tras la escritura del panel, cuando la pestaña deja de estar ocupada, se vuelve a leer todo.
+  - Debajo de cada clave: "Se aplica: X, de este repo", "…, el global", "…, de <ruta>", "…, de la línea de órdenes" o "Se aplica: sin valor".
+  - Si sale de otro sitio, además el aviso "Este valor sale de otro sitio: lo que guardes aquí no se aplica mientras esté ahí", que sirve para la historia 4 y para la 5.
+  - Si no se puede leer la configuración, la sección lo dice en rojo.
+- **Tests sin tocar la configuración global del usuario:** `Git::with_env(clave, valor)` añade variables a cada proceso de git. Los tests de `ramal-git` y `ramal-core` lo usan a través de `ramal_test_support::GlobalConfig`, que pone `HOME`, `USERPROFILE` y `XDG_CONFIG_HOME` en una carpeta temporal con su `.gitconfig`, además de `GIT_CONFIG_GLOBAL` y `GIT_CONFIG_NOSYSTEM=1`. Hace falta mover el `HOME` porque `GIT_CONFIG_GLOBAL` llegó en git 2.32 y Ramal admite 2.31. El código de producto solo usa opciones anteriores: `--show-scope` (2.26), `--includes`/`--no-includes` (1.7.10), `--replace-all` y `--unset-all`. Los de la UI solo escriben en el repo de prueba.
+
 ## Decisiones de tests
 
 Las del MVP y de los PRD 01 a 03, más:

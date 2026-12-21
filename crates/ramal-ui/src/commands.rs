@@ -128,6 +128,9 @@ commands! {
     PreviousTab: Global, "palette.previous_tab", ["tab", "previous", "switch"];
     // Repository.
     Refresh: Repository, "menu.refresh", ["refresh", "reload"];
+    // The settings of the repo (PRD 04, story 1): writes in git wait in
+    // each button of the panel, not here.
+    OpenRepoSettings: Repository, "menu.repo_settings", ["settings", "repository", "remote", "user", "name", "email", "issues", "pull request", "config"];
     Fetch: Repository, "fetch.button", ["fetch"];
     Pull: Repository, "sync.pull", ["pull"];
     Push: Repository, "sync.push", ["push"];
@@ -318,6 +321,7 @@ impl Command {
         matches!(
             self,
             Refresh
+                | OpenRepoSettings
                 | NextTab
                 | PreviousTab
                 | GoToRef
@@ -579,6 +583,7 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         GoToRef => facts.repo,
         Find | GoToHead => facts.repo,
         Refresh | ToggleRemotes | NextStash | PreviousStash => facts.repo,
+        OpenRepoSettings => facts.repo,
         ToggleTags | ToggleStashes | ToggleRemoteHead | OrderByCommitDate | OrderByAuthorDate
         | OrderTopologically | ToggleFirstParent => facts.repo,
         Fetch => facts.repo && facts.remotes,

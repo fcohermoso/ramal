@@ -14,8 +14,8 @@ use crate::commands::{
 use crate::i18n::tr;
 use crate::{
     About, CloseTab, NextStash, NextTab, OpenCommandPalette, OpenFolder, OpenPreferences,
-    OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically, PreviousStash,
-    PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
+    OpenRepoSettings, OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically,
+    PreviousStash, PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
     ToggleRemoteHead, ToggleRemotes, ToggleShortcodes, ToggleStashes, ToggleTags,
 };
 use ramal_core::LogOrder;
@@ -143,7 +143,11 @@ pub fn menus_with(v: ViewChecks, messages: MessageSettings, p: Presentation) -> 
             MenuItem::action(tr!("menu.toggle_markdown"), ToggleMarkdown)
                 .checked(messages.markdown),
         ]),
-        Menu::new(tr!("menu.repository")).items([MenuItem::action(tr!("menu.refresh"), Refresh)]),
+        Menu::new(tr!("menu.repository")).items([
+            MenuItem::action(tr!("menu.refresh"), Refresh),
+            MenuItem::separator(),
+            MenuItem::action(tr!("menu.repo_settings"), OpenRepoSettings),
+        ]),
         Menu::new(tr!("menu.help")).items(help),
     ]);
     all

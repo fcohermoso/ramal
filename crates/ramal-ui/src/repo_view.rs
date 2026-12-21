@@ -23,6 +23,7 @@ mod remote;
 mod resume;
 mod review;
 mod scrollbar;
+mod settings;
 mod stash;
 mod sync;
 mod uncommitted;
@@ -213,6 +214,9 @@ pub enum RepoViewEvent {
     /// A code review started, ended or changed (PRD 03): the workspace
     /// saves [`RepoView::reviews`].
     Reviews,
+    /// The display name of the repo changed (PRD 04, story 3): the
+    /// workspace saves [`RepoView::display_name`] and shows it.
+    DisplayName,
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -236,6 +240,8 @@ pub struct Remembered {
     pub find: FindChoices,
     /// The code reviews of the repo (PRD 03).
     pub reviews: BTreeMap<String, Review>,
+    /// The name shown for the repo, if it has one (PRD 04, story 3).
+    pub display_name: Option<String>,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -355,6 +361,8 @@ pub struct RepoView {
     reviews: BTreeMap<String, Review>,
     /// The last "Review finished", so its timer closes only that one.
     review_note: u64,
+    /// The name shown for the repo, if it has one (PRD 04, story 3).
+    display_name: Option<String>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -439,6 +447,7 @@ impl RepoView {
             _file_sub: None,
             reviews: BTreeMap::new(),
             review_note: 0,
+            display_name: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -471,6 +480,7 @@ impl RepoView {
         self.ignore_date = r.ignore_date;
         self.finder.set_choices(r.find);
         self.reviews = r.reviews;
+        self.display_name = r.display_name;
     }
 
     /// The diff layout chosen in another tab.

@@ -346,3 +346,28 @@ fn reviews_are_remembered_per_repo_and_an_older_file_has_none() {
     let left = &loaded.repo(Path::new("/repos/a")).unwrap().reviews;
     assert_eq!(left.values().cloned().collect::<Vec<_>>(), [commit]);
 }
+
+#[test]
+fn the_display_name_is_remembered_and_empty_is_the_folder() {
+    // PRD 04, story 3: a state of the v0.4 has none.
+    let s: RepoState = serde_json::from_str(r#"{"hide_remotes": true}"#).unwrap();
+    assert_eq!(s.display_name, None);
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = file(dir.path());
+    let root = Path::new("/repos/ramal");
+    let mut state = AppState::default();
+    assert_eq!(
+        state.display_name(root),
+        "ramal",
+        "the folder, without a name"
+    );
+    state.repo_mut(root).set_display_name("  Ramal (fork)  ");
+    assert_eq!(state.display_name(root), "Ramal (fork)");
+    f.save(&state).unwrap();
+    assert_eq!(f.load().display_name(root), "Ramal (fork)");
+
+    state.repo_mut(root).set_display_name("   ");
+    assert_eq!(state.repo(root).unwrap().display_name, None, "never empty");
+    assert_eq!(state.display_name(root), "ramal");
+}

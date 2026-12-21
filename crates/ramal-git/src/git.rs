@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -9,6 +10,9 @@ use crate::{GitError, GitVersion, MIN_GIT_VERSION};
 pub struct Git {
     path: PathBuf,
     version: GitVersion,
+    /// Set on every command, after Ramal's own: tests point
+    /// `GIT_CONFIG_GLOBAL` at a file of their own with it.
+    env: Vec<(OsString, OsString)>,
 }
 
 impl Git {
@@ -49,6 +53,7 @@ impl Git {
         Ok(Self {
             path: path.to_path_buf(),
             version,
+            env: Vec::new(),
         })
     }
 
@@ -60,12 +65,20 @@ impl Git {
         self.version
     }
 
+    /// This git with `key=value` in the environment of every command it
+    /// starts.
+    pub fn with_env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.env.push((key.into(), value.into()));
+        self
+    }
+
     /// The only way Ramal starts git. The environment makes the output
     /// parseable and stable: `LC_ALL=C` and an empty `LANGUAGE` (English
     /// messages, C collation), no terminal prompts, no pager, no colour,
     /// and no console window on Windows.
     pub fn command(&self, repo: Option<&Path>) -> Command {
         let mut cmd = command_for(&self.path);
+        cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
         if let Some(repo) = repo {
             cmd.arg("-C").arg(repo);
         }

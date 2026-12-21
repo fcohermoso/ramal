@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use crate::{Git, GitError, OperationKind, PullFf, PushMode, Repo};
+use crate::{ConfigLevel, Git, GitError, OperationKind, PullFf, PushMode, Repo};
 
 /// A write that Ramal can run on a repo.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -212,6 +212,21 @@ pub enum Action {
         branch: String,
         local: String,
         force: bool,
+    },
+    /// Sets `key` in the file of `scope` (PRD 04, story 5), replacing
+    /// every value it had there: `git config --local|--global --replace-all`,
+    /// the syntax from before git 2.46. The value goes after the key, so one
+    /// that starts with `-` is not read as an option.
+    SetConfig {
+        scope: ConfigLevel,
+        key: String,
+        value: String,
+    },
+    /// Removes `key` from the file of `scope` (story 6): `--unset-all`, so
+    /// that a key set twice goes too. Nothing else is touched.
+    UnsetConfig {
+        scope: ConfigLevel,
+        key: String,
     },
 }
 
@@ -480,6 +495,10 @@ impl Action {
                     if *force { "+" } else { "" }
                 ),
             ],
+            Self::SetConfig { scope, key, value } => {
+                v(&["config", scope.flag(), "--replace-all", key, value])
+            }
+            Self::UnsetConfig { scope, key } => v(&["config", scope.flag(), "--unset-all", key]),
         }
     }
 

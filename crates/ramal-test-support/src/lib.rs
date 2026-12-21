@@ -233,3 +233,43 @@ impl TestRepo {
         self.git(&["rev-parse", rev]).trim().to_string()
     }
 }
+
+/// A home of its own for git: a temporary folder whose `.gitconfig` is the
+/// global configuration, so a test never reads or writes the user's.
+pub struct GlobalConfig {
+    home: TempDir,
+}
+
+impl GlobalConfig {
+    /// With `text` as its `.gitconfig`.
+    pub fn new(text: &str) -> Self {
+        let home = tempfile::Builder::new()
+            .prefix("ramal-home-")
+            .tempdir()
+            .unwrap();
+        std::fs::write(home.path().join(".gitconfig"), text).unwrap();
+        Self { home }
+    }
+
+    pub fn home(&self) -> &Path {
+        self.home.path()
+    }
+
+    /// The global file: `.gitconfig` in the home.
+    pub fn file(&self) -> std::path::PathBuf {
+        self.home().join(".gitconfig")
+    }
+
+    /// `git` reading this global file and no system one. `GIT_CONFIG_GLOBAL`
+    /// arrived in git 2.32, so the home is moved too for 2.31: `HOME` (also
+    /// read by Git for Windows), `USERPROFILE` and an empty
+    /// `XDG_CONFIG_HOME`. `GIT_CONFIG_NOSYSTEM` exists since 1.x.
+    pub fn git(&self, git: &Git) -> Git {
+        git.clone()
+            .with_env("HOME", self.home())
+            .with_env("USERPROFILE", self.home())
+            .with_env("XDG_CONFIG_HOME", self.home().join("xdg"))
+            .with_env("GIT_CONFIG_GLOBAL", self.file())
+            .with_env("GIT_CONFIG_NOSYSTEM", "1")
+    }
+}
