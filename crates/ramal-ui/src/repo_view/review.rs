@@ -3,7 +3,8 @@
 //! the reviews of its repo; each change emits [`RepoViewEvent::Reviews`]
 //! and the workspace writes them to `state.json`.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::{Notification, NotificationType};
@@ -12,7 +13,8 @@ use ramal_git::ChangedFile;
 
 use super::compare::CompareLoad;
 use super::*;
-use crate::commands::ReviewFacts;
+use crate::commands::{Command, ReviewFacts};
+use crate::diff_view::{DiffReview, DiffSource, ReviewShown};
 
 /// How long "Review finished" offers Undo (story 4).
 const UNDO_SECS: u64 = 8;
@@ -155,27 +157,202 @@ impl RepoView {
         })
     }
 
-    /// What the menu of a file needs to know of the review (story 8).
+    /// What the commands need to know of the review: the menu of a file
+    /// (story 8), Start and End (stories 1 and 3) and the keys of the diff
+    /// view (story 10).
     pub(super) fn review_facts(&self) -> ReviewFacts {
-        let Some(ctx) = self.review_context() else {
-            return ReviewFacts::default();
+        // With the diff view open, Start and End act on what it shows
+        // (stories 1 and 3).
+        let shown = if self.diff.is_some() {
+            self.diff_review_context()
+        } else {
+            self.review_context()
+        };
+        let reviewable = shown.as_ref().is_some_and(|c| !c.files.is_empty());
+        let active = shown
+            .as_ref()
+            .is_some_and(|c| self.reviews.contains_key(&c.key()));
+        let file_reviewed = self.review_context().and_then(|ctx| {
+            let r = self.reviews.get(&ctx.key())?;
+            let t = self.file_target.as_ref()?;
+            Some(r.is_reviewed(ctx.review_path(&t.path)?))
+        });
+        ReviewFacts {
+            active,
+            reviewable,
+            in_diff: self.diff.is_some() && active,
+            file_reviewed,
+        }
+    }
+
+    /// The review of the detail or the comparison, if the diff view open
+    /// shows it: not with "Diff with Working File".
+    pub(super) fn diff_review_context(&self) -> Option<ReviewContext> {
+        let id = self.diff_review?;
+        self.review_context().filter(|c| c.key() == id.key())
+    }
+
+    /// What the diff view shows of the review (stories 1, 2, 7 and 9).
+    fn diff_review_shown(&self) -> DiffReview {
+        let Some(ctx) = self.diff_review_context().filter(|c| !c.files.is_empty()) else {
+            return DiffReview::None;
         };
         let Some(r) = self.reviews.get(&ctx.key()) else {
-            return ReviewFacts::default();
+            return DiffReview::Startable;
         };
-        let file = self
-            .file_target
+        let (done, total) = r.progress(&ctx.paths());
+        let files: HashMap<String, bool> = ctx
+            .files
+            .iter()
+            .map(|(s, p)| (s.clone(), r.is_reviewed(p)))
+            .collect();
+        let last_viewed = r.last_viewed.as_ref().and_then(|v| {
+            ctx.files
+                .iter()
+                .find(|(_, p)| p == v)
+                .map(|(s, _)| s.clone())
+        });
+        DiffReview::Active(ReviewShown {
+            done,
+            total,
+            files: Arc::new(files),
+            last_viewed,
+        })
+    }
+
+    /// Gives the diff view open the review, after each change.
+    pub(super) fn sync_diff_review(&mut self, cx: &mut Context<Self>) {
+        let shown = self.diff_review_shown();
+        if let Some(d) = &self.diff {
+            d.update(cx, |d, cx| d.set_review(shown, cx));
+        }
+    }
+
+    /// The files of the review in the order of the diff view, and the one
+    /// selected: the last viewed or, before any, the one on top (story 10).
+    fn review_walk(&self, cx: &App) -> Option<ReviewWalk> {
+        let ctx = self.diff_review_context()?;
+        let key = ctx.key();
+        let r = self.reviews.get(&key)?;
+        let diff = self.diff.as_ref()?.read(cx);
+        let order = diff.file_paths();
+        let order = if order.is_empty() {
+            ctx.files.iter().map(|(s, _)| s.clone()).collect()
+        } else {
+            order
+        };
+        let (shown, paths): (Vec<String>, Vec<String>) = order
+            .into_iter()
+            .filter_map(|s| {
+                let p = ctx.review_path(&s)?.to_string();
+                Some((s, p))
+            })
+            .unzip();
+        let current = r
+            .last_viewed
             .as_ref()
-            .and_then(|t| ctx.review_path(&t.path))
-            .map(|p| r.is_reviewed(p));
-        ReviewFacts {
-            active: true,
-            file_reviewed: file,
+            .and_then(|v| paths.iter().position(|p| p == v))
+            .or_else(|| {
+                let top = diff.top_file(cx)?;
+                shown.iter().position(|s| *s == top)
+            });
+        Some(ReviewWalk {
+            key,
+            shown,
+            paths,
+            current,
+        })
+    }
+
+    /// The commands of the review (stories 1, 3 and 10).
+    pub(super) fn review_command(
+        &mut self,
+        command: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            Command::StartReview => self.start_review(cx),
+            Command::EndReview => self.end_review(cx),
+            Command::ToggleReviewedAndNext => self.toggle_reviewed_and_next(window, cx),
+            Command::NextPendingFile => self.go_to_pending(true, cx),
+            Command::PreviousPendingFile => self.go_to_pending(false, cx),
+            _ => {}
+        }
+    }
+
+    /// Alt+R: the file selected is reviewed and folded, and the next
+    /// pending one selected; if it was reviewed, it is pending again and
+    /// unfolded (story 10).
+    fn toggle_reviewed_and_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(w) = self.review_walk(cx) else {
+            return;
+        };
+        let Some(r) = self.reviews.get(&w.key) else {
+            return;
+        };
+        let current = w.current.or_else(|| {
+            let first = r.next_pending(&w.paths, None, true)?;
+            w.paths.iter().position(|p| p == first)
+        });
+        let Some(i) = current else {
+            return;
+        };
+        let (shown, path) = (w.shown[i].clone(), w.paths[i].as_str());
+        if r.is_reviewed(path) {
+            self.review_unmark(&shown, cx);
+            self.diff_collapse(&shown, false, cx);
+            return;
+        }
+        let next = r
+            .next_pending(&w.paths, Some(path), true)
+            .filter(|p| *p != path)
+            .and_then(|p| w.paths.iter().position(|q| q == p))
+            .map(|j| w.shown[j].clone());
+        self.review_mark(&shown, window, cx);
+        self.diff_collapse(&shown, true, cx);
+        if let Some(next) = next.filter(|_| self.reviews.contains_key(&w.key)) {
+            self.review_viewed(&next, cx);
+            self.diff_scroll(&next, cx);
+        }
+    }
+
+    /// Alt+↓ and Alt+↑: the next or previous pending file, round the end,
+    /// selected without marking it (story 10).
+    fn go_to_pending(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(w) = self.review_walk(cx) else {
+            return;
+        };
+        let Some(r) = self.reviews.get(&w.key) else {
+            return;
+        };
+        let current = w.current.map(|i| w.paths[i].as_str());
+        let Some(next) = r.next_pending(&w.paths, current, forward) else {
+            return;
+        };
+        let Some(j) = w.paths.iter().position(|p| p == next) else {
+            return;
+        };
+        let shown = w.shown[j].clone();
+        self.review_viewed(&shown, cx);
+        self.diff_scroll(&shown, cx);
+    }
+
+    fn diff_collapse(&mut self, shown: &str, collapsed: bool, cx: &mut Context<Self>) {
+        if let Some(d) = &self.diff {
+            d.update(cx, |d, cx| d.set_collapsed(shown, collapsed, cx));
+        }
+    }
+
+    fn diff_scroll(&mut self, shown: &str, cx: &mut Context<Self>) {
+        if let Some(d) = &self.diff {
+            d.update(cx, |d, cx| d.scroll_to(shown, cx));
         }
     }
 
     fn reviews_changed(&mut self, cx: &mut Context<Self>) {
         cx.emit(RepoViewEvent::Reviews);
+        self.sync_diff_review(cx);
         cx.notify();
     }
 
@@ -385,4 +562,31 @@ fn shown_and_review<'a>(
             (f.path.clone(), path.to_string())
         })
         .collect()
+}
+
+/// The files of a review as the diff view lists them (story 10).
+struct ReviewWalk {
+    key: String,
+    /// Each file as shown, and its path in the review, in the same order.
+    shown: Vec<String>,
+    paths: Vec<String>,
+    /// The one selected.
+    current: Option<usize>,
+}
+
+/// The review a diff view can show: of a commit, a stash or a comparison
+/// between two of them; never of the uncommitted changes (story 1).
+pub(super) fn review_id_of(source: &DiffSource) -> Option<ReviewId> {
+    match source {
+        DiffSource::Commit { id, .. } | DiffSource::Stash { id, .. } => Some(ReviewId::Commit(*id)),
+        DiffSource::Compare {
+            from, to: Some(to), ..
+        } => Some(ReviewId::Compare {
+            from: *from,
+            to: *to,
+        }),
+        DiffSource::Compare { to: None, .. }
+        | DiffSource::Uncommitted
+        | DiffSource::Working { .. } => None,
+    }
 }

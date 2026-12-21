@@ -82,7 +82,7 @@ fn each_entry_of_a_row_menu_is_a_command_of_the_table() {
 }
 
 #[test]
-fn the_palette_lists_the_global_repository_commit_and_operation_groups() {
+fn the_palette_lists_the_global_repository_commit_operation_and_review_groups() {
     let listed: HashSet<Group> = TABLE
         .iter()
         .map(|s| s.group)
@@ -94,7 +94,8 @@ fn the_palette_lists_the_global_repository_commit_and_operation_groups() {
             Group::Global,
             Group::Repository,
             Group::Commit,
-            Group::Operation
+            Group::Operation,
+            Group::Review
         ])
     );
 }
@@ -729,6 +730,7 @@ fn marking_a_file_shows_only_during_a_review_as_the_file_is() {
             ReviewFacts {
                 active: true,
                 file_reviewed: Some(false),
+                ..ReviewFacts::default()
             },
             Available,
             NotApplicable,
@@ -737,6 +739,7 @@ fn marking_a_file_shows_only_during_a_review_as_the_file_is() {
             ReviewFacts {
                 active: true,
                 file_reviewed: Some(true),
+                ..ReviewFacts::default()
             },
             NotApplicable,
             Available,
@@ -746,6 +749,7 @@ fn marking_a_file_shows_only_during_a_review_as_the_file_is() {
             ReviewFacts {
                 active: true,
                 file_reviewed: None,
+                ..ReviewFacts::default()
             },
             NotApplicable,
             NotApplicable,
@@ -771,7 +775,100 @@ fn marking_a_file_shows_only_during_a_review_as_the_file_is() {
         ..file(ReviewFacts {
             active: true,
             file_reviewed: Some(false),
+            ..ReviewFacts::default()
         })
     };
     assert_eq!(availability(Command::MarkFileReviewed, &merge), Available);
+}
+
+#[test]
+fn the_review_commands_follow_what_is_shown() {
+    use Availability::{Available, NotApplicable};
+    use Command::{EndReview, NextPendingFile, PreviousPendingFile, StartReview};
+    use ramal_ui::commands::ReviewFacts;
+    // PRD 03, stories 1, 3 and 10.
+    let review = |review: ReviewFacts| Facts {
+        review,
+        ..repo_facts(Some(Selected::Commit))
+    };
+    let none = ReviewFacts::default();
+    let reviewable = ReviewFacts {
+        reviewable: true,
+        ..none
+    };
+    let active = ReviewFacts {
+        reviewable: true,
+        active: true,
+        ..none
+    };
+    let in_diff = ReviewFacts {
+        in_diff: true,
+        ..active
+    };
+    let keys = [
+        Command::ToggleReviewedAndNext,
+        NextPendingFile,
+        PreviousPendingFile,
+    ];
+    let cases = [
+        // (review, Start, End, the keys of the diff view)
+        (none, NotApplicable, NotApplicable, NotApplicable),
+        (reviewable, Available, NotApplicable, NotApplicable),
+        (active, NotApplicable, Available, NotApplicable),
+        (in_diff, NotApplicable, Available, Available),
+    ];
+    for (r, start, end, key) in cases {
+        let f = review(r);
+        assert_eq!(availability(StartReview, &f), start, "{r:?}");
+        assert_eq!(availability(EndReview, &f), end, "{r:?}");
+        for c in keys {
+            assert_eq!(availability(c, &f), key, "{c:?} {r:?}");
+        }
+    }
+    // They never wait: they only write state.json.
+    let busy = Facts {
+        operation: Some(OperationKind::Rebase),
+        busy: true,
+        ..review(in_diff)
+    };
+    for c in [EndReview, NextPendingFile] {
+        assert_eq!(availability(c, &busy), Available, "{c:?}");
+    }
+    for c in [StartReview, EndReview] {
+        assert_eq!(c.group(), Group::Review);
+        assert!(c.group().in_palette());
+    }
+}
+
+#[gpui_kit::test]
+fn no_two_commands_share_a_shortcut_in_one_context(cx: &mut TestAppContext) {
+    // PRD 03: Alt+↑ and Alt+↓ move through the review in the diff view and
+    // move lines in the editor of the rebase list, each in its context.
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        ramal_ui::init(cx);
+        let keymap = cx.key_bindings();
+        let keymap = keymap.borrow();
+        let mut seen = HashSet::new();
+        let mut review = Vec::new();
+        for b in keymap.bindings() {
+            // Ramal's commands and the editor of the rebase list.
+            let name = b.action().name();
+            if !name.starts_with("ramal::") && !name.starts_with("rebase_list::") {
+                continue;
+            }
+            let keys = format!("{:?}", b.keystrokes());
+            let context = b.predicate().map(|p| format!("{p:?}"));
+            assert!(
+                seen.insert((keys.clone(), context.clone())),
+                "{name}: {keys} twice in {context:?}"
+            );
+            if let Some(c) = Command::of_action(b.action())
+                && c.group() == Group::Review
+            {
+                review.push(c);
+            }
+        }
+        assert_eq!(review.len(), 3, "Alt+R, Alt+↓ and Alt+↑: {review:?}");
+    });
 }
