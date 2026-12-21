@@ -131,6 +131,9 @@ commands! {
     // The settings of the repo (PRD 04, story 1): writes in git wait in
     // each button of the panel, not here.
     OpenRepoSettings: Repository, "menu.repo_settings", ["settings", "repository", "remote", "user", "name", "email", "issues", "pull request", "config"];
+    // The shared configuration (PRD 04, story 31): only from the palette
+    // and the section Share. It only writes .ramal.toml, so it never waits.
+    ExportRepoConfig: Repository, "share.export", ["export", "share", ".ramal.toml", "config", "issues", "pull request"];
     Fetch: Repository, "fetch.button", ["fetch"];
     Pull: Repository, "sync.pull", ["pull"];
     Push: Repository, "sync.push", ["push"];
@@ -375,6 +378,7 @@ impl Command {
                 | CopyBranchName
                 | ViewIssue
                 | CreatePullRequest
+                | ExportRepoConfig
                 | CopyTagName
                 | CopyStashName
                 | CopyStashHash
@@ -418,6 +422,9 @@ pub enum Blocked {
     NoReviews,
     /// "Create Pull Request…" without its configuration (PRD 04, story 26).
     NoPullRequests,
+    /// "Export Repository Configuration" without an integration of this
+    /// repo or of its shared file (PRD 04, story 31).
+    NothingToExport,
 }
 
 impl Blocked {
@@ -440,6 +447,7 @@ impl Blocked {
             Blocked::NotInWorkingTree => tr!("file_menu.not_in_worktree"),
             Blocked::NoReviews => tr!("review.none"),
             Blocked::NoPullRequests => tr!("pull_requests.not_configured"),
+            Blocked::NothingToExport => tr!("share.nothing_to_export"),
         }
     }
 }
@@ -549,6 +557,9 @@ pub struct Facts {
     pub issue_matches: usize,
     /// "Create Pull Request…" (PRD 04, stories 25 and 26).
     pub pull_request: PullRequestFacts,
+    /// The active tab has an integration of its own or from its shared
+    /// file to export (PRD 04, story 31).
+    pub exportable: bool,
 }
 
 /// What "Create Pull Request…" needs to know (PRD 04, stories 25 and 26).
@@ -608,6 +619,7 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         Find | GoToHead => facts.repo,
         Refresh | ToggleRemotes | NextStash | PreviousStash => facts.repo,
         OpenRepoSettings => facts.repo,
+        ExportRepoConfig => facts.repo,
         ToggleTags | ToggleStashes | ToggleRemoteHead | OrderByCommitDate | OrderByAuthorDate
         | OrderTopologically | ToggleFirstParent => facts.repo,
         Fetch => facts.repo && facts.remotes,
@@ -704,6 +716,9 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     }
     if command == CreatePullRequest && !facts.pull_request.configured {
         return Availability::Blocked(Blocked::NoPullRequests);
+    }
+    if command == ExportRepoConfig && !facts.exportable {
+        return Availability::Blocked(Blocked::NothingToExport);
     }
     // What the file lacks comes before anything else (story 41).
     if let Some(f) = facts.file {

@@ -23,6 +23,7 @@ pub mod review;
 pub mod search;
 mod session;
 pub mod settings;
+pub mod shared_config;
 pub mod state;
 pub mod watch;
 

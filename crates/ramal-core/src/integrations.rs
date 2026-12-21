@@ -442,6 +442,13 @@ impl<'a, T> Layers<'a, T> {
             None => (None, Source::None),
         }
     }
+
+    /// What "Export Repository Configuration" writes (story 31): what
+    /// applies when it comes from this repo or from the shared file, never
+    /// the global one.
+    pub fn exportable(&self) -> Option<&'a T> {
+        self.local.or(self.shared.map(|(_, v)| v))
+    }
 }
 
 impl<'a> Layers<'a, IssueLinking> {

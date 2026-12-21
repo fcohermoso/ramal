@@ -27,6 +27,7 @@ mod review;
 mod scrollbar;
 mod settings;
 pub(crate) use settings::RemoteChange;
+mod shared;
 mod stash;
 mod sync;
 mod uncommitted;
@@ -395,6 +396,9 @@ pub struct RepoView {
     linker: Option<Rc<IssueLinker>>,
     /// The configuration of pull requests of this repo (PRD 04, story 22).
     pull_requests: Option<PullRequestConfig>,
+    /// The shared configuration of the repo (PRD 04, stories 27-32):
+    /// `.ramal.toml` or `vscode-git-graph.json`, if either exists.
+    shared: Option<ramal_core::shared_config::SharedConfig>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -484,6 +488,7 @@ impl RepoView {
             issue_linking: None,
             linker: None,
             pull_requests: None,
+            shared: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -533,6 +538,8 @@ impl RepoView {
     }
 
     fn start(&mut self, repo: Repo, cx: &mut Context<Self>) {
+        self.shared = ramal_core::shared_config::SharedConfig::read(repo.root());
+        self.sync_linker();
         let session = RepoSession::new(repo.clone());
         self.details = Some(session.details());
         self.session = Some(session);

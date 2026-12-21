@@ -797,10 +797,27 @@ pull_requests:
   prefs_error_name_taken: "There is already a provider with that name"
   prefs_error_template: "The template is missing"
 
+# The shared configuration (PRD 04, stories 27-32).
+share:
+  description: "What travels with the repo: the issue linking and the pull requests of .ramal.toml, which can be committed. This repo's own settings win over it, and it wins over the global ones. It never holds the identity, the remotes or the view options."
+  file_ramal_toml: "Applies: .ramal.toml"
+  file_git_graph: "Applies: .vscode/vscode-git-graph.json, read only"
+  file_none: "This repo has no shared configuration."
+  export: "Export Repository Configuration"
+  export_hint: "Writes in .ramal.toml the issue linking and the pull requests that apply, if they are this repo's own or from the shared configuration. It never writes the global ones."
+  export_ask: ".ramal.toml already exists. Its issues and pull requests sections will change."
+  export_ok: "Export"
+  exported: "Configuration exported to %{file}"
+  export_failed: "Could not export the configuration: %{error}"
+  nothing_to_export: "This repo has no integrations to export"
+  warning:
+    not_valid: "%{key} is not valid and does not apply"
+    unknown: "%{key}: unknown key; ignored"
+    unreadable: "%{file} cannot be read, so it does not apply. %{error}"
+
 # The settings of a repo (PRD 04).
 repo_settings:
   title: "Repository Settings"
-  empty: "Nothing here yet."
   section:
     general: "General"
     user: "User"

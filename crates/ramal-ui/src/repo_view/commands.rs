@@ -259,6 +259,7 @@ impl RepoView {
             reviews: self.reviews.len(),
             issue_matches: self.issues_of(self.selection.as_ref()).len(),
             pull_request: self.pull_request_facts(self.selection.as_ref()),
+            exportable: self.exportable().is_some(),
         }
     }
 
@@ -312,6 +313,10 @@ impl RepoView {
             }
             (Command::OpenRepoSettings, _) => {
                 self.open_repo_settings(window, cx);
+                None
+            }
+            (Command::ExportRepoConfig, _) => {
+                self.export_repo_config(window, cx);
                 None
             }
             (Command::Fetch, _) => {
