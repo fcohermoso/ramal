@@ -284,12 +284,12 @@ Cada corte del [PRD 03](prd/03-revision-de-codigo.md) añade aquí su parte.
 
 Cada corte del [PRD 04](prd/04-configuracion-e-integraciones.md) rellena aquí su parte.
 
-- [ ] **Panel, General y Usuario** (corte 1, #?). Por rellenar en el corte.
-- [ ] **Remotos** (corte 2, #?). Por rellenar en el corte.
-- [ ] **Enlazado de issues** (corte 3, #?). Por rellenar en el corte.
-- [ ] **Creación de PRs** (corte 4, #?). Por rellenar en el corte.
-- [ ] **Configuración compartida** (corte 5, #?). Por rellenar en el corte.
-- [ ] **Regresiones** (corte 6, #?). Por rellenar en el corte.
+- [ ] **Panel, General y Usuario** (corte 1, [#140](https://github.com/fcohermoso/ramal/issues/140)). Por rellenar en el corte.
+- [ ] **Remotos** (corte 2, [#141](https://github.com/fcohermoso/ramal/issues/141)). Por rellenar en el corte.
+- [ ] **Enlazado de issues** (corte 3, [#142](https://github.com/fcohermoso/ramal/issues/142)). Por rellenar en el corte.
+- [ ] **Creación de PRs** (corte 4, [#143](https://github.com/fcohermoso/ramal/issues/143)). Por rellenar en el corte.
+- [ ] **Configuración compartida** (corte 5, [#144](https://github.com/fcohermoso/ramal/issues/144)). Por rellenar en el corte.
+- [ ] **Regresiones** (corte 6, [#145](https://github.com/fcohermoso/ramal/issues/145)). Por rellenar en el corte.
 
 ## macOS, pendiente
 
