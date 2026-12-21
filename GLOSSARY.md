@@ -131,3 +131,29 @@ _Avoid_: borrar commit, eliminar commit
 **Squash**:
 Juntar los cambios de varios commits en un único commit nuevo.
 _Avoid_: aplastar, combinar
+
+## Configuración e integraciones
+
+**Ajustes del repo**:
+El diálogo con la configuración de un repo: nombre visible, opciones de vista, identidad, remotos, enlazado de issues, pull requests y configuración compartida. Lo global va en Preferencias.
+_Avoid_: repository settings, configuración del repo (por el `.git/config`), propiedades
+
+**Nombre visible**:
+El nombre con que Ramal muestra un repo en la pestaña, en los recientes y en el título de la ventana. Vacío, es el nombre de la carpeta.
+_Avoid_: alias, display name, nombre del repo (por la carpeta)
+
+**Enlazado de issues**:
+La regex con grupos y la URL con `$1..$n` que convierten los números de issue de los mensajes en enlaces y dan "Ver issue" en el menú de rama. Solo construye URLs; no consulta al proveedor.
+_Avoid_: issue linking, integración con el tracker
+
+**Proveedor de PR**:
+El servicio cuya página de nuevo pull request abre "Crear pull request…": GitHub, GitLab, Bitbucket o uno propio, definido por un nombre y una plantilla de URL con `$1..$8`.
+_Avoid_: forge, host (por el host de la URL), integración
+
+**Configuración compartida**:
+El fichero `.ramal.toml` de la raíz del repo, commiteable, con el enlazado de issues y los pull requests del equipo. Sin él, hace su papel `.vscode/vscode-git-graph.json` del Git Graph original, solo de lectura.
+_Avoid_: config del repo, fichero exportado, importación
+
+**Capa de configuración**:
+Cada sitio del que puede salir una integración, de más a menos prioridad: lo local del repo, la configuración compartida y lo global. Cada integración toma entera la primera capa que la tiene.
+_Avoid_: nivel (reservado para local y global de git), override, scope
