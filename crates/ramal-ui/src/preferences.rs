@@ -2,11 +2,13 @@
 //! at once; a text that is not a valid value says so and changes nothing.
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::Radio;
-use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::*;
+use ramal_core::integrations::CustomProvider;
 use ramal_core::settings::{
     Choice, DateFormat, DateType, DetailPosition, FileView, GraphStyle, LanguageChoice,
     MAX_SEARCH_DEPTH, Settings, ThemeChoice, format_colour, parse_colour,
@@ -96,6 +98,8 @@ pub(crate) struct Preferences {
     typed: Vec<Typed>,
     /// The global issue linking (PRD 04, story 18).
     issues: IssueFields,
+    /// The pull request providers of the user's own (PRD 04, story 24).
+    providers: ProviderEditor,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -142,6 +146,7 @@ impl Preferences {
             window,
             cx,
         );
+        let providers = ProviderEditor::new(window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Self {
@@ -149,6 +154,7 @@ impl Preferences {
             settings,
             typed,
             issues,
+            providers,
             focus,
             _subs: subs,
         }
@@ -479,6 +485,242 @@ impl Render for Preferences {
                             .child(tr!("issue_linking.prefs_description")),
                     )
                     .child(self.issues.render(cx)),
+            )
+            .child(self.render_providers(cx))
+    }
+}
+
+/// Why a provider of the user's own is not saved (story 24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProviderError {
+    NoName,
+    NameTaken,
+    NoTemplate,
+}
+
+/// The name and the template of a provider being added or edited.
+struct ProviderEditor {
+    name: Entity<InputState>,
+    template: Entity<InputState>,
+    /// The name of the provider edited; `None` adds one.
+    editing: Option<String>,
+    error: Option<ProviderError>,
+    _subs: [Subscription; 2],
+}
+
+impl ProviderEditor {
+    fn new(window: &mut Window, cx: &mut Context<Preferences>) -> Self {
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("GitHub Enterprise"));
+        let template =
+            cx.new(|cx| InputState::new(window, cx).placeholder("$1/$5/$6/compare/$8...$2:$4"));
+        let on =
+            |input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Preferences>| {
+                cx.subscribe_in(
+                    input,
+                    window,
+                    |this, _, e: &InputEvent, window, cx| match e {
+                        InputEvent::Change => {
+                            this.providers.error = None;
+                            cx.notify();
+                        }
+                        InputEvent::PressEnter { .. } => this.save_provider(window, cx),
+                        _ => {}
+                    },
+                )
+            };
+        let subs = [on(&name, window, cx), on(&template, window, cx)];
+        Self {
+            name,
+            template,
+            editing: None,
+            error: None,
+            _subs: subs,
+        }
+    }
+
+    fn fill(&mut self, p: Option<&CustomProvider>, window: &mut Window, cx: &mut App) {
+        let (name, template) = p.map_or((String::new(), String::new()), |p| {
+            (p.name.clone(), p.template.clone())
+        });
+        self.name.update(cx, |s, cx| s.set_value(name, window, cx));
+        self.template
+            .update(cx, |s, cx| s.set_value(template, window, cx));
+        self.editing = p.map(|p| p.name.clone());
+        self.error = None;
+    }
+}
+
+impl Preferences {
+    /// "Add Provider" or "Save Provider": a name of its own and a template
+    /// that is not empty. The final URL is checked when the pull request
+    /// is created.
+    fn save_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ed = &self.providers;
+        let name = ed.name.read(cx).value().trim().to_string();
+        let template = ed.template.read(cx).value().trim().to_string();
+        let list = &self.settings.integrations.providers;
+        let taken = list
+            .iter()
+            .any(|p| p.name == name && ed.editing.as_deref() != Some(name.as_str()));
+        let error = if name.is_empty() {
+            Some(ProviderError::NoName)
+        } else if taken {
+            Some(ProviderError::NameTaken)
+        } else if template.is_empty() {
+            Some(ProviderError::NoTemplate)
+        } else {
+            None
+        };
+        if let Some(e) = error {
+            self.providers.error = Some(e);
+            cx.notify();
+            return;
+        }
+        let new = CustomProvider { name, template };
+        let editing = ed.editing.clone();
+        self.change(
+            move |s| {
+                let list = &mut s.integrations.providers;
+                match editing.and_then(|n| list.iter().position(|p| p.name == n)) {
+                    Some(i) => list[i] = new,
+                    None => list.push(new),
+                }
+            },
+            window,
+            cx,
+        );
+        self.providers.fill(None, window, cx);
+        cx.notify();
+    }
+
+    fn delete_provider(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let name = name.to_string();
+        if self.providers.editing.as_deref() == Some(name.as_str()) {
+            self.providers.fill(None, window, cx);
+        }
+        self.change(
+            move |s| s.integrations.providers.retain(|p| p.name != name),
+            window,
+            cx,
+        );
+    }
+
+    /// Preferences › Integrations › Pull request providers (story 24).
+    fn render_providers(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme().clone();
+        let ed = &self.providers;
+        let rows: Vec<AnyElement> = self
+            .settings
+            .integrations
+            .providers
+            .iter()
+            .map(|p| {
+                let (edit, delete) = (p.clone(), p.name.clone());
+                h_flex()
+                    .id(SharedString::from(format!("pref-provider:{}", p.name)))
+                    .test_support()
+                    .gap_2()
+                    .child(div().flex_none().font_semibold().child(p.name.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(theme.mono_font_family.clone())
+                            .child(p.template.clone()),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("pref-provider-edit:{}", p.name)))
+                            .small()
+                            .label(tr!("pull_requests.prefs_edit"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.providers.fill(Some(&edit), window, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!(
+                            "pref-provider-delete:{}",
+                            p.name
+                        )))
+                        .small()
+                        .label(tr!("pull_requests.prefs_delete"))
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| this.delete_provider(&delete, window, cx),
+                        )),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let none = rows.is_empty().then(|| {
+            div()
+                .text_color(theme.muted_foreground)
+                .child(tr!("pull_requests.prefs_none"))
+        });
+        let error = ed.error.map(|e| {
+            let text = match e {
+                ProviderError::NoName => tr!("pull_requests.prefs_error_name"),
+                ProviderError::NameTaken => tr!("pull_requests.prefs_error_name_taken"),
+                ProviderError::NoTemplate => tr!("pull_requests.prefs_error_template"),
+            };
+            div()
+                .id("pref-provider-error")
+                .test_support()
+                .text_color(theme.danger)
+                .child(text)
+        });
+        let save = match ed.editing {
+            Some(_) => tr!("pull_requests.prefs_save"),
+            None => tr!("pull_requests.prefs_add"),
+        };
+        let cancel = ed.editing.is_some().then(|| {
+            Button::new("pref-provider-cancel")
+                .small()
+                .label(tr!("common.cancel"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.providers.fill(None, window, cx);
+                    cx.notify();
+                }))
+        });
+        v_flex()
+            .id("pref-providers")
+            .gap_2()
+            .child(
+                div()
+                    .font_semibold()
+                    .child(tr!("pull_requests.prefs_title")),
+            )
+            .child(
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("pull_requests.prefs_description")),
+            )
+            .children(rows)
+            .children(none)
+            .child(Self::row(
+                tr!("pull_requests.prefs_name"),
+                Input::new(&ed.name).id("pref-provider-name"),
+                cx,
+            ))
+            .child(Self::row(
+                tr!("pull_requests.prefs_template"),
+                Input::new(&ed.template).id("pref-provider-template"),
+                cx,
+            ))
+            .children(error)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("pref-provider-save")
+                            .small()
+                            .primary()
+                            .label(save)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.save_provider(window, cx)),
+                            ),
+                    )
+                    .children(cancel),
             )
     }
 }

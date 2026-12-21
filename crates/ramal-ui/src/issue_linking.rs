@@ -18,21 +18,24 @@ use crate::i18n::tr;
 pub(crate) fn open_url(url: &str, window: &mut Window, cx: &mut App) {
     match openable(url) {
         Some(url) => cx.open_url(url),
-        None => {
-            let note = Notification::new()
-                .with_type(NotificationType::Error)
-                .id::<NotOpenable>()
-                .content(|_, _, _| {
-                    div()
-                        .id("url-not-openable")
-                        .test_support()
-                        .text_sm()
-                        .child(tr!("issue_linking.not_openable"))
-                        .into_any_element()
-                });
-            window.push_notification(note, cx);
-        }
+        None => not_openable(window, cx),
     }
+}
+
+/// Says that a URL is not opened because it is not `http(s)`.
+pub(crate) fn not_openable(window: &mut Window, cx: &mut App) {
+    let note = Notification::new()
+        .with_type(NotificationType::Error)
+        .id::<NotOpenable>()
+        .content(|_, _, _| {
+            div()
+                .id("url-not-openable")
+                .test_support()
+                .text_sm()
+                .child(tr!("issue_linking.not_openable"))
+                .into_any_element()
+        });
+    window.push_notification(note, cx);
 }
 
 /// The note of a URL that is not opened: one at a time.

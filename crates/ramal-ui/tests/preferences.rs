@@ -356,3 +356,58 @@ fn the_global_issue_linking_is_saved_once_valid(cx: &mut TestAppContext) {
     assert_eq!(global(cx), None);
     in_window(cx, p, |w, cx| w.press("escape", cx));
 }
+
+#[gpui_kit::test]
+fn custom_providers_are_added_edited_and_deleted(cx: &mut TestAppContext) {
+    use ramal_core::integrations::CustomProvider;
+    let t = repo();
+    let o = open(cx, t.path());
+    wait_for_label(cx, &o, "branch", "topic");
+    let p = open_preferences(cx, &o);
+    let providers = |cx: &mut TestAppContext| {
+        o.ws.read_with(cx, |w, _| w.settings().integrations.providers.clone())
+    };
+    let provider = |name: &str, template: &str| CustomProvider {
+        name: name.to_string(),
+        template: template.to_string(),
+    };
+
+    // Without a name or a template it says why and saves nothing.
+    click(cx, p, "pref-provider-save");
+    in_window(cx, p, |w, _| {
+        assert!(w.try_find("pref-provider-error").is_some())
+    });
+    type_in(cx, p, "pref-provider-name", "Corp");
+    click(cx, p, "pref-provider-save");
+    in_window(cx, p, |w, _| {
+        assert!(w.try_find("pref-provider-error").is_some())
+    });
+    assert!(providers(cx).is_empty());
+
+    type_in(cx, p, "pref-provider-template", "https://c/$4");
+    click(cx, p, "pref-provider-save");
+    assert_eq!(providers(cx), [provider("Corp", "https://c/$4")]);
+    assert_eq!(
+        file(&o).load().0.integrations.providers,
+        [provider("Corp", "https://c/$4")]
+    );
+
+    // A second one with the same name is refused.
+    type_in(cx, p, "pref-provider-name", "Corp");
+    type_in(cx, p, "pref-provider-template", "https://d/$4");
+    click(cx, p, "pref-provider-save");
+    in_window(cx, p, |w, _| {
+        assert!(w.try_find("pref-provider-error").is_some())
+    });
+    assert_eq!(providers(cx).len(), 1);
+
+    // Editing keeps its place; deleting takes it away.
+    click(cx, p, "pref-provider-edit:Corp");
+    type_in(cx, p, "pref-provider-template", "https://e/$4");
+    click(cx, p, "pref-provider-save");
+    assert_eq!(providers(cx), [provider("Corp", "https://e/$4")]);
+    click(cx, p, "pref-provider-delete:Corp");
+    assert!(providers(cx).is_empty());
+    assert!(file(&o).load().0.integrations.providers.is_empty());
+    in_window(cx, p, |w, cx| w.press("escape", cx));
+}
