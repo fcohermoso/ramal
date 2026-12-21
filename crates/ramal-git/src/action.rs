@@ -528,7 +528,10 @@ impl Action {
             }
             Self::UnsetConfig { scope, key } => v(&["config", scope.flag(), "--unset-all", key]),
             Self::AddRemote { .. } | Self::EditRemote { .. } => self.steps().swap_remove(0).args,
-            Self::RemoveRemote { name } => v(&["remote", "remove", "--", name]),
+            // Without `--`, as `remote rename`: older git counts their
+            // arguments without parsing options. A name never starts with
+            // `-` (see `is_valid_remote_name`).
+            Self::RemoveRemote { name } => v(&["remote", "remove", name]),
             Self::PruneRemote { name } => v(&["remote", "prune", "--", name]),
         }
     }
@@ -556,7 +559,7 @@ impl Action {
             } => {
                 let mut steps = Vec::new();
                 if name != new_name {
-                    steps.push(v(&["remote", "rename", "--", name, new_name]));
+                    steps.push(v(&["remote", "rename", name, new_name]));
                 }
                 steps.push(v(&["remote", "set-url", "--", new_name, fetch]));
                 match push {
