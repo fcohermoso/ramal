@@ -2,29 +2,15 @@
 //! 4-6), with a global file of the test's own: the user's is never read
 //! or written.
 
-use std::path::{Path, PathBuf};
-
 use ramal_git::{Action, ConfigLevel, ConfigScope, Repo, parse_config};
-use ramal_test_support::TestRepo;
+use ramal_test_support::{GlobalConfig, TestRepo};
 
 /// The repo of `t`, with `global` as its global file and no system file.
-fn open(t: &TestRepo, global: &Path) -> Repo {
-    let git = t
-        .git_exe()
-        .clone()
-        .with_env("GIT_CONFIG_GLOBAL", global)
-        .with_env("GIT_CONFIG_NOSYSTEM", "1");
-    Repo::open(&git, t.path()).unwrap()
+fn open(t: &TestRepo, global: &GlobalConfig) -> Repo {
+    Repo::open(&global.git(t.git_exe()), t.path()).unwrap()
 }
 
 /// A global file next to the repo, not in it.
-fn global_file(text: &str) -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("gitconfig");
-    std::fs::write(&file, text).unwrap();
-    (dir, file)
-}
-
 fn values(repo: &Repo, key: &str) -> Vec<(ConfigScope, Option<String>)> {
     repo.read_config()
         .unwrap()
@@ -58,7 +44,7 @@ fn parses_records_with_and_without_value() {
 #[test]
 fn reads_local_global_and_an_include_with_where_each_comes_from() {
     let t = TestRepo::new();
-    let (_g, global) = global_file("[user]\n\tname = Global Name\n\temail = g@x\n");
+    let g = GlobalConfig::new("[user]\n\tname = Global Name\n\temail = g@x\n");
     let inc = t.path().join("..").join(format!(
         "inc-{}.cfg",
         t.path().file_name().unwrap().to_string_lossy()
@@ -66,7 +52,7 @@ fn reads_local_global_and_an_include_with_where_each_comes_from() {
     std::fs::write(&inc, "[user]\n\tname = From Include\n").unwrap();
     t.git(&["config", "--unset", "user.email"]);
     t.git(&["config", "include.path", &inc.to_string_lossy()]);
-    let repo = open(&t, &global);
+    let repo = open(&t, &g);
     let c = repo.read_config().unwrap();
 
     let applied = c.applied("user.name").unwrap();
@@ -91,8 +77,8 @@ fn nothing_set_is_an_empty_list() {
     let t = TestRepo::new();
     t.git(&["config", "--unset", "user.name"]);
     t.git(&["config", "--unset", "user.email"]);
-    let (_g, global) = global_file("");
-    let c = open(&t, &global).read_config().unwrap();
+    let g = GlobalConfig::new("");
+    let c = open(&t, &g).read_config().unwrap();
     assert!(c.applied("user.name").is_none());
     assert!(c.own_value(ConfigLevel::Global, "user.email").is_none());
 }
@@ -100,8 +86,8 @@ fn nothing_set_is_an_empty_list() {
 #[test]
 fn set_and_unset_touch_only_their_level() {
     let t = TestRepo::new();
-    let (_g, global) = global_file("[user]\n\tname = Global Name\n");
-    let repo = open(&t, &global);
+    let g = GlobalConfig::new("[user]\n\tname = Global Name\n");
+    let repo = open(&t, &g);
     let set = |scope, value: &str| Action::SetConfig {
         scope,
         key: "user.name".into(),
@@ -136,8 +122,8 @@ fn set_and_unset_touch_only_their_level() {
 fn set_replaces_a_key_written_twice() {
     let t = TestRepo::new();
     t.git(&["config", "--add", "user.name", "Second"]);
-    let (_g, global) = global_file("");
-    let repo = open(&t, &global);
+    let g = GlobalConfig::new("");
+    let repo = open(&t, &g);
     repo.run_action(&Action::SetConfig {
         scope: ConfigLevel::Local,
         key: "user.name".into(),

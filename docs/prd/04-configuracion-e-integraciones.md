@@ -257,7 +257,7 @@ Siguen el [ADR 0005](../adr/0005-comandos-como-acciones-de-gpui-con-una-tabla-co
   - Debajo de cada clave: "Se aplica: X, de este repo", "…, el global", "…, de <ruta>", "…, de la línea de órdenes" o "Se aplica: sin valor".
   - Si sale de otro sitio, además el aviso "Este valor sale de otro sitio: lo que guardes aquí no se aplica mientras esté ahí", que sirve para la historia 4 y para la 5.
   - Si no se puede leer la configuración, la sección lo dice en rojo.
-- **Tests sin tocar la configuración global del usuario:** `Git::with_env(clave, valor)` añade variables a cada proceso de git. Los tests de `ramal-git` y `ramal-core` lo usan con `GIT_CONFIG_GLOBAL` (un fichero temporal) y `GIT_CONFIG_NOSYSTEM=1`. Los de la UI solo escriben en el repo de prueba.
+- **Tests sin tocar la configuración global del usuario:** `Git::with_env(clave, valor)` añade variables a cada proceso de git. Los tests de `ramal-git` y `ramal-core` lo usan a través de `ramal_test_support::GlobalConfig`, que pone `HOME`, `USERPROFILE` y `XDG_CONFIG_HOME` en una carpeta temporal con su `.gitconfig`, además de `GIT_CONFIG_GLOBAL` y `GIT_CONFIG_NOSYSTEM=1`. Hace falta mover el `HOME` porque `GIT_CONFIG_GLOBAL` llegó en git 2.32 y Ramal admite 2.31. El código de producto solo usa opciones anteriores: `--show-scope` (2.26), `--includes`/`--no-includes` (1.7.10), `--replace-all` y `--unset-all`. Los de la UI solo escriben en el repo de prueba.
 
 ## Decisiones de tests
 

@@ -2,26 +2,12 @@
 //! with a global file of the test's own: the user's is never read or
 //! written.
 
-use std::path::{Path, PathBuf};
-
 use ramal_core::identity::{Identity, Source, valid_value};
 use ramal_git::{Action, ConfigLevel, ConfigScope, Repo};
-use ramal_test_support::TestRepo;
+use ramal_test_support::{GlobalConfig, TestRepo};
 
-fn open(t: &TestRepo, global: &Path) -> Repo {
-    let git = t
-        .git_exe()
-        .clone()
-        .with_env("GIT_CONFIG_GLOBAL", global)
-        .with_env("GIT_CONFIG_NOSYSTEM", "1");
-    Repo::open(&git, t.path()).unwrap()
-}
-
-fn global_file(text: &str) -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("gitconfig");
-    std::fs::write(&file, text).unwrap();
-    (dir, file)
+fn open(t: &TestRepo, global: &GlobalConfig) -> Repo {
+    Repo::open(&global.git(t.git_exe()), t.path()).unwrap()
 }
 
 fn set(repo: &Repo, scope: ConfigLevel, key: &str, value: &str) {
@@ -44,8 +30,8 @@ fn unset(repo: &Repo, scope: ConfigLevel, key: &str) {
 #[test]
 fn local_applies_over_global_and_each_level_shows_its_own() {
     let t = TestRepo::new();
-    let (_g, global) = global_file("[user]\n\tname = Global Name\n\temail = g@x\n");
-    let repo = open(&t, &global);
+    let g = GlobalConfig::new("[user]\n\tname = Global Name\n\temail = g@x\n");
+    let repo = open(&t, &g);
     t.git(&["config", "--unset", "user.email"]);
     let id = Identity::read(&repo).unwrap();
 
@@ -68,8 +54,8 @@ fn local_applies_over_global_and_each_level_shows_its_own() {
 #[test]
 fn a_value_of_an_include_applies_from_its_file() {
     let t = TestRepo::new();
-    let (g, global) = global_file("");
-    let inc = g.path().join("work.cfg");
+    let g = GlobalConfig::new("");
+    let inc = g.home().join("work.cfg");
     std::fs::write(&inc, "[user]\n\temail = work@x\n").unwrap();
     // After the [user] of .git/config: it covers the local value.
     t.git(&["config", "user.email", "mine@x"]);
@@ -78,7 +64,7 @@ fn a_value_of_an_include_applies_from_its_file() {
         "includeIf.gitdir:**/.path",
         &inc.to_string_lossy(),
     ]);
-    let repo = open(&t, &global);
+    let repo = open(&t, &g);
     let id = Identity::read(&repo).unwrap();
 
     assert_eq!(
@@ -110,15 +96,15 @@ fn a_value_of_an_include_applies_from_its_file() {
 #[test]
 fn each_level_is_written_and_removed_apart() {
     let t = TestRepo::new();
-    let (_g, global) = global_file("");
-    let repo = open(&t, &global);
+    let g = GlobalConfig::new("");
+    let repo = open(&t, &g);
 
     set(&repo, ConfigLevel::Global, "user.name", "Global Name");
     let id = Identity::read(&repo).unwrap();
     assert_eq!(id.name.local.as_deref(), Some("Ramal Test"), "untouched");
     assert_eq!(id.name.global.as_deref(), Some("Global Name"));
     assert!(
-        std::fs::read_to_string(&global)
+        std::fs::read_to_string(g.file())
             .unwrap()
             .contains("Global Name")
     );
