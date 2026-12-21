@@ -676,6 +676,8 @@ file_menu:
   reset: "Reset File to this Revision…"
   copy_relative: "Copy Relative Path"
   copy_absolute: "Copy Absolute Path"
+  mark_reviewed: "Mark as Reviewed"
+  mark_not_reviewed: "Mark as Not Reviewed"
   not_in_revision: "The file does not exist in this revision"
   not_in_worktree: "The file no longer exists in the working tree"
   reset_ask: "Reset %{path} to %{commit}. The uncommitted changes of %{path} will be lost."
@@ -687,3 +689,15 @@ file_view:
   title: "%{path} at %{commit}"
   binary: "Binary file (%{size})"
   too_large: "The file is %{size}: it is not loaded because it is over 5 MB"
+
+# The code review in the detail and the comparison (PRD 03).
+review:
+  start: "Start Review"
+  progress: "Review: %{done} of %{total}"
+  end: "End"
+  end_hint: "End the review"
+  done:
+    one: "Review finished: %{count} file"
+    other: "Review finished: %{count} files"
+  undo: "Undo"
+  last_viewed: "Last viewed"

@@ -690,6 +690,8 @@ fn the_menu_of_a_file_has_its_commands_and_the_commit_menu_compares() {
     assert_eq!(
         entries(RowMenu::File),
         [
+            Command::MarkFileReviewed,
+            Command::MarkFileNotReviewed,
             Command::ViewFileAtRevision,
             Command::DiffFileWithWorking,
             Command::OpenFile,
@@ -704,4 +706,72 @@ fn the_menu_of_a_file_has_its_commands_and_the_commit_menu_compares() {
         assert!(e.contains(&Command::CompareWithSelected), "{menu:?}");
         assert!(e.contains(&Command::CompareWithUncommitted), "{menu:?}");
     }
+}
+
+#[test]
+fn marking_a_file_shows_only_during_a_review_as_the_file_is() {
+    use Availability::{Available, NotApplicable};
+    use ramal_ui::commands::{FileFacts, ReviewFacts};
+    // PRD 03, story 8: by the state of the file of the menu.
+    let file = |review: ReviewFacts| Facts {
+        file: Some(FileFacts {
+            revision: true,
+            in_revision: true,
+            in_worktree: true,
+        }),
+        review,
+        ..repo_facts(None)
+    };
+    let cases = [
+        // (review, Mark as Reviewed, Mark as Not Reviewed)
+        (ReviewFacts::default(), NotApplicable, NotApplicable),
+        (
+            ReviewFacts {
+                active: true,
+                file_reviewed: Some(false),
+            },
+            Available,
+            NotApplicable,
+        ),
+        (
+            ReviewFacts {
+                active: true,
+                file_reviewed: Some(true),
+            },
+            NotApplicable,
+            Available,
+        ),
+        // A file outside the review.
+        (
+            ReviewFacts {
+                active: true,
+                file_reviewed: None,
+            },
+            NotApplicable,
+            NotApplicable,
+        ),
+    ];
+    for (review, mark, unmark) in cases {
+        let f = file(review);
+        assert_eq!(
+            availability(Command::MarkFileReviewed, &f),
+            mark,
+            "{review:?}"
+        );
+        assert_eq!(
+            availability(Command::MarkFileNotReviewed, &f),
+            unmark,
+            "{review:?}"
+        );
+    }
+    // Marking does not wait for an operation: it only writes state.json.
+    let merge = Facts {
+        operation: Some(OperationKind::Merge),
+        busy: true,
+        ..file(ReviewFacts {
+            active: true,
+            file_reviewed: Some(false),
+        })
+    };
+    assert_eq!(availability(Command::MarkFileReviewed, &merge), Available);
 }

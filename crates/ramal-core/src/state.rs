@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use ramal_git::LogOrder;
 
 use crate::filter::BranchFilter;
+use crate::review::Review;
 use crate::settings::VisibleColumns;
 
 /// Unpinned recent repos kept on the welcome screen.
@@ -50,6 +51,15 @@ impl AppState {
 
     pub fn repo(&self, root: &Path) -> Option<&RepoState> {
         self.repos.get(&repo_key(root))
+    }
+
+    /// Removes the reviews of every repo without activity for 90 days
+    /// (PRD 03, story 16). How many went.
+    pub fn purge_reviews(&mut self, now: u64) -> usize {
+        self.repos
+            .values_mut()
+            .map(|r| crate::review::purge(&mut r.reviews, now))
+            .sum()
     }
 }
 
@@ -95,6 +105,8 @@ pub struct RepoState {
     /// Ignore Date in the rebase dialog (story 60): per repo, unticked
     /// until ticked once.
     pub rebase_ignore_date: bool,
+    /// The code reviews under way (PRD 03), by [`Review::key`].
+    pub reviews: BTreeMap<String, Review>,
 }
 
 /// [`LogOrder`] by name in `state.json`; a name it does not know is the

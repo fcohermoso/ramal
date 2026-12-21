@@ -255,6 +255,7 @@ impl RepoView {
             other_selected: self.other_selected(),
             uncommitted_row: self.uncommitted_row(),
             file: self.file_facts(),
+            review: self.review_facts(),
         }
     }
 
@@ -424,7 +425,9 @@ impl RepoView {
                 | Command::ShowFileInFolder
                 | Command::ResetFile
                 | Command::CopyFileRelativePath
-                | Command::CopyFileAbsolutePath,
+                | Command::CopyFileAbsolutePath
+                | Command::MarkFileReviewed
+                | Command::MarkFileNotReviewed,
                 _,
             ) => self.file_command(command, window, cx),
             // The commit selected.

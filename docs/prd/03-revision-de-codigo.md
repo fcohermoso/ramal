@@ -104,6 +104,13 @@ Según el [ADR 0007](../adr/0007-revision-de-codigo-guarda-revisados-y-no-marca-
   - Hay una pestaña por repo, así que no hace falta sincronizar pestañas.
 - **Escritura:** en cada cambio, también al actualizar `last_active` cuando se abre algo con revisión. `StateFile::save` ya escribe de forma atómica, y el fichero es pequeño porque solo crece con lo revisado.
 
+**Decidido en el corte 1 ([#129](https://github.com/fcohermoso/ramal/issues/129)):**
+- **Funciones del modelo:** además de las del PRD, `Review::progress(&files)` ("n de m" sobre los ficheros del diff), `sync_total`, `touch` (actividad sin marcar) y `expired(now)`. `mark_file` marca y, si ya no queda ningún pendiente, quita la revisión del mapa y devuelve la `Review` de antes del marcado; `undo` la vuelve a poner. Así el fin automático y Deshacer se prueban sin gpui.
+- **Caducidad:** "más de 90 días" es estricto: a los 90 días justos sigue; a los 91 se va. La purga del arranque escribe `state.json` en el momento si quita alguna.
+- **En `state.json`:** el id se guarda como `{"commit": "<hash>"}` o `{"compare": {"from": "<hash>", "to": "<hash>"}}`, con los hashes completos.
+- **Stash:** la revisión incluye sus ficheros sin seguimiento (el grupo aparte del detalle), con su ruta.
+- **Total:** se corrige al abrir el detalle o la comparación con la revisión, que es cuando cuenta como actividad. "n de m" se calcula siempre sobre la lista que se ve.
+
 ### Interfaz
 
 - **Botón y contador:** una línea sobre la columna de ficheros del detalle (`repo_view/detail.rs`) y de la comparación (`repo_view/compare.rs`), y en la barra de la vista de diff (`diff_view.rs`, `render_toolbar`). No sale con la fila de cambios sin confirmar ni con `DiffSource::Uncommitted` o `Working`, ni en `Compare` con `to: None`.
@@ -117,6 +124,15 @@ Según el [ADR 0007](../adr/0007-revision-de-codigo-guarda-revisados-y-no-marca-
 - **Selección en la lista:** pulsar un fichero de la lista lo selecciona, lo hace último visto y lo marca (historia 6). Alt+↓/↑ y Retomar seleccionan con `scroll_to_file`, sin marcar.
 - **Icono del grafo:** un icono pequeño en la columna de descripción, después de las etiquetas de refs y de stash (`repo_view.rs`, `render_row`), con tooltip. La pestaña tiene un `HashSet<ObjectId>` con los commits y stashes que tienen revisión, que se recalcula en cada cambio.
 - **Aviso de fin:** una notificación del Kit con `action` (un botón "Deshacer"). Como con `action` deja de ocultarse sola, Ramal la cierra con un temporizador de 8 s. Deshacer restaura la `Review` anterior al último marcado.
+
+**Decidido en el corte 1 ([#129](https://github.com/fcohermoso/ramal/issues/129)):**
+- **Botón:** "Empezar revisión" es un botón con borde en su propia línea, encima del título "Ficheros". Con la revisión en curso, la línea dice "Revisión: n de m · Terminar", con "Terminar" como botón fantasma. No sale si el commit no cambia ningún fichero.
+- **Ojo:** lleva el tooltip "Último visto".
+- **Menú de fichero:** "Marcar como revisado" y "Marcar como no revisado" van arriba del todo, antes de "Ver el fichero en esta revisión", porque son lo que más se usa al revisar. `Facts::review` es un `ReviewFacts { active, file_reviewed: Option<bool> }`, con `None` si el fichero del menú no es de la revisión. No esperan a la operación en curso ni a la acción en marcha: solo escriben `state.json`.
+- **La lista de la vista de diff:** su menú pasa por la pestaña, así que ya en este corte "Ver", "Abrir" y "Marcar como revisado" marcan desde ahí los ficheros de la revisión del detalle o la comparación que la abrió. Pulsar en esa lista sigue siendo del corte 2.
+- **Pulsar un fichero:** marca antes de abrir la vista de diff. Si era el último, el aviso sale encima de la vista de diff.
+- **Aviso de fin:** notificación de tipo éxito. Si sale otro aviso antes de los 8 s, el temporizador del primero no cierra el segundo.
+- **`StartReview` y `EndReview` en la paleta:** se dejan para el corte 2, con la barra de la vista de diff. En este corte solo están los botones.
 
 ### Comandos
 

@@ -89,7 +89,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let state = store.load();
+        let mut state = store.load();
+        // Reviews without activity for 90 days go (PRD 03, story 16).
+        if state.purge_reviews(ramal_core::review::now()) > 0 {
+            let _ = store.save(&state);
+        }
         let settings_file = SettingsFile::at(store.path().with_file_name("settings.toml"));
         let (settings, settings_warnings) = settings_file.load();
         apply_theme(settings.theme, window, cx);
@@ -402,6 +406,7 @@ impl Workspace {
             hide_remote_head: repo_state.hide_remote_head,
             ignore_date: repo_state.rebase_ignore_date,
             find: self.state.find,
+            reviews: repo_state.reviews.clone(),
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
@@ -466,6 +471,9 @@ impl Workspace {
             RepoViewEvent::Find(c) => {
                 self.state.find = c;
                 self.for_other_tabs(from, cx, |v, _| v.set_find_choices(c));
+            }
+            RepoViewEvent::Reviews => {
+                self.state.repo_mut(root).reviews = from.read(cx).reviews().clone();
             }
             // Shown in the tab bar; nothing to remember.
             RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) | RepoViewEvent::Attention(_) => {

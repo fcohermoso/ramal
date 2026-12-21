@@ -20,11 +20,13 @@ mod operation;
 mod rebase;
 mod refresh;
 mod remote;
+mod review;
 mod scrollbar;
 mod stash;
 mod sync;
 mod uncommitted;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -39,6 +41,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use ramal_core::review::Review;
 use ramal_core::settings::{
     DEFAULT_COLOURS, DateFormat, DateType, DetailPosition, MessageSettings, Presentation, Settings,
     VisibleColumns,
@@ -206,6 +209,9 @@ pub enum RepoViewEvent {
     /// The options of the finder changed: Aa, .* or "Open Detail" (PRD
     /// 02, stories 3 and 6).
     Find(FindChoices),
+    /// A code review started, ended or changed (PRD 03): the workspace
+    /// saves [`RepoView::reviews`].
+    Reviews,
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -227,6 +233,8 @@ pub struct Remembered {
     pub ignore_date: bool,
     /// The options of the finder (PRD 02, stories 3 and 6).
     pub find: FindChoices,
+    /// The code reviews of the repo (PRD 03).
+    pub reviews: BTreeMap<String, Review>,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -339,6 +347,10 @@ pub struct RepoView {
     /// A file in a revision, over the tab or the diff view (story 42).
     file_view: Option<Entity<crate::file_view::FileView>>,
     _file_sub: Option<Subscription>,
+    /// The code reviews of the repo, by key (PRD 03).
+    reviews: BTreeMap<String, Review>,
+    /// The last "Review finished", so its timer closes only that one.
+    review_note: u64,
     _tasks: Vec<Task<()>>,
 }
 
@@ -420,6 +432,8 @@ impl RepoView {
             file_target: None,
             file_view: None,
             _file_sub: None,
+            reviews: BTreeMap::new(),
+            review_note: 0,
             _tasks: Vec::new(),
         };
         match repo {
@@ -451,6 +465,7 @@ impl RepoView {
         self.hide_remote_head = r.hide_remote_head;
         self.ignore_date = r.ignore_date;
         self.finder.set_choices(r.find);
+        self.reviews = r.reviews;
     }
 
     /// The diff layout chosen in another tab.

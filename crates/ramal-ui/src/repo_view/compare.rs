@@ -166,6 +166,8 @@ impl RepoView {
                     }
                     Err(e) => c.loaded = CompareLoad::Failed(error_text(&e)),
                 }
+                // Opening a comparison under review is activity (PRD 03).
+                v.touch_review(cx);
                 cx.notify();
             });
         }));
@@ -229,7 +231,7 @@ impl RepoView {
     }
 
     /// "a1b2c3d4  subject" of an end, or the uncommitted changes.
-    fn end_label(&self, id: Option<ObjectId>) -> (String, String) {
+    pub(super) fn end_label(&self, id: Option<ObjectId>) -> (String, String) {
         let Some(id) = id else {
             return (String::new(), tr!("compare.uncommitted").to_string());
         };
