@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ramal_core::integrations::IssueLinking;
 use ramal_core::settings::VisibleColumns;
 use ramal_core::state::{
     AppState, ColumnWidths, DialogChoices, DiffLayout, FetchChoices, FindChoices, InlineMarks,
@@ -73,6 +74,10 @@ fn sample() -> AppState {
                 prune_tags: true,
                 periodic: false,
             },
+            issue_linking: Some(IssueLinking {
+                regex: r"#(\d+)".to_string(),
+                url: "https://x.org/$1".to_string(),
+            }),
             ..RepoState::default()
         },
     );

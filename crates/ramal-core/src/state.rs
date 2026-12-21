@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use ramal_git::LogOrder;
 
 use crate::filter::BranchFilter;
+use crate::integrations::IssueLinking;
 use crate::review::Review;
 use crate::settings::VisibleColumns;
 
@@ -119,6 +120,9 @@ pub struct RepoState {
     /// of the window (PRD 04, story 3); `None` shows the name of its
     /// folder. Never empty.
     pub display_name: Option<String>,
+    /// The issue linking of this repo (PRD 04, story 15), over the shared
+    /// and the global ones; `None` inherits them. Always valid when saved.
+    pub issue_linking: Option<IssueLinking>,
 }
 
 impl RepoState {

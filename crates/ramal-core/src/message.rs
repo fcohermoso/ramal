@@ -11,6 +11,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use crate::integrations::{IssueLink, IssueLinker};
+
 /// `gitmojis.json` of `carloscuesta/gitmoji`, MIT (`assets/LICENSE-gitmoji`),
 /// copied as is from commit `5b1f5f5c1042437127cacd1f6777aa2c10306972`
 /// (25-11-2026, package `gitmojis` 3.15.0 plus `:t-rex:`).
@@ -144,13 +146,26 @@ impl Span {
 /// The spans of a message, line breaks included as `\n` in plain spans.
 /// Neighbours with the same marks are joined.
 pub fn spans(text: &str, format: MessageFormat) -> Vec<Span> {
+    spans_linked(text, format, None)
+}
+
+/// [`spans`], with the issues that `linker` finds in each line as links
+/// too (PRD 04, story 19): never over a URL, and not inside code. The link
+/// of an issue keeps its text (`#12`) and opens its URL. The regex runs on
+/// each line as written, so `^` is the start of a line.
+pub fn spans_linked(text: &str, format: MessageFormat, linker: Option<&IssueLinker>) -> Vec<Span> {
     let mut out: Vec<Span> = Vec::new();
     for (i, line) in text.split('\n').enumerate() {
         if i > 0 {
             push(&mut out, Span::plain("\n", Marks::default()));
         }
         let line = line.strip_suffix('\r').unwrap_or(line);
-        inline(line, Marks::default(), format.markdown, &mut out);
+        let issues = linker.map(|l| issues_in(line, l)).unwrap_or_default();
+        let at = Issues {
+            base: 0,
+            list: &issues,
+        };
+        inline(line, at, Marks::default(), format.markdown, &mut out);
     }
     if format.shortcodes {
         for s in &mut out {
@@ -183,12 +198,70 @@ fn push(out: &mut Vec<Span>, span: Span) {
     }
 }
 
+/// The issues of a line that do not touch any of its URLs.
+fn issues_in(line: &str, linker: &IssueLinker) -> Vec<IssueLink> {
+    let mut urls = Vec::new();
+    let mut i = 0;
+    while i < line.len() {
+        match url_at(line, i) {
+            Some(len) => {
+                urls.push(i..i + len);
+                i += len;
+            }
+            None => i += line[i..].chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    let mut issues = linker.links(line);
+    issues.retain(|l| {
+        !urls
+            .iter()
+            .any(|u| u.start < l.range.end && l.range.start < u.end)
+    });
+    issues
+}
+
+/// The issues of a line, and where the text being read starts in it.
+#[derive(Clone, Copy)]
+struct Issues<'a> {
+    base: usize,
+    list: &'a [IssueLink],
+}
+
+impl Issues<'_> {
+    /// The issue that starts at `i` of a text of `len` bytes, if it ends
+    /// inside it.
+    fn at(&self, i: usize, len: usize) -> Option<&IssueLink> {
+        let (start, end) = (self.base + i, self.base + len);
+        self.list
+            .iter()
+            .find(|l| l.range.start == start && l.range.end <= end)
+    }
+
+    fn inside(self, offset: usize) -> Self {
+        Self {
+            base: self.base + offset,
+            ..self
+        }
+    }
+}
+
 /// One line, or the inside of a mark, with the marks around it.
-fn inline(s: &str, marks: Marks, markdown: bool, out: &mut Vec<Span>) {
+fn inline(s: &str, issues: Issues, marks: Marks, markdown: bool, out: &mut Vec<Span>) {
     let mut plain = 0;
     let mut i = 0;
     while i < s.len() {
         let rest = &s[i..];
+        if let Some(issue) = issues.at(i, s.len()) {
+            push(out, Span::plain(&s[plain..i], marks));
+            out.push(Span {
+                text: issue.text.clone(),
+                marks,
+                link: Some(issue.url.clone()),
+            });
+            i += issue.text.len();
+            plain = i;
+            continue;
+        }
         if let Some(len) = url_at(s, i) {
             push(out, Span::plain(&s[plain..i], marks));
             out.push(Span {
@@ -231,7 +304,8 @@ fn inline(s: &str, marks: Marks, markdown: bool, out: &mut Vec<Span>) {
                 "*" | "_" => m.italic = true,
                 _ => m.strike = true,
             }
-            inline(inner, m, markdown, out);
+            let offset = inner.as_ptr() as usize - s.as_ptr() as usize;
+            inline(inner, issues.inside(offset), m, markdown, out);
             i = end;
             plain = i;
             continue;

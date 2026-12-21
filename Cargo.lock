@@ -5871,9 +5871,11 @@ version = "0.4.0"
 dependencies = [
  "dirs 6.0.0",
  "dunce",
+ "fancy-regex",
  "insta",
  "interprocess",
  "notify 8.2.2",
+ "percent-encoding",
  "ramal-git",
  "ramal-graph",
  "ramal-test-support",
