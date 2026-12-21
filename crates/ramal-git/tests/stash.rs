@@ -246,3 +246,16 @@ fn any_of_several_refs_may_contain_a_base() {
     assert!(r.any_contains(&id(&first), &refs(&["HEAD"])).unwrap());
     assert!(!r.any_contains(&id(&first), &[]).unwrap());
 }
+
+#[test]
+fn has_commit_tells_whether_an_object_is_still_a_commit() {
+    let (t, _, new) = stashed();
+    let r = Repo::open(t.git_exe(), t.path()).unwrap();
+    assert!(r.has_commit(&id(&t.rev_parse("main"))).unwrap());
+    // A stash is a commit too.
+    assert!(r.has_commit(&id(&new)).unwrap());
+    // A commit the repo never had, as after a rebase and a gc.
+    assert!(!r.has_commit(&id(&"0123456789".repeat(4))).unwrap());
+    // A tree is not a commit.
+    assert!(!r.has_commit(&id(&t.rev_parse("main^{tree}"))).unwrap());
+}

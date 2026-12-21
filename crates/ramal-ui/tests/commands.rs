@@ -82,7 +82,7 @@ fn each_entry_of_a_row_menu_is_a_command_of_the_table() {
 }
 
 #[test]
-fn the_palette_lists_the_global_repository_commit_and_operation_groups() {
+fn the_palette_lists_the_global_repository_commit_review_and_operation_groups() {
     let listed: HashSet<Group> = TABLE
         .iter()
         .map(|s| s.group)
@@ -94,6 +94,7 @@ fn the_palette_lists_the_global_repository_commit_and_operation_groups() {
             Group::Global,
             Group::Repository,
             Group::Commit,
+            Group::Review,
             Group::Operation
         ])
     );
@@ -105,9 +106,12 @@ fn without_a_repo_only_the_global_commands_apply() {
     for s in TABLE {
         let a = availability(s.command, &none);
         let expected = match s.command {
-            Command::CloseTab | Command::NextTab | Command::PreviousTab | Command::GoToRef => {
-                Availability::NotApplicable
-            }
+            Command::CloseTab
+            | Command::NextTab
+            | Command::PreviousTab
+            | Command::GoToRef
+            | Command::ResumeReview
+            | Command::EndReviewFrom => Availability::NotApplicable,
             // The preferences of the app that View changes.
             _ if s.command.app_wide() => Availability::Available,
             Command::ToggleShortcodes | Command::ToggleMarkdown => Availability::Available,

@@ -35,6 +35,8 @@ pub enum Group {
     /// A file of the detail, of a comparison or of the diff view (PRD 02,
     /// story 39).
     File,
+    /// The code reviews of the repo (PRD 03).
+    Review,
 }
 
 impl Group {
@@ -43,7 +45,7 @@ impl Group {
     pub fn in_palette(self) -> bool {
         matches!(
             self,
-            Group::Global | Group::Repository | Group::Commit | Group::Operation
+            Group::Global | Group::Repository | Group::Commit | Group::Review | Group::Operation
         )
     }
 }
@@ -225,6 +227,11 @@ commands! {
     // The code review of where the menu opened (PRD 03, story 8).
     MarkFileReviewed: File, "file_menu.mark_reviewed", ["review", "reviewed", "mark", "done"];
     MarkFileNotReviewed: File, "file_menu.mark_not_reviewed", ["review", "pending", "unmark"];
+    // The code reviews of the repo (PRD 03, stories 11-13), from the
+    // palette whatever is shown.
+    ResumeReview: Review, "review.resume", ["review", "resume", "continue", "open"];
+    EndReviewFrom: Review, "review.end_one", ["review", "end", "finish", "stop"];
+    EndAllReviews: Review, "review.end_all", ["review", "end", "all", "finish", "clear"];
     // The operation in progress.
     ContinueOperation: Operation, "operation.continue", ["continue"];
     ContinueWithMessage: Operation, "operation.continue_message", ["continue", "message", "reword", "amend"];
@@ -266,6 +273,8 @@ impl Command {
                     | Command::FilesAsTree
                     | Command::FilesAsList
                     | Command::GoToRef
+                    | Command::ResumeReview
+                    | Command::EndReviewFrom
             )
     }
 
@@ -329,6 +338,9 @@ impl Command {
                 | DiffFileWithWorking
                 | MarkFileReviewed
                 | MarkFileNotReviewed
+                | ResumeReview
+                | EndReviewFrom
+                | EndAllReviews
         )
     }
 
@@ -378,6 +390,9 @@ pub enum Blocked {
     NotInRevision,
     /// Open, of a file no longer in the working tree (story 41).
     NotInWorkingTree,
+    /// The code reviews of the palette, with none under way in the repo
+    /// (PRD 03, story 13).
+    NoReviews,
 }
 
 impl Blocked {
@@ -398,6 +413,7 @@ impl Blocked {
             Blocked::Drop(why) => drop_reason(why),
             Blocked::NotInRevision => tr!("file_menu.not_in_revision"),
             Blocked::NotInWorkingTree => tr!("file_menu.not_in_worktree"),
+            Blocked::NoReviews => tr!("review.none"),
         }
     }
 }
@@ -500,6 +516,9 @@ pub struct Facts {
     /// The code review of the detail, the comparison or the diff view
     /// shown (PRD 03).
     pub review: ReviewFacts,
+    /// The code reviews under way in the repo of the active tab (PRD 03,
+    /// stories 11-13).
+    pub reviews: usize,
 }
 
 /// What the commands need to know of the code review shown (PRD 03).
@@ -605,6 +624,8 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         // Only while a review is under way, as the file is (story 8).
         MarkFileReviewed => facts.file.is_some() && facts.review.file_reviewed == Some(false),
         MarkFileNotReviewed => facts.file.is_some() && facts.review.file_reviewed == Some(true),
+        // From the palette with a repo; dimmed without reviews (story 13).
+        ResumeReview | EndReviewFrom | EndAllReviews => facts.repo,
         ContinueOperation => facts.operation.is_some() && !facts.abort_only,
         ContinueWithMessage => facts.operation.is_some() && facts.reword,
         AbortOperation => facts.operation.is_some(),
@@ -612,6 +633,9 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     };
     if !applies {
         return NotApplicable;
+    }
+    if matches!(command, ResumeReview | EndReviewFrom | EndAllReviews) && facts.reviews == 0 {
+        return Availability::Blocked(Blocked::NoReviews);
     }
     // What the file lacks comes before anything else (story 41).
     if let Some(f) = facts.file {

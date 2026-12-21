@@ -572,12 +572,17 @@ palette:
     commit: "Selected commit «%{subject}»"
     commit_plain: "Selected commit"
     operation: "Operation in progress"
+    review: "Review"
   refs:
     placeholder: "Choose a branch or a tag…"
     branches: "Branches"
     remotes: "Remote branches"
     tags: "Tags"
     not_shown: "%{name} is not in the current filter"
+  reviews:
+    placeholder: "Choose the review to resume…"
+    placeholder_end: "Choose the review to end…"
+    heading: "Reviews of this repo"
 
 rebase:
   # The rebase dialog (PRD 02, stories 59 and 60).
@@ -701,3 +706,16 @@ review:
     other: "Review finished: %{count} files"
   undo: "Undo"
   last_viewed: "Last viewed"
+  # Several reviews (PRD 03, stories 11-15).
+  resume: "Resume a Review…"
+  end_one: "End a Review…"
+  end_all: "End All Reviews"
+  end_all_ask:
+    one: "%{count} review of this repo will end"
+    other: "%{count} reviews of this repo will end"
+  end_all_ok: "End Them"
+  none: "No reviews under way"
+  progress_short: "%{done} of %{total}"
+  gone_title: "The review cannot open"
+  gone: "The review of %{name} can no longer open: the commit does not exist"
+  gone_end: "End It"

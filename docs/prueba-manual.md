@@ -249,6 +249,18 @@ Cada corte del [PRD 03](prd/03-revision-de-codigo.md) añade aquí su parte.
   - [ ] Con la fila de cambios sin confirmar, sola o en una comparación, no sale el botón.
   - [ ] En `%APPDATA%\Ramal\state.json` hay `reviews` dentro del repo; cambiando a mano el `last_active` de una a hace más de 90 días, desaparece al abrir Ramal.
   - [ ] Textos en español completos (botón, contador, tooltip, menú y aviso).
+- [ ] **Varias revisiones** (corte 3, [#131](https://github.com/fcohermoso/ramal/issues/131)). En el mismo repo, empieza revisiones en dos commits (marca algún fichero en uno), en el stash y en una comparación, y crea un commit fuera de cualquier rama (`git commit` y luego `git reset --hard HEAD~1`) con una revisión empezada antes del reset.
+  - [ ] En el grafo, el commit y el stash con revisión llevan un ojo detrás de sus etiquetas, con el tooltip "Revisión: 1 de 3". Los extremos de la comparación no llevan ninguno.
+  - [ ] Paleta (Ctrl+Shift+P): el grupo "Revisión" tiene "Retomar una revisión…", "Terminar una revisión…" y "Terminar todas las revisiones". Escribir "revision" o "review" los encuentra.
+  - [ ] "Retomar una revisión…" pasa a la lista de revisiones del repo: hash corto (o "a1b2c3d4 ↔ e5f6a7b8" en la comparación), asunto (o los dos), "n de m" y "hace …", la de actividad más reciente arriba. El filtro encuentra por hash y por asunto, sin mirar mayúsculas ni acentos.
+  - [ ] Al elegir la de un commit del grafo se abre su vista de diff con el primer pendiente a la vista; Esc vuelve a su detalle con la revisión.
+  - [ ] Al elegir la del commit fuera de las ramas (o uno que oculte el filtro de ramas), se abre igual su vista de diff en el primer pendiente; Esc vuelve al grafo sin detalle.
+  - [ ] La del stash abre su vista de diff con su fichero sin seguimiento; la de la comparación, la vista de diff "a → b".
+  - [ ] Con una revisión de un commit que ya no existe (borra la rama del commit perdido y haz `git reflog expire --expire=now --all` y `git gc --prune=now`): sale "La revisión de a1b2c3d4 ya no se puede abrir: el commit no existe" con "Terminarla" y "Cancelar". Cancelar la deja en la lista; Terminarla la quita.
+  - [ ] "Terminar una revisión…" muestra la misma lista y termina la elegida sin preguntar: su ojo del grafo desaparece al momento, y si su detalle está abierto vuelve "Empezar revisión".
+  - [ ] "Terminar todas las revisiones" pregunta "Se terminarán n revisiones de este repo"; Cancelar no toca nada y "Terminarlas" las quita todas (detalle, grafo y `state.json`). Las de otro repo abierto en otra pestaña siguen.
+  - [ ] Sin revisiones en el repo, los tres comandos salen atenuados en la paleta con "No hay revisiones en curso".
+  - [ ] Textos en español completos (paleta, lista, tooltip y diálogos).
 
 ## macOS, pendiente
 

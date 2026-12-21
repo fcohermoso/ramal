@@ -76,6 +76,19 @@ impl Repo {
         Ok(parse_stash_list(&out.stdout)?)
     }
 
+    /// Whether the repo still has the commit `id` (`cat-file -e`): after a
+    /// rebase and a gc, a code review may name one that is gone (PRD 03,
+    /// story 11).
+    pub fn has_commit(&self, id: &ObjectId) -> Result<bool, GitError> {
+        let mut cmd = self.git().command(Some(self.root()));
+        cmd.args(["cat-file", "-e"]).arg(format!("{id}^{{commit}}"));
+        match self.git().run(cmd) {
+            Ok(_) => Ok(true),
+            Err(GitError::Failed { code: Some(_), .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Whether `ancestor` is in the history of `rev` (itself included).
     pub fn is_ancestor(&self, ancestor: &ObjectId, rev: &str) -> Result<bool, GitError> {
         let mut cmd = self.git().command(Some(self.root()));

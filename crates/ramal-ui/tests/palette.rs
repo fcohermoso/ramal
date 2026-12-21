@@ -8,8 +8,8 @@ use ramal_ui::commands::{
     Availability, Blocked, Command, Facts, Group, Selected, TABLE, availability,
 };
 use ramal_ui::palette::{
-    self, Heading, RECENT_LIMIT, RefChoice, Section, filter, filter_refs, matches, recent,
-    ref_choices, remember, sections,
+    self, Heading, RECENT_LIMIT, RefChoice, ReviewChoice, Section, filter, filter_refs,
+    filter_reviews, matches, recent, ref_choices, remember, review_choices, sections,
 };
 
 /// A tab with a repo open and nothing else going on.
@@ -80,6 +80,7 @@ fn groups_come_in_order_and_rows_in_the_order_of_the_table() {
             Heading::Group(Group::Global),
             Heading::Group(Group::Repository),
             Heading::Group(Group::Commit),
+            Heading::Group(Group::Review),
             Heading::Group(Group::Operation),
         ]
     );
@@ -432,4 +433,111 @@ fn go_to_a_branch_selects_its_commit(cx: &mut TestAppContext) {
     act(cx, &o, |w, _| {
         assert!(w.try_find("palette:ramal::CherryPick").is_some());
     });
+}
+
+/// The three code review commands of the palette (PRD 03, stories 11-13).
+const REVIEWS: [Command; 3] = [
+    Command::ResumeReview,
+    Command::EndReviewFrom,
+    Command::EndAllReviews,
+];
+
+#[test]
+fn the_review_commands_are_dimmed_without_reviews() {
+    let none = repo_facts(None);
+    let s = sections(&none, &[]);
+    for c in REVIEWS {
+        assert_eq!(c.group(), Group::Review);
+        assert_eq!(
+            listed(&s, c),
+            Some(Availability::Blocked(Blocked::NoReviews)),
+            "{c:?}"
+        );
+    }
+
+    // With one, whatever else goes on: they only change state.json.
+    let busy = Facts {
+        reviews: 1,
+        busy: true,
+        operation: Some(OperationKind::Rebase),
+        ..repo_facts(None)
+    };
+    let s = sections(&busy, &[]);
+    for c in REVIEWS {
+        assert_eq!(listed(&s, c), Some(Availability::Available), "{c:?}");
+    }
+    // Without a repo, not at all.
+    for c in REVIEWS {
+        assert_eq!(
+            availability(c, &Facts::default()),
+            Availability::NotApplicable
+        );
+    }
+}
+
+fn oid(c: char) -> ObjectId {
+    ObjectId::from_hex(c.to_string().repeat(40).as_bytes()).unwrap()
+}
+
+fn reviews() -> std::collections::BTreeMap<String, ramal_core::review::Review> {
+    use ramal_core::review::{Review, ReviewId};
+    let files = |n: usize| (0..n).map(|i| format!("f{i}")).collect::<Vec<_>>();
+    let mut commit = Review::start(
+        ReviewId::Commit(oid('a')),
+        &files(12),
+        vec!["Fix the parser".into()],
+        100,
+    );
+    for f in ["f0", "f1", "f2"] {
+        commit.mark(f, 200);
+    }
+    let compare = Review::start(
+        ReviewId::Compare {
+            from: oid('b'),
+            to: oid('c'),
+        },
+        &files(2),
+        vec!["Old work".into(), "New work".into()],
+        300,
+    );
+    [commit, compare]
+        .into_iter()
+        .map(|r| (r.key(), r))
+        .collect()
+}
+
+#[test]
+fn the_reviews_list_newest_first_with_hashes_subjects_and_progress() {
+    let all = review_choices(&reviews());
+    let names: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["bbbbbbbb ↔ cccccccc", "aaaaaaaa"]);
+    let ReviewChoice {
+        subjects,
+        done,
+        total,
+        last_active,
+        ..
+    } = &all[1];
+    assert_eq!(subjects, &["Fix the parser"]);
+    assert_eq!((*done, *total, *last_active), (3, 12, 200));
+    assert_eq!(all[0].subjects, ["Old work", "New work"]);
+    assert_eq!(all[0].key, format!("{}..{}", oid('b'), oid('c')));
+}
+
+#[test]
+fn the_reviews_filter_by_hash_and_subject() {
+    let all = review_choices(&reviews());
+    let found = |q: &str| -> Vec<String> {
+        filter_reviews(&all, q)
+            .into_iter()
+            .map(|c| c.name)
+            .collect()
+    };
+    assert_eq!(found("parser"), ["aaaaaaaa"]);
+    // Either subject of a comparison, and any hash, longer than shown too.
+    assert_eq!(found("new"), ["bbbbbbbb ↔ cccccccc"]);
+    assert_eq!(found(&"c".repeat(12)), ["bbbbbbbb ↔ cccccccc"]);
+    assert_eq!(found("AAAA fix"), ["aaaaaaaa"]);
+    assert!(found("zzz").is_empty());
+    assert_eq!(found("").len(), 2);
 }
