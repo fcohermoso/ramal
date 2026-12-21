@@ -32,6 +32,9 @@ pub struct HistoryConfig {
     pub branch: BranchFilter,
     /// Remote branches and their labels.
     pub remotes: bool,
+    /// Remotes whose branches are hidden even with `remotes` (PRD 04,
+    /// story 14): not loaded, without labels and out of the branch filter.
+    pub hidden_remotes: Vec<String>,
     /// Tags and their labels (PRD 02, story 18).
     pub tags: bool,
     /// Stashes (PRD 02, story 18).
@@ -53,6 +56,7 @@ impl Default for HistoryConfig {
             more: 100,
             branch: BranchFilter::all(),
             remotes: true,
+            hidden_remotes: Vec::new(),
             tags: true,
             stashes: true,
             order: LogOrder::Date,
@@ -249,6 +253,7 @@ impl<'a> Loader<'a> {
             LogScope::All {
                 tags: self.config.tags,
                 remotes: self.config.remotes,
+                hidden_remotes: self.config.hidden_remotes.clone(),
                 also,
             }
         } else {
@@ -371,7 +376,9 @@ impl<'a> Loader<'a> {
         let mut refs = self.repo.refs()?;
         let (remotes, tags) = (self.config.remotes, self.config.tags);
         refs.refs.retain(|r| match r.kind {
-            RefKind::Remote | RefKind::RemoteHead => remotes,
+            RefKind::Remote | RefKind::RemoteHead => {
+                remotes && !hidden_remote(&self.config.hidden_remotes, &r.name)
+            }
             RefKind::Tag => tags,
             RefKind::Branch => true,
         });
@@ -661,4 +668,13 @@ fn stash_time(order: LogOrder, s: &Stash) -> i64 {
         LogOrder::AuthorDate => s.author_time,
         _ => s.commit_time,
     }
+}
+
+/// Whether the remote branch `name` (`origin/main`, `origin/HEAD`) is of one
+/// of the `hidden` remotes (PRD 04, story 14).
+pub fn hidden_remote(hidden: &[String], name: &str) -> bool {
+    hidden.iter().any(|h| {
+        name.strip_prefix(h.as_str())
+            .is_some_and(|rest| rest.starts_with('/'))
+    })
 }

@@ -97,6 +97,7 @@ fn log_without_remotes_leaves_remote_only_commits_out() {
                 &LogScope::All {
                     tags: true,
                     remotes,
+                    hidden_remotes: Vec::new(),
                     also: Vec::new(),
                 },
                 LogOptions::default(),
@@ -278,6 +279,7 @@ fn hiding_tags_leaves_out_what_only_a_tag_reaches() {
     let all = |tags| LogScope::All {
         tags,
         remotes: true,
+        hidden_remotes: Vec::new(),
         also: Vec::new(),
     };
     let o = LogOptions::default();

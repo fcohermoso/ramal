@@ -64,6 +64,7 @@ fn sample() -> AppState {
             }),
             commit_graph_advice_dismissed: true,
             hide_remotes: true,
+            hidden_remotes: ["up".to_string()].into(),
             visible_columns: Some(VisibleColumns {
                 date: false,
                 ..VisibleColumns::default()
@@ -345,6 +346,15 @@ fn reviews_are_remembered_per_repo_and_an_older_file_has_none() {
     assert_eq!(loaded.purge_reviews(now), 1);
     let left = &loaded.repo(Path::new("/repos/a")).unwrap().reviews;
     assert_eq!(left.values().cloned().collect::<Vec<_>>(), [commit]);
+}
+
+#[test]
+fn the_hidden_remotes_are_remembered_and_a_v0_4_state_has_none() {
+    // PRD 04, story 14.
+    let s: RepoState = serde_json::from_str(r#"{"hide_remotes": true}"#).unwrap();
+    assert!(s.hidden_remotes.is_empty());
+    let s: RepoState = serde_json::from_str(r#"{"hidden_remotes": ["origin"]}"#).unwrap();
+    assert!(s.hidden_remotes.contains("origin"));
 }
 
 #[test]
