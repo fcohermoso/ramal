@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ramal_core::integrations::IssueLinking;
+use ramal_core::integrations::{IssueLinking, Provider, PullRequestConfig};
 use ramal_core::settings::VisibleColumns;
 use ramal_core::state::{
     AppState, ColumnWidths, DialogChoices, DiffLayout, FetchChoices, FindChoices, InlineMarks,
@@ -78,6 +78,21 @@ fn sample() -> AppState {
             issue_linking: Some(IssueLinking {
                 regex: r"#(\d+)".to_string(),
                 url: "https://x.org/$1".to_string(),
+            }),
+            pull_requests: Some(PullRequestConfig {
+                provider: Provider::Custom {
+                    name: "Corp".to_string(),
+                    template: "$1/$2".to_string(),
+                },
+                source_remote: "origin".to_string(),
+                dest_remote: None,
+                host: "https://h".to_string(),
+                source_owner: "o".to_string(),
+                source_repo: "r".to_string(),
+                dest_owner: "d".to_string(),
+                dest_repo: "e".to_string(),
+                dest_project_id: String::new(),
+                dest_branch: "main".to_string(),
             }),
             ..RepoState::default()
         },

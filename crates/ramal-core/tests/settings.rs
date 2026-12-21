@@ -2,7 +2,7 @@
 //! an invalid value falls back to it with a warning, and saving keeps what
 //! the user wrote by hand.
 
-use ramal_core::integrations::IssueLinking;
+use ramal_core::integrations::{CustomProvider, IssueLinking};
 use ramal_core::settings::{
     DateFormat, DateType, DetailPosition, FileView, GraphStyle, IntegrationSettings,
     LanguageChoice, MessageSettings, Presentation, Settings, SettingsFile, ThemeChoice,
@@ -67,6 +67,16 @@ fn changed() -> Settings {
                 regex: r"#(\d+)".to_string(),
                 url: "https://x.org/$1".to_string(),
             }),
+            providers: vec![
+                CustomProvider {
+                    name: "Corp".to_string(),
+                    template: "$1/$2/$3/new?b=$4".to_string(),
+                },
+                CustomProvider {
+                    name: "Other".to_string(),
+                    template: "https://o/$4".to_string(),
+                },
+            ],
         },
     }
 }
@@ -143,6 +153,14 @@ files = "list"
 [integrations.issues]
 regex = '#(\d+)'
 url = "https://x.org/$1"
+
+[[integrations.providers]]
+name = "Corp"
+template = "$1/$2/$3/new?b=$4"
+
+[[integrations.providers]]
+name = "Other"
+template = "https://o/$4"
 "##
     );
 }
@@ -279,4 +297,63 @@ fn removing_the_global_issue_linking_removes_its_table() {
     assert!(!text.contains("integrations"), "{text}");
     assert!(text.starts_with("# mine\n"), "{text}");
     assert_eq!(f.file.load().0.integrations.issue_linking, None);
+}
+
+#[test]
+fn custom_providers_without_name_template_or_twice_are_left_out_with_a_warning() {
+    let f = with(Some(
+        r#"[[integrations.providers]]
+name = "Corp"
+template = "https://c/$4"
+
+[[integrations.providers]]
+template = "https://x/$4"
+
+[[integrations.providers]]
+name = "Corp"
+template = "https://d/$4"
+
+[[integrations.providers]]
+name = "Empty"
+template = " "
+
+[[integrations.providers]]
+name = "  "
+template = "https://y/$4"
+"#,
+    ));
+    let (s, warnings) = f.file.load();
+    assert_eq!(
+        s.integrations.providers,
+        [CustomProvider {
+            name: "Corp".to_string(),
+            template: "https://c/$4".to_string(),
+        }]
+    );
+    let keys: Vec<_> = warnings.iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(keys, ["integrations.providers"; 4]);
+    let f = with(Some("[integrations]\nproviders = 3\n"));
+    let keys: Vec<_> = f.file.load().1.into_iter().map(|w| w.key).collect();
+    assert_eq!(keys, ["integrations.providers"]);
+}
+
+#[test]
+fn the_custom_providers_are_saved_only_when_they_change_and_go_when_empty() {
+    let f = with(Some(
+        "# mine\ntheme = \"dark\"\n\n[[integrations.providers]] # first\nname = \"Corp\"\ntemplate = \"https://c/$4\"\n",
+    ));
+    let (mut s, _) = f.file.load();
+    f.file.save(&s).unwrap();
+    assert!(f.text().contains("# first"), "unchanged, untouched");
+    s.integrations.providers.push(CustomProvider {
+        name: "B".to_string(),
+        template: "https://b/$4".to_string(),
+    });
+    f.file.save(&s).unwrap();
+    assert_eq!(f.file.load().0.integrations.providers.len(), 2);
+    s.integrations.providers.clear();
+    f.file.save(&s).unwrap();
+    let text = f.text();
+    assert!(!text.contains("integrations"), "{text}");
+    assert!(text.starts_with("# mine"), "{text}");
 }

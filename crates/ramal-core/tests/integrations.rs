@@ -3,8 +3,8 @@
 //! the layers, as tables.
 
 use ramal_core::integrations::{
-    IssueError, IssueLinking, Layers, Proposal, RemoteUrl, STEP_LIMIT, SharedFile, Source, encode,
-    openable, propose,
+    IssueError, IssueLinking, Layers, Proposal, Provider, PullRequestConfig, RemoteUrl, STEP_LIMIT,
+    SharedFile, Source, UrlError, default_branch, encode, openable, propose, pull_request_url,
 };
 
 fn linking(regex: &str, url: &str) -> IssueLinking {
@@ -367,4 +367,196 @@ fn the_layers_resolve_the_linking_with_where_it_comes_from() {
         };
         assert_eq!(layers.issue_linking(), (want, source));
     }
+}
+
+// Pull request creation (stories 22-26).
+
+fn config(provider: Provider) -> PullRequestConfig {
+    PullRequestConfig {
+        provider,
+        source_remote: "origin".to_string(),
+        dest_remote: Some("upstream".to_string()),
+        host: "https://h.org".to_string(),
+        source_owner: "me".to_string(),
+        source_repo: "fork".to_string(),
+        dest_owner: "them".to_string(),
+        dest_repo: "repo".to_string(),
+        dest_project_id: String::new(),
+        dest_branch: "main".to_string(),
+    }
+}
+
+#[test]
+fn the_provider_is_guessed_by_the_host_and_never_blindly() {
+    let table = [
+        ("github.com", Some(Provider::GitHub)),
+        ("GitHub.example.com", Some(Provider::GitHub)),
+        ("gitlab.com", Some(Provider::GitLab)),
+        ("gitlab.corp.org", Some(Provider::GitLab)),
+        ("bitbucket.org", Some(Provider::Bitbucket)),
+        ("dev.azure.com", None),
+        ("ssh.dev.azure.com", None),
+        ("example.org", None),
+        ("", None),
+    ];
+    for (host, want) in table {
+        assert_eq!(Provider::guess(host), want, "{host}");
+    }
+}
+
+#[test]
+fn the_templates_of_the_three_providers_encode_the_values() {
+    let table = [
+        (
+            Provider::GitHub,
+            "https://h.org/them/repo/compare/main...me:feat/a%20b%231",
+        ),
+        (
+            Provider::GitLab,
+            "https://h.org/me/fork/-/merge_requests/new?merge_request[source_branch]=feat/a%20b%231&merge_request[target_branch]=main",
+        ),
+        (
+            Provider::Bitbucket,
+            "https://h.org/me/fork/pull-requests/new?source=me/fork::feat/a%20b%231&dest=them/repo::main",
+        ),
+    ];
+    for (provider, want) in table {
+        let c = config(provider);
+        assert_eq!(
+            pull_request_url(&c, "feat/a b#1", false).as_deref(),
+            Ok(want)
+        );
+    }
+}
+
+#[test]
+fn gitlab_names_the_target_project_only_with_its_id() {
+    let mut c = config(Provider::GitLab);
+    c.dest_project_id = "42".to_string();
+    assert_eq!(
+        pull_request_url(&c, "x", false).unwrap(),
+        "https://h.org/me/fork/-/merge_requests/new?merge_request[source_branch]=x&merge_request[target_branch]=main&merge_request[target_project_id]=42"
+    );
+}
+
+#[test]
+fn a_custom_template_takes_up_to_eight_values_and_leaves_the_ninth() {
+    let c = config(Provider::Custom {
+        name: "Mine".to_string(),
+        template: "$1/$2/$3/$4/$5/$6/$7/$8/$9/$10?$0&$".to_string(),
+    });
+    assert_eq!(
+        pull_request_url(&c, "b&c", false).unwrap(),
+        "https://h.org/me/fork/b%26c/them/repo//main/$9/$10?$0&$"
+    );
+}
+
+#[test]
+fn a_branch_of_the_destination_remote_is_a_pull_request_within_it() {
+    let c = config(Provider::Bitbucket);
+    assert_eq!(
+        pull_request_url(&c, "fix", true).unwrap(),
+        "https://h.org/them/repo/pull-requests/new?source=them/repo::fix&dest=them/repo::main"
+    );
+    let c = config(Provider::GitHub);
+    assert_eq!(
+        pull_request_url(&c, "fix", true).unwrap(),
+        "https://h.org/them/repo/compare/main...them:fix"
+    );
+}
+
+#[test]
+fn the_host_goes_in_as_it_is_without_its_last_slash() {
+    let mut c = config(Provider::GitHub);
+    c.host = "https://h.org:8443/".to_string();
+    assert_eq!(
+        pull_request_url(&c, "x", false).unwrap(),
+        "https://h.org:8443/them/repo/compare/main...me:x"
+    );
+}
+
+#[test]
+fn a_url_that_is_not_http_is_refused() {
+    let mut c = config(Provider::GitHub);
+    c.host = "C:/x".to_string();
+    assert_eq!(pull_request_url(&c, "x", false), Err(UrlError::NotHttp));
+    let c = config(Provider::Custom {
+        name: "Evil".to_string(),
+        template: "file:///$4".to_string(),
+    });
+    assert_eq!(pull_request_url(&c, "x", false), Err(UrlError::NotHttp));
+}
+
+#[test]
+fn renaming_or_removing_a_remote_follows_the_configuration() {
+    let mut c = config(Provider::GitHub);
+    assert!(c.uses_remote("origin") && c.uses_remote("upstream"));
+    assert!(!c.uses_remote("other"));
+    assert!(c.rename_remote("upstream", "up"));
+    assert_eq!(c.dest_remote.as_deref(), Some("up"));
+    assert!(c.rename_remote("origin", "mine"));
+    assert_eq!(c.source_remote, "mine");
+    assert!(!c.rename_remote("other", "x"), "nothing changes");
+
+    // Both sides on one remote.
+    let mut c = config(Provider::GitHub);
+    c.dest_remote = Some("origin".to_string());
+    assert!(c.rename_remote("origin", "o"));
+    assert_eq!(
+        (c.source_remote.as_str(), c.dest_remote.as_deref()),
+        ("o", Some("o"))
+    );
+
+    // Not a remote: nothing to follow.
+    let mut c = config(Provider::GitHub);
+    c.dest_remote = None;
+    assert!(!c.uses_remote("upstream"));
+}
+
+#[test]
+fn the_layers_resolve_the_pull_requests_without_a_global_one() {
+    let (l, s) = (config(Provider::GitHub), config(Provider::GitLab));
+    let layers = Layers {
+        local: Some(&l),
+        shared: Some((SharedFile::RamalToml, &s)),
+        global: None,
+    };
+    assert_eq!(layers.resolve(), (Some(&l), Source::Local));
+    let layers = Layers {
+        local: None,
+        shared: Some((SharedFile::GitGraphJson, &s)),
+        global: None,
+    };
+    assert_eq!(layers.resolve(), (Some(&s), Source::GitGraphJson));
+    let layers: Layers<PullRequestConfig> = Layers::default();
+    assert_eq!(layers.resolve(), (None, Source::None));
+}
+
+#[test]
+fn the_default_destination_branch_prefers_main_then_master_then_the_first() {
+    let b = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(default_branch(&b(&["a", "master", "main"])), "main");
+    assert_eq!(default_branch(&b(&["a", "master"])), "master");
+    assert_eq!(default_branch(&b(&["b", "a"])), "b");
+    assert_eq!(default_branch(&[]), "");
+}
+
+#[test]
+fn a_config_survives_json_with_lowercase_providers() {
+    for p in [
+        Provider::GitHub,
+        Provider::GitLab,
+        Provider::Bitbucket,
+        Provider::Custom {
+            name: "Corp".to_string(),
+            template: "$1/x".to_string(),
+        },
+    ] {
+        let c = config(p);
+        let json = serde_json::to_string(&c).unwrap();
+        let back: PullRequestConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, c);
+    }
+    let json = serde_json::to_string(&config(Provider::GitHub)).unwrap();
+    assert!(json.contains(r#""github""#), "{json}");
 }
