@@ -256,14 +256,14 @@ Cada corte del [PRD 03](prd/03-revision-de-codigo.md) añade aquí su parte.
   - [ ] Alt+↓ y Alt+↑ mueven el ojo y la selección al pendiente siguiente o anterior sin marcar nada, y dan la vuelta al llegar al final. Hacer scroll no marca nada.
   - [ ] Alt+R marca el fichero seleccionado, lo pliega y salta al siguiente pendiente. Sobre uno ya revisado lo desmarca, lo despliega y se queda en él. Con el último pendiente, la revisión termina con el aviso "Revisión terminada: 5 ficheros" y vuelve "Empezar revisión".
   - [ ] Al volver al detalle (Esc) se ve lo marcado en la vista de diff: negritas, ojo y contador. Y al revés: lo marcado en el detalle sale marcado en la vista de diff, y los revisados empiezan plegados, salvo el fichero que se pulsó para abrirla.
-  - [ ] Paleta (Ctrl+Mayús+P) con la vista de diff abierta: grupo "Revisión" con "Empezar revisión"; con la revisión en curso, "Terminar revisión", "Marcar o desmarcar revisado e ir al siguiente pendiente", "Siguiente fichero pendiente" y "Fichero pendiente anterior", con sus atajos.
+  - [ ] Paleta (Ctrl+Shift+P) con la vista de diff abierta: grupo "Revisión" con "Empezar revisión"; con la revisión en curso, "Terminar revisión", "Marcar o desmarcar revisado e ir al siguiente pendiente", "Siguiente fichero pendiente" y "Fichero pendiente anterior", con sus atajos.
   - [ ] "Terminar" en la barra la acaba sin preguntar: sin negritas, ojo ni casillas.
   - [ ] Stash y comparación (también tras ⇄): la barra sale igual en su vista de diff.
   - [ ] Sin barra ni casillas en la vista de diff de los cambios sin confirmar, de una comparación con ellos ni de "Diff con el fichero de trabajo" (aunque el commit tenga una revisión en curso). Alt+R y Alt+↑/↓ no hacen nada.
   - [ ] En el editor del rebase interactivo, Alt+↑ y Alt+↓ siguen moviendo las líneas.
   - [ ] Textos en español completos (barra, casilla, tooltip y paleta).
 - [ ] **Varias revisiones** (corte 3, [#131](https://github.com/fcohermoso/ramal/issues/131)). En el mismo repo, empieza revisiones en dos commits (marca algún fichero en uno), en el stash y en una comparación, y crea un commit fuera de cualquier rama (`git commit` y luego `git reset --hard HEAD~1`) con una revisión empezada antes del reset.
-  - [ ] En el grafo, el commit y el stash con revisión llevan un ojo detrás de sus etiquetas, con el tooltip "Revisión: 1 de 3". Los extremos de la comparación no llevan ninguno.
+  - [ ] En el grafo, el commit y el stash con revisión llevan un ojo detrás de sus etiquetas, con el tooltip "Revisión: n de m" igual que el contador de su detalle. Los extremos de la comparación no llevan ninguno.
   - [ ] Paleta (Ctrl+Shift+P): el grupo "Revisión" tiene "Retomar una revisión…", "Terminar una revisión…" y "Terminar todas las revisiones". Escribir "revision" o "review" los encuentra.
   - [ ] "Retomar una revisión…" pasa a la lista de revisiones del repo: hash corto (o "a1b2c3d4 ↔ e5f6a7b8" en la comparación), asunto (o los dos), "n de m" y "hace …", la de actividad más reciente arriba. El filtro encuentra por hash y por asunto, sin mirar mayúsculas ni acentos.
   - [ ] Al elegir la de un commit del grafo se abre su vista de diff con el primer pendiente a la vista; Esc vuelve a su detalle con la revisión.
@@ -274,6 +274,11 @@ Cada corte del [PRD 03](prd/03-revision-de-codigo.md) añade aquí su parte.
   - [ ] "Terminar todas las revisiones" pregunta "Se terminarán n revisiones de este repo"; Cancelar no toca nada y "Terminarlas" las quita todas (detalle, grafo y `state.json`). Las de otro repo abierto en otra pestaña siguen.
   - [ ] Sin revisiones en el repo, los tres comandos salen atenuados en la paleta con "No hay revisiones en curso".
   - [ ] Textos en español completos (paleta, lista, tooltip y diálogos).
+- [ ] **Regresiones** (corte 4, [#132](https://github.com/fcohermoso/ramal/issues/132)). Repasa, sin ninguna revisión en curso y luego con una, las partes de antes que la revisión toca:
+  - [ ] Detalle: **Detalle** y **Vista de diff** del principio de la lista, **Stashes** y **Cambios sin confirmar** de la Fase 1, y **Presentación** de la Fase 2 (detalle anclado, árbol de ficheros, teclado con el detalle abierto).
+  - [ ] Comparación y menú de fichero: **Comparación y menú de fichero** de la Fase 2 (⇄, Ver, Abrir y Diff con el fichero de trabajo, que ahora conviven con "Marcar como revisado").
+  - [ ] Paleta: **Paleta de comandos** de la Fase 2 (atajos, recientes y "Ir a rama o tag…", que comparte el segundo paso con Retomar), y que Alt+↑/↓ siguen moviendo líneas en **Rebase interactivo**.
+  - [ ] `state.json`: **Pestañas y sesión** del principio de la lista y **Filtros** ("Show Remote Branches" recordada por repo); con un `state.json` de la v0.3.1, sin `reviews`, Ramal arranca y conserva pestañas, anchos y filtros.
 
 ## macOS, pendiente
 
