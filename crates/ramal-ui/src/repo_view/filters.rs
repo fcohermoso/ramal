@@ -601,6 +601,9 @@ impl RepoView {
             self.build_message(cx);
             self.load_signature(cx);
         }
+        if old.issue_linking != self.config.issue_linking {
+            self.linking_changed(cx);
+        }
         // The detail moves between its row and the bottom (PRD 02, story 31).
         if old.presentation.detail != s.presentation.detail
             && let Some(ix) = self.open.as_ref().and_then(|o| self.item_of(o.target))

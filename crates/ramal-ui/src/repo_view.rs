@@ -14,6 +14,7 @@ mod fetch;
 mod files;
 mod filters;
 mod find;
+mod issues;
 mod navigate;
 mod network;
 mod operation;
@@ -30,6 +31,7 @@ mod sync;
 mod uncommitted;
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -44,6 +46,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use ramal_core::integrations::{IssueLinker, IssueLinking};
 use ramal_core::review::Review;
 use ramal_core::settings::{
     DEFAULT_COLOURS, DateFormat, DateType, DetailPosition, MessageSettings, Presentation, Settings,
@@ -103,6 +106,8 @@ pub struct ViewConfig {
     /// Dimming, combined labels, where the detail goes and how its files
     /// show (PRD 02, stories 27-32).
     pub presentation: Presentation,
+    /// The global issue linking (PRD 04, story 18), under the repo's own.
+    pub issue_linking: Option<IssueLinking>,
 }
 
 impl ViewConfig {
@@ -120,6 +125,7 @@ impl ViewConfig {
         self.columns = s.columns;
         self.messages = s.messages;
         self.presentation = s.presentation;
+        self.issue_linking = s.integrations.issue_linking.clone();
         self
     }
 }
@@ -139,6 +145,7 @@ impl Default for ViewConfig {
             columns: VisibleColumns::default(),
             messages: MessageSettings::default(),
             presentation: Presentation::default(),
+            issue_linking: None,
         }
     }
 }
@@ -218,6 +225,9 @@ pub enum RepoViewEvent {
     /// The display name of the repo changed (PRD 04, story 3): the
     /// workspace saves [`RepoView::display_name`] and shows it.
     DisplayName,
+    /// The issue linking of this repo changed (PRD 04, story 15): the
+    /// workspace saves [`RepoView::local_issue_linking`].
+    IssueLinking,
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -243,6 +253,8 @@ pub struct Remembered {
     pub reviews: BTreeMap<String, Review>,
     /// The name shown for the repo, if it has one (PRD 04, story 3).
     pub display_name: Option<String>,
+    /// The issue linking of this repo (PRD 04, story 15).
+    pub issue_linking: Option<IssueLinking>,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -367,6 +379,10 @@ pub struct RepoView {
     /// What the repository settings keep of the remotes (PRD 04, stories
     /// 9 and 11).
     remote_edit: settings::RemoteEdit,
+    /// The issue linking of this repo (PRD 04, story 15), and the one
+    /// that applies, compiled.
+    issue_linking: Option<IssueLinking>,
+    linker: Option<Rc<IssueLinker>>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -453,6 +469,8 @@ impl RepoView {
             review_note: 0,
             display_name: None,
             remote_edit: Default::default(),
+            issue_linking: None,
+            linker: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -486,6 +504,8 @@ impl RepoView {
         self.finder.set_choices(r.find);
         self.reviews = r.reviews;
         self.display_name = r.display_name;
+        self.issue_linking = r.issue_linking;
+        self.sync_linker();
     }
 
     /// The diff layout chosen in another tab.
@@ -1238,8 +1258,8 @@ impl RepoView {
             return row
                 .id("uncommitted")
                 .test_support()
-                .context_menu(move |menu, _, cx| {
-                    Self::select_for_menu(&view, commands::Selection::Uncommitted, menu, cx)
+                .context_menu(move |menu, window, cx| {
+                    Self::select_for_menu(&view, commands::Selection::Uncommitted, menu, window, cx)
                 })
                 .text_color(theme.muted_foreground)
                 .child(
@@ -1321,12 +1341,12 @@ impl RepoView {
 
         row.id(("row", r))
             .test_support()
-            .context_menu(move |menu, _, cx| {
+            .context_menu(move |menu, window, cx| {
                 let selection = match &menu_stash {
                     Some(s) => commands::Selection::Stash(s.clone()),
                     None => commands::Selection::Commit(commit.clone()),
                 };
-                Self::select_for_menu(&view, selection, menu, cx)
+                Self::select_for_menu(&view, selection, menu, window, cx)
             })
             .when(is_head && !selected_item, |d| {
                 d.bg(theme.accent.opacity(0.5))

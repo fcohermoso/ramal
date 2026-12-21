@@ -11,6 +11,7 @@ mod file_view;
 mod graph_paint;
 pub mod graph_shapes;
 pub mod i18n;
+mod issue_linking;
 pub mod labels;
 mod menus;
 pub mod message_text;

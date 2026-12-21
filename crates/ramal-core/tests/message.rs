@@ -2,7 +2,7 @@
 //! the inline Markdown marks and the `http(s)://` links, as a table.
 
 use ramal_core::message::{
-    Marks, MessageFormat, Span, gitmoji, replace_shortcodes, shown_text, spans,
+    Marks, MessageFormat, Span, gitmoji, replace_shortcodes, shown_text, spans, spans_linked,
 };
 
 const ALL: MessageFormat = MessageFormat {
@@ -184,4 +184,62 @@ fn the_shown_text_has_no_delimiters() {
         shown_text(":sparkles: **Add** `x` to ~~y~~", ALL),
         "✨ Add x to y"
     );
+}
+
+/// With issue links (PRD 04, story 19): `<text|url>` an issue.
+fn show_issues(text: &str, format: MessageFormat) -> String {
+    let linker = ramal_core::integrations::IssueLinking {
+        regex: r"#(\d+)".into(),
+        url: "https://x.org/$1".into(),
+    }
+    .compile()
+    .unwrap();
+    spans_linked(text, format, Some(&linker))
+        .iter()
+        .map(|s| match &s.link {
+            Some(url) if *url != s.text => format!("<{}|{url}>", s.text),
+            _ => notation(s),
+        })
+        .collect()
+}
+
+#[test]
+fn issue_numbers_are_links_too() {
+    let cases: &[(&str, &str)] = &[
+        ("Fix #12", "Fix <#12|https://x.org/12>"),
+        ("#1 and #2", "<#1|https://x.org/1> and <#2|https://x.org/2>"),
+        // Inside a mark, the mark stays.
+        ("**fix #3**", "[b:fix ]<#3|https://x.org/3>"),
+        // A URL is never an issue, even with a match inside.
+        (
+            "see https://e.com/#4 and #5",
+            "see <https://e.com/#4> and <#5|https://x.org/5>",
+        ),
+        // Code is not linked.
+        ("`#6` #7", "[c:#6] <#7|https://x.org/7>"),
+        ("one\n#8", "one\n<#8|https://x.org/8>"),
+    ];
+    for (text, want) in cases {
+        assert_eq!(show_issues(text, ALL), *want, "{text}");
+    }
+}
+
+#[test]
+fn an_anchored_regex_matches_at_the_start_of_each_line() {
+    let linker = ramal_core::integrations::IssueLinking {
+        regex: r"^(\d+)\.".into(),
+        url: "https://x.org/$1".into(),
+    }
+    .compile()
+    .unwrap();
+    let links: Vec<_> = spans_linked("12. a\n13. b 14.", ALL, Some(&linker))
+        .into_iter()
+        .filter_map(|s| s.link)
+        .collect();
+    assert_eq!(links, ["https://x.org/12", "https://x.org/13"]);
+}
+
+#[test]
+fn without_a_linker_nothing_changes() {
+    assert_eq!(spans_linked("Fix #12", ALL, None), spans("Fix #12", ALL));
 }

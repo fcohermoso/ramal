@@ -74,6 +74,7 @@ menu:
     rebase: "Rebase de la rama actual sobre esta rama…"
     push: "Push de la rama…"
     copy: "Copiar nombre de la rama"
+    view_issue: "Ver issue"
   tag:
     delete: "Eliminar etiqueta…"
     push: "Push de la etiqueta…"
@@ -706,6 +707,32 @@ review:
   gone_title: "No se puede abrir la revisión"
   gone: "La revisión de %{name} ya no se puede abrir: el commit no existe"
   gone_end: "Terminarla"
+
+# El enlazado de issues (PRD 04, historias 15-21).
+issue_linking:
+  regex: "Regex"
+  url: "URL"
+  description: "Los números de issue del mensaje de los commits se vuelven enlaces, y «Ver issue» abre el de una rama. La regex necesita al menos un grupo de captura, y la URL usa $1, $2… para ellos."
+  applies: "Se aplica: %{source}"
+  source_local: "De este repo"
+  source_ramal_toml: "De .ramal.toml"
+  source_git_graph: "De vscode-git-graph.json"
+  source_global: "Global"
+  source_none: "Sin configurar"
+  use_inherited: "Usar el heredado"
+  inherited_hint: "Lo que escribas aquí se guarda en este repo cuando la regex y la URL valen."
+  proposal_note: "Propuesta a partir de los commits cargados; revísala"
+  proposal_no_url: "Sin URL: complétala tú."
+  use_proposal: "Usar la propuesta"
+  prefs_title: "Integraciones"
+  prefs_issues: "Enlazado de issues"
+  prefs_description: "La regex y la URL de issues de los repos que no tienen las suyas. Vacías las dos, no hay enlazado global."
+  error_regex: "La regex no compila: %{error}"
+  error_no_groups: "La regex necesita al menos un grupo de captura"
+  error_not_http: "La URL tiene que empezar por http:// o https://"
+  error_no_group_in_url: "La URL tiene que usar al menos un $n"
+  error_missing_group: "La regex no tiene grupo %{number} para $%{number}"
+  not_openable: "No se abre: la URL no empieza por http:// o https://"
 
 # Los ajustes de un repo (PRD 04).
 repo_settings:

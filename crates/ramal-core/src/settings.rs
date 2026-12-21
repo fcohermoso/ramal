@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, Item, Table, Value};
 
+use crate::integrations::IssueLinking;
+
 /// neo-git-graph's default `graph.colours` (story 20).
 pub const DEFAULT_COLOURS: [u32; 12] = [
     0x0085d9, 0xd9008f, 0x00d90a, 0xd98500, 0xa300d9, 0xff0000, 0x00d9cc, 0xe138e8, 0x85d900,
@@ -47,6 +49,8 @@ pub struct Settings {
     pub messages: MessageSettings,
     /// How the graph and the detail show (PRD 02, stories 27-32).
     pub presentation: Presentation,
+    /// Preferences › Integrations (PRD 04, stories 18 and 24).
+    pub integrations: IntegrationSettings,
 }
 
 impl Default for Settings {
@@ -67,6 +71,7 @@ impl Default for Settings {
             language: LanguageChoice::default(),
             messages: MessageSettings::default(),
             presentation: Presentation::default(),
+            integrations: IntegrationSettings::default(),
         }
     }
 }
@@ -411,6 +416,108 @@ const KEYS: &[Key] = &[
         v => presentation.files = choice(v)),
 ];
 
+/// The table of the integrations, and its table of issue linking.
+const INTEGRATIONS: &str = "integrations";
+const ISSUES: &str = "issues";
+
+/// `[integrations]` (PRD 04): optional tables, not values with a default,
+/// so they are read and written apart from [`KEYS`].
+fn read_integrations(item: &Item, settings: &mut Settings, warnings: &mut Vec<Warning>) {
+    let Some(table) = item.as_table_like() else {
+        warnings.push(Warning {
+            key: INTEGRATIONS.to_string(),
+            problem: Problem::NotATable,
+        });
+        return;
+    };
+    for (name, item) in table.iter() {
+        let key = format!("{INTEGRATIONS}.{name}");
+        if name != ISSUES {
+            warnings.push(Warning {
+                key,
+                problem: Problem::Unknown,
+            });
+            continue;
+        }
+        match issue_linking(item) {
+            Some(l) => settings.integrations.issue_linking = Some(l),
+            None => warnings.push(Warning {
+                key,
+                problem: Problem::NotValid(item.to_string().trim().to_string()),
+            }),
+        }
+    }
+}
+
+/// A valid issue linking: a table with `regex` and `url` that compile.
+fn issue_linking(item: &Item) -> Option<IssueLinking> {
+    let t = item.as_table_like()?;
+    let text = |k: &str| t.get(k)?.as_str().map(str::to_string);
+    let linking = IssueLinking {
+        regex: text("regex")?,
+        url: text("url")?,
+    };
+    linking.compile().ok()?;
+    Some(linking)
+}
+
+/// Writes `[integrations.issues]` if it changed, or takes it away; an
+/// `[integrations]` left empty goes too.
+fn save_integrations(doc: &mut DocumentMut, settings: &Settings) {
+    let now = doc
+        .get(INTEGRATIONS)
+        .and_then(Item::as_table_like)
+        .and_then(|t| t.get(ISSUES))
+        .and_then(issue_linking);
+    let wanted = &settings.integrations.issue_linking;
+    if now == *wanted {
+        return;
+    }
+    match wanted {
+        Some(l) => {
+            let item = doc.entry(INTEGRATIONS).or_insert_with(|| {
+                let mut t = Table::new();
+                t.set_implicit(true);
+                Item::Table(t)
+            });
+            if item.as_table_like().is_none() {
+                let mut t = Table::new();
+                t.set_implicit(true);
+                *item = Item::Table(t);
+            }
+            let table = item.as_table_like_mut().expect("just made a table");
+            let issues = table
+                .entry(ISSUES)
+                .or_insert_with(|| Item::Table(Table::new()));
+            if issues.as_table_like().is_none() {
+                *issues = Item::Table(Table::new());
+            }
+            let issues = issues.as_table_like_mut().expect("just made a table");
+            for (k, v) in [("regex", &l.regex), ("url", &l.url)] {
+                match issues.get_mut(k).and_then(Item::as_value_mut) {
+                    Some(old) => {
+                        let decor = old.decor().clone();
+                        *old = Value::from(v.as_str());
+                        *old.decor_mut() = decor;
+                    }
+                    None => {
+                        issues.insert(k, Item::Value(Value::from(v.as_str())));
+                    }
+                }
+            }
+        }
+        None => {
+            let Some(table) = doc.get_mut(INTEGRATIONS).and_then(Item::as_table_like_mut) else {
+                return;
+            };
+            table.remove(ISSUES);
+            if table.is_empty() {
+                doc.remove(INTEGRATIONS);
+            }
+        }
+    }
+}
+
 fn read(doc: &DocumentMut) -> (Settings, Vec<Warning>) {
     let mut settings = Settings::default();
     let mut warnings = Vec::new();
@@ -429,6 +536,10 @@ fn read(doc: &DocumentMut) -> (Settings, Vec<Warning>) {
         problem: Problem::Unknown,
     };
     for (name, item) in doc.iter() {
+        if name == INTEGRATIONS {
+            read_integrations(item, &mut settings, &mut warnings);
+            continue;
+        }
         if KEYS.iter().any(|k| k.table.is_none() && k.name == name) {
             continue;
         }
@@ -540,6 +651,7 @@ impl SettingsFile {
                 }
             }
         }
+        save_integrations(&mut doc, settings);
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -547,4 +659,12 @@ impl SettingsFile {
         std::fs::write(&tmp, doc.to_string())?;
         std::fs::rename(&tmp, &self.path)
     }
+}
+
+/// Preferences › Integrations (PRD 04): what applies to every repo that
+/// has nothing of its own nor in its shared configuration.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IntegrationSettings {
+    /// The global issue linking (story 18); always valid.
+    pub issue_linking: Option<IssueLinking>,
 }

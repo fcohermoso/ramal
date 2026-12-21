@@ -17,7 +17,9 @@ use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ramal_core::CommitDetail;
-use ramal_core::message::{MessageFormat, shown_text, spans};
+use ramal_core::message::{MessageFormat, shown_text, spans, spans_linked};
+
+use crate::issue_linking::open_url;
 use ramal_git::{ChangeKind, ChangedFile, Lines, ObjectId, Signature};
 
 use super::RepoView;
@@ -129,6 +131,15 @@ impl OpenDetail {
 }
 
 impl RepoView {
+    /// The URLs of the links of the message of the open commit, in order
+    /// (PRD 02, story 48; PRD 04, story 19).
+    pub fn message_links(&self) -> Vec<String> {
+        let message = self.open.as_ref().and_then(|o| o.message.as_ref());
+        message.map_or_else(Vec::new, |m| {
+            m.source.links.iter().map(|(_, url)| url.clone()).collect()
+        })
+    }
+
     /// How messages show now (PRD 02, stories 46 and 47).
     pub(super) fn message_format(&self) -> MessageFormat {
         MessageFormat {
@@ -187,7 +198,8 @@ impl RepoView {
         let Loaded::Commit(d) = &open.loaded else {
             return;
         };
-        let source = to_markdown(&spans(&d.summary.message, format));
+        let linker = self.linker.clone();
+        let source = to_markdown(&spans_linked(&d.summary.message, format, linker.as_deref()));
         match &mut open.message {
             Some(m) if m.source.source == source.source => {}
             Some(m) => {
@@ -224,7 +236,7 @@ impl RepoView {
                 let open = url.clone();
                 menu.item(
                     PopupMenuItem::new(tr!("detail.open_link"))
-                        .on_click(move |_, _, cx| cx.open_url(&open)),
+                        .on_click(move |_, window, cx| open_url(&open, window, cx)),
                 )
                 .item(
                     PopupMenuItem::new(tr!("detail.copy_link")).on_click(move |_, _, cx| {

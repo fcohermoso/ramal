@@ -74,6 +74,10 @@ pub(crate) struct Opened {
     pub repo: Repo,
     pub folder: String,
     pub display_name: Option<String>,
+    /// The issue linking that applies, and the subjects loaded for its
+    /// proposal (PRD 04, stories 15 and 17).
+    pub issue_linking: Option<ramal_core::integrations::IssueLinking>,
+    pub subjects: Vec<String>,
 }
 
 /// The panel of one tab.
@@ -86,6 +90,7 @@ pub struct RepoSettings {
     general: general::General,
     user: user::User,
     remotes: remotes::Remotes,
+    issues: issues::Issues,
     _subs: Vec<Subscription>,
 }
 
@@ -94,18 +99,21 @@ impl RepoSettings {
     /// it comes apart.
     pub(crate) fn new(
         view: Entity<RepoView>,
-        opened: Opened,
+        mut opened: Opened,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let general = general::General::new(&opened, window, cx);
         let user = user::User::new(window, cx);
+        let issues = issues::Issues::new(&opened, window, cx);
+        let subjects = std::mem::take(&mut opened.subjects);
         // The View menu, the end of an action and the display name change
         // what the panel shows.
         let subs = vec![
             cx.observe_in(&view, window, |this: &mut Self, _, window, cx| {
                 user::view_changed(this, window, cx);
                 remotes::view_changed(this, window, cx);
+                issues::view_changed(this, window, cx);
                 cx.notify();
             }),
         ];
@@ -117,12 +125,14 @@ impl RepoSettings {
             general,
             user,
             remotes: remotes::Remotes::new(),
+            issues,
             _subs: subs,
         };
         // The identity is read once on opening, and after each write: the
         // global file is not watched.
         user::read(&mut this, window, cx);
         remotes::read(&mut this, window, cx);
+        issues::read(&mut this, subjects, cx);
         this
     }
 

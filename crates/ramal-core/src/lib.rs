@@ -11,6 +11,7 @@ pub mod filter;
 mod history;
 pub mod identity;
 pub mod instance;
+pub mod integrations;
 pub mod lineage;
 mod loader;
 pub mod message;

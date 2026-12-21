@@ -2,9 +2,11 @@
 //! an invalid value falls back to it with a warning, and saving keeps what
 //! the user wrote by hand.
 
+use ramal_core::integrations::IssueLinking;
 use ramal_core::settings::{
-    DateFormat, DateType, DetailPosition, FileView, GraphStyle, LanguageChoice, MessageSettings,
-    Presentation, Settings, SettingsFile, ThemeChoice, VisibleColumns,
+    DateFormat, DateType, DetailPosition, FileView, GraphStyle, IntegrationSettings,
+    LanguageChoice, MessageSettings, Presentation, Settings, SettingsFile, ThemeChoice,
+    VisibleColumns,
 };
 
 struct Fixture {
@@ -59,6 +61,12 @@ fn changed() -> Settings {
             combine_labels: false,
             detail: DetailPosition::Bottom,
             files: FileView::List,
+        },
+        integrations: IntegrationSettings {
+            issue_linking: Some(IssueLinking {
+                regex: r"#(\d+)".to_string(),
+                url: "https://x.org/$1".to_string(),
+            }),
         },
     }
 }
@@ -131,6 +139,10 @@ dim_not_head = true
 combine_labels = false
 detail = "bottom"
 files = "list"
+
+[integrations.issues]
+regex = '#(\d+)'
+url = "https://x.org/$1"
 "##
     );
 }
@@ -219,4 +231,52 @@ fn a_file_that_is_not_toml_is_put_aside_when_saving() {
     assert_eq!(f.file.load(), (changed(), vec![]));
     let bad = f.file.path().with_extension("toml.bad");
     assert_eq!(std::fs::read_to_string(bad).unwrap(), "theme = \n");
+}
+
+#[test]
+fn without_integrations_there_is_no_global_issue_linking() {
+    let f = with(Some("theme = \"dark\"\n"));
+    let (s, warnings) = f.file.load();
+    assert!(warnings.is_empty());
+    assert_eq!(s.integrations, IntegrationSettings::default());
+    assert_eq!(s.integrations.issue_linking, None);
+}
+
+#[test]
+fn an_invalid_global_issue_linking_is_left_out_with_a_warning() {
+    let cases = [
+        "[integrations.issues]\nregex = '#\\d+'\nurl = 'https://x.org/$1'\n",
+        "[integrations.issues]\nregex = '#(\\d+)'\n",
+        "[integrations.issues]\nregex = '#(\\d+)'\nurl = 'C:/x/evil.exe?$1'\n",
+        "[integrations]\nissues = 3\n",
+    ];
+    for text in cases {
+        let f = with(Some(text));
+        let (s, warnings) = f.file.load();
+        assert_eq!(s.integrations.issue_linking, None, "{text}");
+        let keys: Vec<_> = warnings.iter().map(|w| w.key.as_str()).collect();
+        assert_eq!(keys, ["integrations.issues"], "{text}");
+    }
+    let f = with(Some("[integrations]\nfoo = 1\n"));
+    let keys: Vec<_> = f.file.load().1.into_iter().map(|w| w.key).collect();
+    assert_eq!(keys, ["integrations.foo"]);
+    let f = with(Some("integrations = 1\n"));
+    let keys: Vec<_> = f.file.load().1.into_iter().map(|w| w.key).collect();
+    assert_eq!(keys, ["integrations"]);
+}
+
+#[test]
+fn removing_the_global_issue_linking_removes_its_table() {
+    let f = with(Some(
+        "# mine\ntheme = \"dark\"\n\n[integrations.issues] # issues\nregex = '#(\\d+)'\nurl = 'https://x.org/$1'\n",
+    ));
+    let (mut s, warnings) = f.file.load();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(s.integrations.issue_linking.is_some());
+    s.integrations.issue_linking = None;
+    f.file.save(&s).unwrap();
+    let text = f.text();
+    assert!(!text.contains("integrations"), "{text}");
+    assert!(text.starts_with("# mine\n"), "{text}");
+    assert_eq!(f.file.load().0.integrations.issue_linking, None);
 }

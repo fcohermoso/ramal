@@ -321,3 +321,38 @@ fn the_view_menu_turns_shortcodes_and_markdown_off_and_on(cx: &mut TestAppContex
     assert!(s.messages.markdown && !s.messages.shortcodes);
     assert_eq!(ticked(cx), [false, true]);
 }
+
+#[gpui_kit::test]
+fn the_global_issue_linking_is_saved_once_valid(cx: &mut TestAppContext) {
+    use ramal_core::integrations::IssueLinking;
+    let t = repo();
+    let o = open(cx, t.path());
+    wait_for_label(cx, &o, "branch", "topic");
+    let p = open_preferences(cx, &o);
+    let global = |cx: &mut TestAppContext| {
+        o.ws.read_with(cx, |w, _| w.settings().integrations.issue_linking.clone())
+    };
+    type_in(cx, p, "pref-issues-regex", r"#(\d+)");
+    // Without a URL it is not valid: nothing is saved, and it says why.
+    in_window(cx, p, |w, _| {
+        assert!(w.try_find("pref-issues-url-error").is_some());
+    });
+    assert_eq!(global(cx), None);
+    type_in(cx, p, "pref-issues-url", "https://x.org/$1");
+    let wanted = IssueLinking {
+        regex: r"#(\d+)".to_string(),
+        url: "https://x.org/$1".to_string(),
+    };
+    assert_eq!(global(cx), Some(wanted.clone()));
+    assert_eq!(file(&o).load().0.integrations.issue_linking, Some(wanted));
+    // Both empty: no global linking.
+    for target in ["pref-issues-regex", "pref-issues-url"] {
+        click(cx, p, target);
+        in_window(cx, p, |w, cx| {
+            w.press(select_all(), cx);
+            w.press("backspace", cx);
+        });
+    }
+    assert_eq!(global(cx), None);
+    in_window(cx, p, |w, cx| w.press("escape", cx));
+}

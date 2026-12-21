@@ -257,6 +257,7 @@ impl RepoView {
             file: self.file_facts(),
             review: self.review_facts(),
             reviews: self.reviews.len(),
+            issue_matches: self.issues_of(self.selection.as_ref()).len(),
         }
     }
 
@@ -266,7 +267,8 @@ impl RepoView {
         view: &WeakEntity<RepoView>,
         selection: Selection,
         menu: PopupMenu,
-        cx: &mut App,
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
         let Some(view) = view.upgrade() else {
             return menu;
@@ -274,7 +276,10 @@ impl RepoView {
         let kind = selection.menu();
         view.update(cx, |v, _| v.selection = Some(selection));
         let v = view.read(cx);
-        commands::row_menu(menu, kind, &v.command_facts(), v.focus.clone())
+        let (facts, focus) = (v.command_facts(), v.focus.clone());
+        let issues = v.issues_of(v.selection.as_ref());
+        let submenu = issues::issue_submenu(issues, window, cx);
+        commands::row_menu_with(menu, kind, &facts, focus, submenu)
     }
 
     /// A command of this tab, from its action or a button: it runs if the
@@ -294,6 +299,10 @@ impl RepoView {
             // The repository.
             (Command::Refresh, _) => {
                 self.refresh(cx);
+                None
+            }
+            (Command::ViewIssue, _) => {
+                self.view_issue(window, cx);
                 None
             }
             (Command::OpenRepoSettings, _) => {
@@ -558,7 +567,8 @@ impl RepoView {
         view: &WeakEntity<RepoView>,
         name: &str,
         menu: PopupMenu,
-        cx: &mut App,
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
         let Some(entity) = view.upgrade() else {
             return menu;
@@ -573,8 +583,10 @@ impl RepoView {
             },
             remote: v.remote_menu(name),
         };
+        let issues = v.issues_of(Some(&selection));
         let facts = Facts {
             selected: Some(selection.selected()),
+            issue_matches: issues.len(),
             ..v.command_facts()
         };
         let kind = selection.menu();
@@ -585,7 +597,8 @@ impl RepoView {
             let _ = view.update(cx, |v, _| v.selection = Some(selected));
             focus.dispatch_action(c.action().as_ref(), window, cx);
         });
-        commands::row_submenu(menu, kind, &facts, run)
+        let submenu = issues::issue_submenu(issues, window, cx);
+        commands::row_submenu(menu, kind, &facts, run, submenu)
     }
 }
 

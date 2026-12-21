@@ -20,6 +20,10 @@ interprocess = "2"
 notify = "8"
 # The finder's regular expressions (PRD 02, story 3).
 regex = "1"
+# Issue linking (PRD 04, ADR 0008): lookaround and a step limit, and the
+# encoding of what goes into its URLs. Both were already in the tree.
+fancy-regex = "0.16.2"
+percent-encoding = "2.3.2"
 toml_edit = "0.25.21"
 
 [dev-dependencies]
