@@ -918,3 +918,25 @@ fn create_pull_request_applies_to_branches_and_waits_for_its_configuration() {
         assert_eq!(availability(Command::CreatePullRequest, &f), want, "{f:?}");
     }
 }
+
+#[test]
+fn export_repo_config_needs_a_repo_and_something_to_export_and_never_waits() {
+    use Availability::{Available, Blocked as B, NotApplicable};
+    let facts = |repo, exportable, busy| Facts {
+        repo,
+        busy,
+        operation: busy.then_some(OperationKind::Rebase),
+        exportable,
+        ..Facts::default()
+    };
+    let table = [
+        // It only writes .ramal.toml: neither the operation nor the
+        // action wait (PRD 04, story 31).
+        (facts(true, true, true), Available),
+        (facts(true, false, true), B(Blocked::NothingToExport)),
+        (facts(false, true, false), NotApplicable),
+    ];
+    for (f, want) in table {
+        assert_eq!(availability(Command::ExportRepoConfig, &f), want, "{f:?}");
+    }
+}

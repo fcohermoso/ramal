@@ -1,5 +1,5 @@
 //! Issue linking in a tab (PRD 04, stories 15-21): the linking of this
-//! repo over the global one, the links of the detail and "View Issue" on
+//! repo over its shared file and the global one, the links of the detail and "View Issue" on
 //! the menu of a branch.
 
 use std::rc::Rc;
@@ -17,7 +17,10 @@ impl RepoView {
     pub fn applied_issue_linking(&self) -> (Option<&IssueLinking>, Source) {
         Layers {
             local: self.issue_linking.as_ref(),
-            shared: None,
+            shared: self
+                .shared
+                .as_ref()
+                .and_then(ramal_core::shared_config::SharedConfig::issue_linking),
             global: self.config.issue_linking.as_ref(),
         }
         .issue_linking()

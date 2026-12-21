@@ -777,10 +777,27 @@ pull_requests:
   prefs_error_name_taken: "Ya hay un proveedor con ese nombre"
   prefs_error_template: "Falta la plantilla"
 
+# La configuración compartida (PRD 04, historias 27-32).
+share:
+  description: "Lo que viaja con el repo: el enlazado de issues y los pull requests de .ramal.toml, que se puede commitear. Lo de este repo manda sobre él, y él sobre lo global. Nunca lleva la identidad, los remotos ni las opciones de vista."
+  file_ramal_toml: "Se aplica: .ramal.toml"
+  file_git_graph: "Se aplica: .vscode/vscode-git-graph.json, de solo lectura"
+  file_none: "Este repo no tiene configuración compartida."
+  export: "Exportar configuración del repo"
+  export_hint: "Escribe en .ramal.toml el enlazado de issues y los pull requests que se aplican, si son de este repo o de la configuración compartida. Nunca escribe lo global."
+  export_ask: "Ya existe .ramal.toml. Se cambiarán sus secciones de issues y pull requests."
+  export_ok: "Exportar"
+  exported: "Configuración exportada a %{file}"
+  export_failed: "No se ha podido exportar la configuración: %{error}"
+  nothing_to_export: "No hay integraciones que exportar en este repo"
+  warning:
+    not_valid: "%{key} no vale y no se aplica"
+    unknown: "%{key}: clave desconocida; se ignora"
+    unreadable: "No se puede leer %{file}, así que no se aplica. %{error}"
+
 # Los ajustes de un repo (PRD 04).
 repo_settings:
   title: "Ajustes del repo"
-  empty: "Todavía no hay nada aquí."
   section:
     general: "General"
     user: "Usuario"

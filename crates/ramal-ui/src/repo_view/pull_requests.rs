@@ -15,7 +15,10 @@ impl RepoView {
     pub fn applied_pull_requests(&self) -> (Option<&PullRequestConfig>, Source) {
         Layers {
             local: self.pull_requests.as_ref(),
-            shared: None,
+            shared: self
+                .shared
+                .as_ref()
+                .and_then(ramal_core::shared_config::SharedConfig::pull_requests),
             global: None,
         }
         .resolve()

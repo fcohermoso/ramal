@@ -176,6 +176,11 @@ pub(super) fn render(this: &RepoSettings, cx: &mut Context<RepoSettings>) -> Any
                 .test_support()
                 .child(tr!("issue_linking.applies", source = source_text(source))),
         )
+        .children(super::share::warnings(
+            this,
+            Some(ramal_core::shared_config::Field::IssueLinking),
+            cx,
+        ))
         .child(this.issues.fields.render(cx))
         .child(
             div()

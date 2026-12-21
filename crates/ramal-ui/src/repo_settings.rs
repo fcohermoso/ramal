@@ -193,19 +193,6 @@ fn heading(title: SharedString, description: Option<SharedString>, cx: &App) -> 
         .children(description.map(|d| div().text_color(cx.theme().muted_foreground).child(d)))
 }
 
-/// A section that is still empty.
-fn empty(section: Section, cx: &App) -> AnyElement {
-    v_flex()
-        .gap_4()
-        .child(heading(section.label(), None, cx))
-        .child(
-            div()
-                .text_color(cx.theme().muted_foreground)
-                .child(tr!("repo_settings.empty")),
-        )
-        .into_any_element()
-}
-
 impl Render for RepoSettings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = match self.section {

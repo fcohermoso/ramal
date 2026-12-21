@@ -91,6 +91,17 @@ impl RepoView {
                 }
             }
             (Change::WorkTree, false) => self.pending.tree = true,
+            // The shared file is read at once, shown or not: it is small,
+            // and a hidden tab still says it in its menus (PRD 04, story
+            // 28). It is a file of the working tree too.
+            (Change::RepoConfig, active) => {
+                self.reload_shared(cx);
+                if active {
+                    self.recount(cx);
+                } else {
+                    self.pending.tree = true;
+                }
+            }
         }
     }
 
@@ -108,6 +119,9 @@ impl RepoView {
         if self.session.is_none() {
             return;
         }
+        // The watcher is silent while an action of Ramal runs, and a pull
+        // may bring a new shared file (PRD 04, story 28).
+        self.reload_shared(cx);
         if self.pending.refs {
             cx.emit(RepoViewEvent::Pending(false));
         }
