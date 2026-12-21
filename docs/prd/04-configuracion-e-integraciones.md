@@ -1,18 +1,302 @@
-# PRD 04 — Fase 4: configuración del repo e integraciones
+# PRD 04 — Fase 4 (v0.5): configuración del repo e integraciones
 
-> PRD corto: alcance y decisiones ya tomadas. Se detalla al empezar la fase.
+Mapa de planificación: [Mapa: Ramal v0.5, configuración e integraciones](https://github.com/fcohermoso/ramal/issues/137). Parte del [PRD del MVP](00-mvp.md) y de los PRD [01](01-sincronizar-y-stash.md), [02](02-historial-avanzado.md) y [03](03-revision-de-codigo.md), cuyas decisiones siguen vigentes, en particular [Ajustes y persistencia](https://github.com/fcohermoso/ramal/issues/14) (`state.json` por repo y `settings.toml` global). Términos en cursiva o en negrita salen del [glosario](../../GLOSSARY.md).
 
 ## Problema
 
-Configurar remotos e identidad, y saltar de un commit o una rama a su issue o a crear un PR, obliga hoy a salir de Ramal.
+Para cambiar los remotos o la identidad con la que se hacen los commits hay que salir de Ramal y usar la terminal. Lo mismo para saltar de un commit o de una rama a su issue, o para abrir un PR de la rama en la que se trabaja. Además, cada repo se ve con el nombre de su carpeta, aunque haya varios clones que se llaman igual.
 
-## Alcance
+## Solución
 
-- **Panel de ajustes del repo:** nombre visible, ramas al cargar, casillas de remotas, stashes, tags, reflogs y first parent; `user.name`/`user.email` (local o global); remotos (añadir con fetch/push URL y fetch inmediato, editar, borrar, fetch con prune, prune).
-- **Enlazado de issues:** regex con grupos + URL con `$1..$n`, por repo o global; propuesta automática a partir de los mensajes cargados; enlaces en el detalle (Open / Copy URL) y "View Issue" en el menú de rama.
-- **Creación de PRs:** asistente (proveedor GitHub, GitLab, Bitbucket o propio; remotos origen/destino; host, owner/repo, project id de GitLab, rama destino) que abre en el navegador la URL de *nuevo PR* con plantillas `$1..$8`.
-- **Configuración compartida:** `.ramal.toml` en la raíz del repo, commiteable; se lee siempre y se escribe solo con "Exportar configuración del repo"; si no existe, se lee `.vscode/vscode-git-graph.json` por compatibilidad (solo el formato de datos). Prioridad: ajuste local del repo > `.ramal.toml` > global ([#14](https://github.com/fcohermoso/ramal/issues/14)).
+La **v0.5.0** trae los *ajustes del repo* y dos integraciones que **solo construyen URLs**: sin API, sin tokens y sin credenciales ([ADR 0008](../adr/0008-configuracion-por-capas-e-integraciones-solo-url.md)).
+- **Ajustes del repo:** un diálogo propio, "Ajustes del repo…", que se abre desde el menú Repositorio y desde la paleta, con seis secciones:
+  - **General:** el mismo estado que el menú Ver, más el *nombre visible*.
+  - **Usuario:** `user.name` y `user.email`, local y global, con cuál se aplica.
+  - **Remotos:** añadir, editar (también renombra), borrar, fetch con prune o prune tags, prune y un ojo por remoto para ocultar sus ramas.
+  - **Issues:** el *enlazado de issues* de este repo, con propuesta automática.
+  - **Pull requests:** la creación de PRs de este repo.
+  - **Compartir:** la *configuración compartida* y "Exportar configuración del repo".
+- **Enlazado de issues:** una regex con grupos y una URL con `$1..$n` convierten los números de issue del mensaje del *detalle de commit* en enlaces. "Ver issue" en el menú de rama abre el issue que nombra la rama. Hay una configuración global en Preferencias › Integraciones, y cada repo puede sobrescribirla.
+- **Creación de PRs:** "Crear pull request…" en el menú de rama abre en el navegador la página de *nuevo PR* de GitHub, GitLab, Bitbucket o de un *proveedor de PR* propio.
+- **Configuración compartida:** `.ramal.toml` en la raíz del repo, commiteable, con las dos integraciones. Se vigila y se relee al cambiar. Si no existe, se lee `.vscode/vscode-git-graph.json` del Git Graph original, que nunca se escribe. Cada integración se resuelve por *capas*: lo local del repo, luego `.ramal.toml` y luego lo global.
 
-## Decisiones ya tomadas
+Sale **solo para Windows** (macOS y Linux en pausa), como la v0.4. Toda la fase sale junta como v0.5.0; entretanto solo hay parches 0.4.x.
 
-- Las integraciones solo construyen URLs: sin API, sin tokens, sin autenticación ([#2](https://github.com/fcohermoso/ramal/issues/2), [#14](https://github.com/fcohermoso/ramal/issues/14)).
+Investigaciones:
+- [ajustes-del-repo-en-git-graph](../research/ajustes-del-repo-en-git-graph.md): cómo lo hace el Git Graph original 1.30.0 ([#138](https://github.com/fcohermoso/ramal/issues/138));
+- [git-y-ui-para-ajustes-del-repo](../research/git-y-ui-para-ajustes-del-repo.md): qué hace falta en git, en GPUI Kit 1.0.0 y en ficheros ([#139](https://github.com/fcohermoso/ramal/issues/139)).
+
+Y el [catálogo de funciones](../research/catalogo-funciones.md), §7.3, §8.2 y §8.3.
+
+## Historias de usuario
+
+### El panel y la sección General
+
+1. Como usuario, quiero abrir "Ajustes del repo…" desde el menú Repositorio y desde la paleta. Es un diálogo sobre la pestaña con las secciones General, Usuario, Remotos, Issues, Pull requests y Compartir. Esc o la ✕ lo cierran. Cada cambio se guarda y se aplica al momento, como en Preferencias. Un texto que no vale lo dice en línea y no cambia nada.
+2. Como usuario, quiero que la sección General muestre las mismas opciones que el menú Ver para este repo: "Mostrar ramas remotas", "Tags", "Stashes", "`origin/HEAD`", el orden y "First parent". Son el mismo estado: cambiar una en el panel la marca en Ver y recarga el grafo, y al revés.
+3. Como usuario, quiero darle al repo un *nombre visible*. Sale en la pestaña, en los recientes de la pantalla de inicio y en el título de la ventana. El campo muestra el nombre de la carpeta como texto de ayuda; vaciarlo vuelve al nombre de la carpeta. Se guarda por repo y se conserva al cerrar Ramal.
+
+### Usuario
+
+4. Como usuario, quiero ver `user.name` y `user.email` en sus dos niveles a la vez:
+   - el valor **local** (de este repo) y el **global** (de todos), o "Sin valor";
+   - cuál se aplica.
+
+   Si el que se aplica sale de otro sitio (un `include`, un `includeIf` o la configuración del sistema), lo dice, con la ruta del fichero.
+5. Como usuario, quiero editar por separado el local y el global de cada campo. Al guardar, Ramal vuelve a leer la configuración. Si el valor que se aplica sigue siendo otro (un `include` posterior lo tapa), lo avisa. Un valor con saltos de línea no vale.
+6. Como usuario, quiero que vaciar un campo quite ese valor en ese nivel (`--unset`) en vez de guardar una cadena vacía. Nada se borra sin pedirlo: guardar el global no toca el local, y al revés.
+
+### Remotos
+
+7. Como usuario, quiero ver los remotos del repo, cada uno con:
+   - su nombre;
+   - su URL de fetch;
+   - su URL de push, o "La de fetch" si no tiene;
+   - sus botones: ojo, Fetch…, Prune, Editar y Borrar.
+
+   Sin remotos, la sección lo dice y solo ofrece "Añadir remoto…".
+8. Como usuario, quiero añadir un remoto con un formulario:
+   - nombre;
+   - URL de fetch;
+   - URL de push, opcional ("Vacía = la de fetch");
+   - la casilla "Hacer fetch ahora", marcada.
+
+   Un nombre que git no acepta, uno que ya existe o una URL vacía se avisan en línea. Con la casilla, Ramal hace el fetch de siempre al añadirlo, con su progreso y su Cancelar.
+9. Como usuario, quiero editar un remoto con el mismo formulario, sin la casilla:
+   - cambiar el nombre lo renombra (`git remote rename`); las ramas que lo seguían siguen haciéndolo con el nombre nuevo;
+   - cambiar las URLs las sustituye;
+   - vaciar la URL de push vuelve a usar la de fetch.
+
+   Si git avisa de que no ha tocado un refspec propio, el aviso se muestra.
+10. Como usuario, quiero que borrar un remoto pida confirmación y diga qué ramas locales dejarán de seguirlo: "Las ramas main y feat/x dejarán de seguir a origin". Sin ramas que lo sigan, la confirmación es simple.
+11. Como usuario, quiero que renombrar o borrar un remoto actualice lo que Ramal guarda con su nombre:
+    - el ojo de ese remoto (historia 14);
+    - la configuración de pull requests de este repo que lo use como origen o como destino (historia 22).
+12. Como usuario, quiero hacer fetch de un remoto con dos casillas, "Prune" y "Prune tags". "Prune tags" solo se puede marcar con "Prune" marcada. Empiezan como las tenga el botón Fetch de la barra para este repo.
+13. Como usuario, quiero hacer prune de un remoto: borra sus ramas remotas que ya no existen en el remoto, sin traer nada nuevo. Pide confirmación, y como habla con el remoto, muestra su progreso y se puede cancelar.
+14. Como usuario, quiero un ojo por remoto para ocultar sus ramas. Al tacharlo, sus ramas remotas desaparecen del grafo y del filtro de ramas, y se recarga el grafo. Se guarda por repo. "Mostrar ramas remotas" del menú Ver sigue mandando: desmarcada, no se ve ninguna, tengan el ojo como lo tengan.
+
+### Enlazado de issues
+
+15. Como usuario, quiero que la sección Issues muestre:
+    - la regex y la URL de issues que se aplican;
+    - de dónde salen: "De este repo", "De .ramal.toml", "De vscode-git-graph.json", "Global" o "Sin configurar".
+
+    Puedo editarlas para este repo. "Usar el heredado" quita las de este repo y vuelve a las de la capa siguiente.
+16. Como usuario, quiero que la regex y la URL se validen de verdad, con el error en línea:
+    - la regex compila y tiene al menos un grupo de captura;
+    - la URL empieza por `http://` o `https://` y usa al menos un `$n`;
+    - cada `$n` de la URL tiene su grupo en la regex.
+
+    Hasta que las dos valen, no se guarda nada.
+17. Como usuario, quiero que, sin ninguna configuración en ninguna capa, la sección me proponga una regex: la que más casa en los mensajes de los commits cargados. Si `origin` es de GitHub, GitLab o Bitbucket, también la URL. Sale con la nota "Propuesta a partir de los commits cargados; revísala". "Usar la propuesta" la guarda en este repo.
+18. Como usuario, quiero una regex y una URL de issues **globales** en Preferencias › Integraciones, con la misma validación. Valen para todos los repos que no tengan la suya ni la traigan en su configuración compartida.
+19. Como usuario, quiero que los números de issue del mensaje del detalle de commit sean enlaces, como las URLs:
+    - el clic abre el issue en el navegador;
+    - el clic derecho da "Abrir enlace" y "Copiar enlace".
+
+    Si un trozo ya es una URL, no se vuelve issue. En las filas del grafo no hay enlaces de issues.
+20. Como usuario, quiero "Ver issue" en el menú de una rama local y de una remota, cuando su nombre casa con la regex que se aplica, también la global:
+    - con una coincidencia, abre el issue;
+    - con varias, es un submenú con el texto de cada una ("#12", "ABC-3");
+    - sin coincidencias, no sale.
+21. Como usuario, quiero que Ramal solo abra URLs `http://` o `https://` y que codifique lo que mete en ellas. Si la URL que sale no es http(s), no abre nada y dice por qué.
+
+### Creación de pull requests
+
+22. Como usuario, quiero que la sección Pull requests muestre la configuración que se aplica, en una línea por campo, y de dónde sale ("De este repo", "De .ramal.toml", "De vscode-git-graph.json" o "Sin configurar"). Tiene:
+    - "Configurar…" o "Editar…", que abre el formulario y guarda en este repo;
+    - "Usar el heredado", que quita la de este repo.
+23. Como usuario, quiero un solo formulario con:
+    - el proveedor: GitHub, GitLab, Bitbucket o uno propio;
+    - los remotos de origen y de destino; el destino puede ser "No es un remoto";
+    - el host (`https://…`);
+    - owner y repo de origen y de destino;
+    - el project id de destino, solo con GitLab y solo con dígitos;
+    - la rama destino, a elegir entre las ramas del remoto destino, o escrita si no es un remoto o no tiene ramas.
+
+    Al elegir un remoto, el host y el owner/repo se rellenan con su URL (HTTPS, `git@host:…`, `ssh://` con o sin puerto, y subgrupos de GitLab), y se pueden cambiar. El proveedor se adivina por el host. Si no se reconoce, se queda sin elegir; nunca se pone uno a ciegas.
+24. Como usuario, quiero definir mis propios *proveedores de PR* en Preferencias › Integraciones: un nombre y una plantilla de URL con `$1..$8`, como en el Git Graph original. Puedo añadirlos, editarlos y borrarlos, y salen en el desplegable de proveedor de todos los repos.
+25. Como usuario, quiero "Crear pull request…" en el menú de una rama local y en el de una rama remota del remoto de origen o del de destino. Abre directamente en el navegador la página de nuevo PR, con la rama como origen y la rama destino guardada. Los valores van codificados, así que una rama con `#`, `&` o espacios no rompe la URL.
+26. Como usuario, quiero que, sin configuración de PRs, "Crear pull request…" salga atenuado con el motivo "Configura los pull requests en Ajustes del repo". Lanzado igualmente, da el aviso con el mismo motivo.
+
+### Configuración compartida
+
+27. Como usuario, quiero que Ramal lea `.ramal.toml` de la raíz del repo como una capa con el enlazado de issues y los pull requests. Cada integración se resuelve por separado: lo de este repo manda sobre `.ramal.toml`, y `.ramal.toml` sobre lo global. Las secciones Issues y Pull requests dicen de qué capa sale lo que se ve.
+28. Como usuario, quiero que, si `.ramal.toml` cambia (lo edito a mano o llega con un pull), Ramal lo relea sin reiniciar ni preguntar: los enlaces del detalle, "Ver issue" y "Crear pull request…" usan lo nuevo.
+29. Como usuario, quiero que, sin `.ramal.toml`, Ramal lea `.vscode/vscode-git-graph.json` del Git Graph original como la misma capa, con sus mismos dos campos (issues y PRs). Ramal nunca lo escribe.
+30. Como usuario, quiero que un campo que no vale de `.ramal.toml` o de `vscode-git-graph.json` se descarte solo él, con un aviso en la sección Compartir y en la sección afectada. El resto del fichero se sigue aplicando. Un fichero que no se puede leer se ignora con un aviso.
+31. Como usuario, quiero "Exportar configuración del repo", en la sección Compartir y en la paleta. Escribe en `.ramal.toml` el enlazado de issues y los pull requests de este repo. Si el fichero ya existe, pregunta antes y conserva sus comentarios y lo que no toca.
+32. Como usuario, quiero que la configuración compartida nunca lleve la identidad, los remotos ni las opciones de vista, que son de cada máquina.
+
+## Decisiones de implementación
+
+### Modelo y persistencia
+
+Según el [ADR 0008](../adr/0008-configuracion-por-capas-e-integraciones-solo-url.md).
+
+- **`ramal-core::integrations`**, sin gpui. Sus piezas:
+  - `IssueLinking { regex: String, url: String }`, con `compile() -> Result<IssueLinker, IssueError>`. `IssueLinker` tiene la regex de `fancy-regex` ya compilada, con un límite de 1.000.000 de pasos puesto a mano (el valor por defecto del crate) **(propuesto)**. Un texto que llega al límite no da enlace, sin error. Da:
+    - `links(text) -> Vec<IssueLink { range, text, url }>`, para el mensaje;
+    - `matches(branch) -> Vec<IssueLink>`, para "Ver issue".
+  - `IssueError`: no compila (con el mensaje del motor), sin grupos, la URL no es http(s), la URL no usa ningún `$n` o un `$n` sin grupo.
+  - `propose(subjects, origin) -> Option<Proposal { regex, url: Option<String> }>`, para la historia 17.
+  - `RemoteUrl::parse(&str) -> Option<RemoteUrl { host, port, owner, repo }>`: HTTPS, `ssh://` con puerto, la forma scp, `usuario[:token]@` (que nunca se guarda) y subgrupos (todo lo que hay entre el host y el repo es el owner), sin `.git`. Las rutas locales y `file://` dan `None`. `host_root()` da `https://host`, con el puerto solo si la URL era http(s).
+  - `Provider`: `GitHub`, `GitLab`, `Bitbucket` o `Custom { name, template }`, con su plantilla. `Provider::guess(host)` mira si el host contiene `github`, `gitlab` o `bitbucket`; si no, `None`.
+  - `PullRequestConfig`: `provider`, `source_remote`, `dest_remote: Option<String>` (`None` = no es un remoto), `host`, `source_owner`, `source_repo`, `dest_owner`, `dest_repo`, `dest_project_id`, `dest_branch`.
+  - `pull_request_url(config, source_branch, source_is_dest) -> Result<String, UrlError>`: sustituye `$1..$8` y comprueba la URL final.
+  - `CustomProvider { name, template }`, para Preferencias.
+  - `openable(url) -> Option<&str>`: la URL solo si empieza por `http://` o `https://`. Es la única puerta a `cx.open_url` de las integraciones.
+- **Plantillas:** las de serie, como en el Git Graph original ([investigación](../research/ajustes-del-repo-en-git-graph.md#pull-request-creation)):
+  - GitHub: `$1/$5/$6/compare/$8...$2:$4`;
+  - GitLab: `$1/$2/$3/-/merge_requests/new?merge_request[source_branch]=$4&merge_request[target_branch]=$8`, más `&merge_request[target_project_id]=$7` solo si hay project id;
+  - Bitbucket: `$1/$2/$3/pull-requests/new?source=$2/$3::$4&dest=$5/$6::$8`.
+
+  `$9` y siguientes se quedan literales.
+- **Codificación:** cada valor que se sustituye, salvo el host (`$1`), se codifica con `percent-encoding` (ya en el árbol): todo lo que no es alfanumérico ni `-._~/:` pasa a `%XX`. La `/` se conserva porque la llevan las ramas (`feat/x`) y los owners con subgrupos. En el enlazado de issues se codifica igual cada grupo **(propuesto)**.
+- **Propuesta (historia 17):** prueba cuatro patrones sobre los asuntos de los commits cargados y se queda con el que casa en más commits, si casa en más del 10 %: `#(\d+)`, `^(\d+)\.(?=\s|$)`, `^(\d+):(?=\s|$)` y `([A-Z][A-Z0-9]+-\d+)`. Este último exige mayúsculas para no proponer `utf-8`. La URL solo se propone si gana `#(\d+)` y `origin` es de un proveedor conocido **(propuesto)**:
+  - GitHub y Bitbucket: `<host>/<owner>/<repo>/issues/$1`;
+  - GitLab: `<host>/<owner>/<repo>/-/issues/$1`.
+- **Capas:** `integrations::Layers { local, shared, global }` resuelve cada integración por separado y devuelve el valor y su `Source` (`Local`, `RamalToml`, `GitGraphJson`, `Global` o `None`). Una integración no mezcla campos de dos capas: el enlazado de issues (regex y URL) y los pull requests son un campo cada uno **(propuesto)**. Los pull requests no tienen capa global; lo global de PRs son solo los proveedores propios.
+- **`RepoState` gana**, todos con `#[serde(default)]`:
+  - `display_name: Option<String>`; vacío se guarda como `None`;
+  - `issue_linking: Option<IssueLinking>`;
+  - `pull_requests: Option<PullRequestConfig>`;
+  - `hidden_remotes: BTreeSet<String>`, los remotos con el ojo tachado.
+
+  Las opciones de vista siguen siendo `bool` en `RepoState`: no entran en las capas. Un `state.json` de la v0.4 se lee igual.
+- **`Settings` gana la sección Integraciones**, `integrations: IntegrationSettings { issue_linking: Option<IssueLinking>, providers: Vec<CustomProvider> }`. En `settings.toml` va en `[integrations]`, con `[integrations.issues]` y un `[[integrations.providers]]` por proveedor, con los mismos avisos por clave de `SettingsFile`. Un proveedor sin nombre o con el nombre repetido se descarta con un aviso **(propuesto)**.
+- **`ramal-core::shared_config`** lee y escribe `.ramal.toml` con `toml_edit`, con el mismo patrón que `SettingsFile`: avisos por clave, guardar solo lo que cambia, conservar comentarios, temporal y `rename`. Formato **(propuesto)**:
+
+  ```toml
+  [issues]
+  regex = '#(\d+)'
+  url = "https://github.com/owner/repo/issues/$1"
+
+  [pull_requests]
+  provider = "github"          # github | gitlab | bitbucket | custom
+  custom_name = "GitHub Corp"  # solo con custom
+  template = "$1/..."          # solo con custom
+  host = "https://github.com"
+  source_remote = "origin"
+  source_owner = "owner"
+  source_repo = "repo"
+  dest_remote = "origin"       # sin la clave = no es un remoto
+  dest_owner = "owner"
+  dest_repo = "repo"
+  dest_project_id = ""
+  dest_branch = "main"
+  ```
+
+  Un proveedor propio lleva su plantilla en el fichero, porque quien lo recibe no tiene los proveedores de Preferencias de quien lo exportó. Las claves desconocidas se ignoran con un aviso.
+- **`vscode-git-graph.json`:** `serde_json` con un `struct` de campos opcionales, en `camelCase`. Solo se leen `issueLinkingConfig { issue, url }` y `pullRequestConfig` (proveedor en minúsculas, `custom: { name, templateUrl }`, `destRemote: null` = no es un remoto). `exportedAt` y el resto de claves se ignoran. Cada campo se valida aparte y solo se descarta el que falla.
+- **Qué capa compartida se usa:** `.ramal.toml` si existe, aunque no traiga alguna de las dos integraciones; `vscode-git-graph.json` solo si no hay `.ramal.toml` **(propuesto)**.
+- **Exportar:** escribe en `.ramal.toml` lo que se aplica de cada integración, si sale de la capa local o de la compartida. Nunca escribe lo global, como el Git Graph original. La capa local se queda como estaba **(propuesto)**.
+- **Vigilancia:** `watch::Change` gana `RepoConfig`, para `rel == ".ramal.toml"` o `".vscode/vscode-git-graph.json"`, con la misma espera que `WorkTree`. Hoy esos ficheros caen en `WorkTree` (`watch.rs:61-66`). La pestaña relee la capa compartida y repinta el detalle. La exportación de Ramal la silencia el `Muter`. Como el `Muter` también calla lo que cambia un pull de Ramal, el refresco del final de cada acción relee la capa compartida **(propuesto)**.
+- **Git** (`ramal-git`, todo por la CLI, sin gix; [investigación](../research/git-y-ui-para-ajustes-del-repo.md#para-ramal)):
+  - `Repo::read_config()`: un solo proceso, `git config -z --show-origin --show-scope --get-regexp` con `user.name`, `user.email`, `remote.*`, `branch.*.(remote|merge|pushremote)` y `remote.pushdefault`. Da la identidad por nivel con su origen, las URLs crudas de cada remoto y qué ramas siguen a cada uno.
+  - `Repo::remote_url(remote)`: `git remote get-url`, que aplica `insteadOf`. Es la URL que ven el parser y la propuesta.
+  - Acciones nuevas de la cola (`Action`):
+    - `SetConfig { scope, key, value }` y `UnsetConfig { scope, key }`, con `--local` o `--global` y la sintaxis anterior a git 2.46;
+    - `AddRemote { name, fetch, push }`: `git remote add` y, si hay push, `git remote set-url --push`. El fetch inmediato es el `Action::Fetch` de siempre, encadenado;
+    - `EditRemote { name, new_name, fetch, push }`: `git remote rename`, `set-url` y `config --unset-all remote.<n>.pushurl` para vaciar la de push;
+    - `RemoveRemote { name }`;
+    - `PruneRemote { name }`: `git remote prune`, **acción de red** (askpass, progreso y Cancelar).
+  - El nombre de un remoto se valida en segundo plano con `git check-ref-format refs/remotes/<nombre>/x`, como los de rama y tag.
+  - El aviso del refspec de `git remote rename` sale de su stderr y se muestra como aviso, no como error.
+- **Ocultar remotos:** con ramas remotas visibles, el log pone un `--exclude=<remoto>/*` por cada remoto oculto antes de `--remotes`. El filtro de ramas y las etiquetas dejan fuera sus ramas. Al cargar, los nombres de `hidden_remotes` que ya no son remotos se quitan **(propuesto)**.
+- **Renombrar y borrar (historia 11):** en el mismo paso que la acción, el `Workspace` cambia o quita el nombre en `hidden_remotes` y en `pull_requests` de la capa local. Al borrar un remoto que la configuración local de PRs usa, esa configuración se quita, y la confirmación lo dice ("La configuración de pull requests de este repo lo usa y se quitará") **(propuesto)**. Las capas compartidas no se tocan; si nombran un remoto que no existe, la sección Pull requests lo avisa.
+- **Nombre visible:** el `Workspace` lo lee de `RepoState` para la pestaña (`workspace.rs:793`, `860`), los recientes y `set_window_title`.
+
+### Interfaz
+
+- **El diálogo (historia 1):** un `Dialog` del Kit sobre la pestaña, uno por pestaña, con una barra lateral de secciones. Usa el `Settings` del Kit con una `SettingPage` por sección y su búsqueda; si `Settings` no cabe dentro de un `Dialog`, una barra hecha a mano con la misma forma **(propuesto)**. Al abrirse lanza `read_config` en segundo plano. Usuario y Remotos dicen "Cargando…" hasta que llega, y el panel vuelve a leer después de cada acción. El `~/.gitconfig` no se vigila: se relee al abrir el panel.
+- **Campos validados:** el patrón `Field`/`Typed` de `preferences.rs` (guardar solo si vale) con el error en línea de `Field::error` del Kit, que pinta icono y color. `SettingField::input` no sirve porque guarda en cada tecla sin validar.
+- **"Usar el heredado":** `SettingItem::on_reset`, visible solo cuando la capa local tiene valor.
+- **Acciones del panel:** los botones que escriben en git (guardar identidad, añadir, editar, borrar, fetch y prune de remotos) pasan por la cola de acciones. Mientras otra acción corre salen atenuados con el motivo de siempre, "Hay otra acción en marcha" **(propuesto)**. Los fallos de git salen en el aviso de error de siempre, con la orden.
+- **Remotos:** filas `h_flex` con los botones (no hay lista editable en el Kit) y "Añadir remoto…", que abre un `Dialog` con `Form`. Borrar, prune y fetch se confirman con `AlertDialog`; el de fetch lleva las dos casillas. El ojo es `IconName::Eye` o `EyeOff`, con el tooltip "Ocultar las ramas de este remoto" o "Mostrar las ramas de este remoto" **(propuesto)**. Prune pide confirmación ("Se borrarán las ramas remotas de origin que ya no existen en el remoto"), y las casillas del fetch empiezan como `FetchChoices` del repo sin escribirlo de vuelta **(propuesto)**.
+- **Textos (propuestos):** "Sin valor", "La de fetch", "Cargando…", la nota "Propuesta a partir de los commits cargados; revísala", el botón "Usar la propuesta" y los nombres de las capas ("De este repo", "De .ramal.toml", "De vscode-git-graph.json", "Global", "Sin configurar").
+- **Pull requests:** el formulario es un `Dialog` con `Form`, con un `Select` para el proveedor, los remotos y la rama destino. El project id filtra dígitos con `InputState::pattern`. "Guardar" escribe la capa local; "Quitar" pide confirmación **(propuesto)**.
+- **Preferencias › Integraciones:** un grupo nuevo en la ventana de Preferencias, con la regex y la URL globales y la lista de proveedores propios (filas con Editar y Borrar, y "Añadir proveedor…" con un `Form` de nombre y plantilla). La plantilla de un proveedor propio no se valida al guardarla, solo que no esté vacía; la URL final se comprueba al crear el PR **(propuesto)**.
+- **Enlaces en el detalle (historia 19):** `ramal-core::message` marca las coincidencias del `IssueLinker` como enlaces después de las URLs y sin solaparse con ellas. `message_text::MarkdownSource` ya lleva los enlaces y su URL, así que el clic y el menú "Abrir enlace" / "Copiar enlace" de `repo_view/detail.rs` sirven tal cual. La fila del grafo no pasa el `IssueLinker`.
+- **"Ver issue" con varias coincidencias:** la pestaña construye el submenú con las coincidencias de la rama, como la mitad remota de una etiqueta combinada (`row_submenu`). Cada entrada abre su URL.
+- **Abrir URLs:** todo lo que abren las integraciones pasa por `integrations::openable`. Si la URL no es http(s), un aviso de error: "No se abre: la URL no empieza por http:// o https://" **(propuesto)**. En los tests, la apertura pasa por un global de la app que se puede sustituir, para comprobar la URL sin abrir el navegador **(propuesto)**.
+- **Compartir:** dice qué fichero se aplica (`.ramal.toml`, `.vscode/vscode-git-graph.json`, "de solo lectura", o ninguno), lista sus avisos y tiene el botón "Exportar configuración del repo". Si `.ramal.toml` ya existe, un `AlertDialog`: "Ya existe .ramal.toml. Se cambiarán sus secciones de issues y pull requests" con "Exportar" y "Cancelar" **(propuesto)**.
+
+### Comandos
+
+Siguen el [ADR 0005](../adr/0005-comandos-como-acciones-de-gpui-con-una-tabla-comun.md): cada uno es una acción de gpui sin parámetros con su fila en `TABLE`. Las acciones sobre un remoto concreto son botones del panel, no comandos, igual que los campos de Preferencias **(propuesto)**.
+
+| Acción | Grupo | Etiqueta (es / en) | Palabras clave | Disponibilidad |
+|---|---|---|---|---|
+| `OpenRepoSettings` | Repository (paleta y menú Repositorio) | "Ajustes del repo…" / "Repository Settings…" | `settings`, `repository`, `remote`, `user`, `name`, `email`, `issues`, `pull request`, `config` | Con repo. No espera nunca: lo que escribe en git lo bloquea cada botón |
+| `ExportRepoConfig` | Repository (paleta) | "Exportar configuración del repo" / "Export Repository Configuration" | `export`, `share`, `.ramal.toml`, `config`, `issues`, `pull request` | Con repo. Sin integraciones en la capa local ni en la compartida, atenuado: `Blocked::NothingToExport`, "No hay integraciones que exportar en este repo" **(propuesto)**. No espera a la operación en curso ni a la acción en marcha: solo escribe `.ramal.toml` |
+| `ViewIssue` | Branch (menú de rama local y remota, como `RebaseOnBranch`) | "Ver issue" / "View Issue" | `issue`, `ticket`, `open`, `browser` | Rama local o remota cuyo nombre casa con la regex que se aplica (`IfApplicable`: sin coincidencias no sale). Solo lee |
+| `CreatePullRequest` | Branch (menú de rama local y remota) | "Crear pull request…" / "Create Pull Request…" | `pull request`, `PR`, `merge request`, `MR`, `browser` | Rama local, o remota del remoto de origen o de destino; si es de otro remoto, `NotApplicable` **(propuesto)**. Sin configuración, atenuado: `Blocked::NoPullRequests`, "Configura los pull requests en Ajustes del repo". Solo lee |
+
+- **`Facts` gana** `issue_matches: usize` (coincidencias en el nombre de la rama seleccionada) y `pull_request: PullRequestFacts { configured, remote_applies }`.
+- **Menús de rama:** en `RowMenu::Branch` y `RowMenu::Remote { known: true }`, un separador y después `C(CreatePullRequest)` e `IfApplicable(ViewIssue)`, antes de "Copiar nombre". En `Remote { known: false }`, solo `IfApplicable(ViewIssue)` **(propuesto)**.
+- **Menú Repositorio:** `OpenRepoSettings` debajo de "Refrescar", con separador. Sin atajo **(propuesto)**.
+- **Orden de los motivos:** `NoPullRequests` y `NothingToExport` van antes que la operación en curso y que la acción en marcha, como `NoReviews`.
+
+## Decisiones de tests
+
+Las del MVP y de los PRD 01 a 03, más:
+
+- **Integraciones** (`ramal-core/tests/integrations.rs`), con tests de tabla:
+  - `RemoteUrl::parse` con todas las URLs de la [tabla de la investigación](../research/ajustes-del-repo-en-git-graph.md#urls-de-remotos-qué-saca-el-original), más `ssh://` con puerto, `http://` con puerto, `usuario:token@` (el token no aparece en nada) y una ruta `C:/…`;
+  - `Provider::guess`: un host desconocido o Azure DevOps dan `None`, nunca Bitbucket;
+  - plantillas de los tres proveedores y de uno propio: la rama `feat/a b#1` sale codificada, el project id de GitLab solo con valor, `$9` literal y una PR dentro del mismo repo;
+  - validación: sin grupos, `(?:x)`, `\(`, un `$2` con un solo grupo, una URL sin `$n` y una `C:/x/evil.exe?$1`; un *lookahead* compila;
+  - una regex catastrófica (`(a+)+$` sobre una cadena larga) llega al límite de pasos sin colgarse y no da enlace;
+  - propuesta: los cuatro patrones, el umbral del 10 %, que `utf-8` no se propone y la URL de cada proveedor;
+  - `openable`: `https://`, `http://`, `file://`, `javascript:`, `C:\…` y una ruta UNC;
+  - capas: cada combinación de local, compartida y global, con su `Source`.
+- **Configuración compartida** (`ramal-core/tests/shared_config.rs`): leer `.ramal.toml` con comentarios; un bloque que no vale se descarta solo él; exportar conserva los comentarios y lo que no toca; `vscode-git-graph.json` con todos los campos del esquema del original, con uno que no vale y con un JSON roto.
+- **Persistencia:** ida y vuelta de los campos nuevos de `RepoState` (`ramal-core/tests/state.rs`) y de `[integrations]` (`ramal-core/tests/settings.rs`); un `state.json` de la v0.4 y un `settings.toml` sin `[integrations]` se siguen leyendo.
+- **Vigilante** (`ramal-core/tests/watch.rs`): `.ramal.toml` y `.vscode/vscode-git-graph.json` dan `RepoConfig`; otro fichero de `.vscode/` sigue dando `WorkTree`.
+- **Git** (`ramal-git/tests/`, con `TestRepo` y un `HOME` temporal para el global): `read_config` con un valor local, uno global y uno de un `includeIf`; `SetConfig`/`UnsetConfig` en los dos niveles; añadir, editar, renombrar (las ramas siguen a su upstream) y borrar remotos (la lista de ramas que lo seguían); `PruneRemote` contra un remoto local; `get-url` con `insteadOf`; ocultar un remoto con `--exclude`.
+- **UI** (`ramal-ui/tests/repo_settings.rs`, con `TestRepo` y el `TestAppContext` de gpui):
+  - el panel se abre desde la acción y cambiar una casilla de General marca Ver;
+  - el nombre visible cambia la pestaña y vaciarlo vuelve a la carpeta;
+  - renombrar un remoto mueve su ojo y su configuración de PR;
+  - un enlace de issue en el detalle con la configuración global sola;
+  - "Ver issue" con una y con varias coincidencias;
+  - "Crear pull request…" atenuado sin configuración y con la URL esperada con ella (por el global sustituible);
+  - un `.ramal.toml` escrito en disco cambia los enlaces sin reiniciar.
+- **Registro de acciones:** los comandos nuevos tienen etiqueta en los dos idiomas y no hay atajos repetidos en un mismo contexto.
+- **Lo visual:** en la [lista de prueba manual](../prueba-manual.md), sección "Fase 4 (v0.5), solo Windows". Cada corte rellena su parte.
+
+**Hecho de un corte:** como en el PRD 03:
+- tests exigidos en verde;
+- CI de la PR en verde;
+- criterios de aceptación cumplidos;
+- si toca UI, su parte de la lista de prueba manual pasada en Windows.
+
+## Fuera de alcance
+
+- Cualquier llamada a la API de un proveedor, tokens o credenciales para issues o PRs.
+- Mostrar el estado o el título de los issues y de los PRs existentes.
+- Los commits que solo nombran los reflogs.
+- "Ramas al cargar" aparte del filtro de ramas, que ya se recuerda por repo.
+- Opciones de vista en `.ramal.toml` y casillas de tres estados en `RepoState`.
+- Enlaces de issues en las filas del grafo.
+- Push de la rama antes de crear el PR, y elegir otra rama destino al crearlo.
+- Importar `vscode-git-graph.json` copiándolo en el repo, o escribirlo.
+- Vigilar el `~/.gitconfig` global, y editar otras claves de git que no sean `user.name` y `user.email`.
+- Instaladores y validación en macOS y Linux.
+
+## Notas
+
+### Plan de cortes de la v0.5
+
+Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **Fase 4: configuración e integraciones**. No hay corte 0: GPUI Kit sigue fijado en 1.0.0 y no entra ningún crate nuevo (`fancy-regex` y `percent-encoding` ya se compilan como transitivos y pasan a ser directos). El corte 1 va primero; luego, el 2 y el 3 pueden ir en paralelo. El 4 va tras el 2 y el 3 (usa `openable` y la codificación del 3), y el 5 tras el 3 y el 4.
+
+| # | Corte | Historias | Depende de |
+|---|---|---|---|
+| [1](https://github.com/fcohermoso/ramal/issues/140) | **Panel, General y Usuario:**<br>• `OpenRepoSettings` y el diálogo con sus seis secciones (Remotos, Issues, Pull requests y Compartir, vacías)<br>• General con el estado del menú Ver<br>• nombre visible en pestaña, recientes y título<br>• `read_config`, `SetConfig` y `UnsetConfig`; identidad local y global | 1–6 | — |
+| [2](https://github.com/fcohermoso/ramal/issues/141) | **Remotos:**<br>• lista, añadir con fetch inmediato, editar con renombrado y borrar con aviso de upstreams<br>• fetch con Prune y Prune tags, y `PruneRemote`<br>• ojo por remoto y `hidden_remotes` | 7–14 | 1 |
+| [3](https://github.com/fcohermoso/ramal/issues/142) | **Enlazado de issues:**<br>• `ramal-core::integrations` (`IssueLinking`, `IssueLinker`, propuesta, `openable`) y `fancy-regex` con límite de pasos<br>• sección Issues con validación y propuesta<br>• Preferencias › Integraciones con lo global<br>• enlaces en el detalle y `ViewIssue` | 15–21 | 1 |
+| [4](https://github.com/fcohermoso/ramal/issues/143) | **Creación de PRs:**<br>• `RemoteUrl`, `Provider`, `PullRequestConfig` y plantillas con codificación<br>• sección Pull requests con el formulario<br>• proveedores propios en Preferencias › Integraciones<br>• `CreatePullRequest`<br>• renombrar o borrar un remoto actualiza la configuración de PR | 11, 22–26 | 2, 3 |
+| [5](https://github.com/fcohermoso/ramal/issues/144) | **Configuración compartida:**<br>• capas y `.ramal.toml`<br>• `vscode-git-graph.json` de solo lectura<br>• `Change::RepoConfig`<br>• sección Compartir y `ExportRepoConfig` | 27–32 | 3, 4 |
+| [6](https://github.com/fcohermoso/ramal/issues/145) | **Validación y v0.5.0:** pasada de la lista de prueba manual en Windows y publicación. | — | 1–5 |

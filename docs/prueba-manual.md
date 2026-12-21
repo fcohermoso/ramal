@@ -280,6 +280,17 @@ Cada corte del [PRD 03](prd/03-revision-de-codigo.md) añade aquí su parte.
   - [ ] Paleta: **Paleta de comandos** de la Fase 2 (atajos, recientes y "Ir a rama o tag…", que comparte el segundo paso con Retomar), y que Alt+↑/↓ siguen moviendo líneas en **Rebase interactivo**.
   - [ ] `state.json`: **Pestañas y sesión** del principio de la lista y **Filtros** ("Show Remote Branches" recordada por repo); con un `state.json` de la v0.3.1, sin `reviews`, Ramal arranca y conserva pestañas, anchos y filtros.
 
+## Fase 4 (v0.5), solo Windows
+
+Cada corte del [PRD 04](prd/04-configuracion-e-integraciones.md) rellena aquí su parte.
+
+- [ ] **Panel, General y Usuario** (corte 1, [#140](https://github.com/fcohermoso/ramal/issues/140)). Por rellenar en el corte.
+- [ ] **Remotos** (corte 2, [#141](https://github.com/fcohermoso/ramal/issues/141)). Por rellenar en el corte.
+- [ ] **Enlazado de issues** (corte 3, [#142](https://github.com/fcohermoso/ramal/issues/142)). Por rellenar en el corte.
+- [ ] **Creación de PRs** (corte 4, [#143](https://github.com/fcohermoso/ramal/issues/143)). Por rellenar en el corte.
+- [ ] **Configuración compartida** (corte 5, [#144](https://github.com/fcohermoso/ramal/issues/144)). Por rellenar en el corte.
+- [ ] **Regresiones** (corte 6, [#145](https://github.com/fcohermoso/ramal/issues/145)). Por rellenar en el corte.
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).
