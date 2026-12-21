@@ -197,3 +197,30 @@ fn a_merge_that_stops_on_a_conflict_is_seen_and_so_is_its_abort() {
     let got = collect(&w.rx, Duration::from_secs(3));
     assert!(got.contains(&Change::WorkTree), "{got:?}");
 }
+
+// The shared configuration (PRD 04, story 28).
+
+#[test]
+fn the_shared_configuration_files_are_the_repo_config() {
+    for rel in [".ramal.toml", ".vscode/vscode-git-graph.json"] {
+        assert_eq!(kind(rel), Some(Change::RepoConfig), "{rel}");
+    }
+    for rel in [
+        ".vscode/settings.json",
+        "sub/.ramal.toml",
+        "sub/.vscode/vscode-git-graph.json",
+        ".ramal.toml.tmp",
+    ] {
+        assert_eq!(kind(rel), Some(Change::WorkTree), "{rel}");
+    }
+}
+
+#[test]
+fn writing_ramal_toml_reads_the_shared_configuration_again() {
+    let w = watched();
+    w.t.write(".ramal.toml", "[issues]\n");
+    std::thread::sleep(Duration::from_millis(50));
+    w.t.write(".ramal.toml", "[issues]\nregex = '#(\\d+)'\n");
+    let got = collect(&w.rx, Duration::from_secs(3));
+    assert_eq!(got, [Change::RepoConfig]);
+}

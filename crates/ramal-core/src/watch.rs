@@ -20,6 +20,10 @@ pub enum Change {
     /// A file, the index or an operation in progress changed: recount the
     /// uncommitted changes and read the operation again.
     WorkTree,
+    /// `.ramal.toml` or `.vscode/vscode-git-graph.json` changed (PRD 04,
+    /// story 28): read the shared configuration again. They are files of
+    /// the working tree too, so the uncommitted changes are recounted.
+    RepoConfig,
 }
 
 /// Where a repo keeps its files. In a linked worktree `git_dir` is
@@ -59,6 +63,9 @@ pub fn classify(paths: &GitPaths, path: &Path) -> Option<Change> {
         return refs.then_some(Change::Refs);
     }
     let rel = path.strip_prefix(&paths.root).ok()?;
+    if crate::shared_config::is_shared_file(rel) {
+        return Some(Change::RepoConfig);
+    }
     let in_git = rel
         .components()
         .next()
@@ -237,14 +244,19 @@ fn debounce(
 ) {
     let mut refs = Pending::default();
     let mut tree = Pending::default();
+    let mut config = Pending::default();
     // Files changed in this burst, relative to the root; `None` once the
     // index changed, which always counts.
     let mut files: Option<BTreeSet<String>> = Some(BTreeSet::new());
     loop {
-        let next = [refs.due(REFS_DEBOUNCE), tree.due(WORKTREE_DEBOUNCE)]
-            .into_iter()
-            .flatten()
-            .min();
+        let next = [
+            refs.due(REFS_DEBOUNCE),
+            tree.due(WORKTREE_DEBOUNCE),
+            config.due(WORKTREE_DEBOUNCE),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         let event = match next {
             Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                 Ok(e) => Some(e),
@@ -261,6 +273,7 @@ fn debounce(
             // Ramal's own action: nothing of this burst counts.
             refs = Pending::default();
             tree = Pending::default();
+            config = Pending::default();
             files = Some(BTreeSet::new());
             continue;
         }
@@ -271,6 +284,7 @@ fn debounce(
             for path in &event.paths {
                 match classify(paths, path) {
                     Some(Change::Refs) => refs.touch(now),
+                    Some(Change::RepoConfig) => config.touch(now),
                     Some(Change::WorkTree) => {
                         tree.touch(now);
                         match path.strip_prefix(&paths.root) {
@@ -304,6 +318,10 @@ fn debounce(
             if counts {
                 on_change(Change::WorkTree);
             }
+        }
+        if config.due(WORKTREE_DEBOUNCE).is_some_and(|d| d <= now) {
+            config = Pending::default();
+            on_change(Change::RepoConfig);
         }
     }
 }

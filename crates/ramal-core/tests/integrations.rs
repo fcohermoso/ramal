@@ -533,6 +533,24 @@ fn the_layers_resolve_the_pull_requests_without_a_global_one() {
 }
 
 #[test]
+fn what_is_exported_is_what_applies_from_this_repo_or_the_shared_file() {
+    // Story 31: never the global layer.
+    let (l, s, g) = (
+        linking("#(\\d+)", "https://l/$1"),
+        linking("#(\\d+)", "https://s/$1"),
+        linking("#(\\d+)", "https://g/$1"),
+    );
+    let layers = |local: bool, shared: bool| Layers {
+        local: local.then_some(&l),
+        shared: shared.then_some((SharedFile::GitGraphJson, &s)),
+        global: Some(&g),
+    };
+    assert_eq!(layers(true, true).exportable(), Some(&l));
+    assert_eq!(layers(false, true).exportable(), Some(&s));
+    assert_eq!(layers(false, false).exportable(), None);
+}
+
+#[test]
 fn the_default_destination_branch_prefers_main_then_master_then_the_first() {
     let b = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(default_branch(&b(&["a", "master", "main"])), "main");
