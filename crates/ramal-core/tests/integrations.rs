@@ -3,8 +3,8 @@
 //! the layers, as tables.
 
 use ramal_core::integrations::{
-    IssueError, IssueLinking, Layers, Proposal, RemoteUrl, STEP_LIMIT, SharedFile, Source,
-    encode, openable, propose,
+    IssueError, IssueLinking, Layers, Proposal, RemoteUrl, STEP_LIMIT, SharedFile, Source, encode,
+    openable, propose,
 };
 
 fn linking(regex: &str, url: &str) -> IssueLinking {
@@ -85,17 +85,32 @@ fn a_dollar_without_a_group_number_stays_literal() {
 #[test]
 fn invalid_linkings_say_why() {
     let error = |r: &str, u: &str| linking(r, u).compile().err();
-    assert!(matches!(error("(", "https://x/$1"), Some(IssueError::Regex(_))));
+    assert!(matches!(
+        error("(", "https://x/$1"),
+        Some(IssueError::Regex(_))
+    ));
     assert_eq!(error(r"#\d+", "https://x/$1"), Some(IssueError::NoGroups));
-    assert_eq!(error(r"#(?:\d+)", "https://x/$1"), Some(IssueError::NoGroups));
-    assert_eq!(error(r"\(\d+\)", "https://x/$1"), Some(IssueError::NoGroups));
+    assert_eq!(
+        error(r"#(?:\d+)", "https://x/$1"),
+        Some(IssueError::NoGroups)
+    );
+    assert_eq!(
+        error(r"\(\d+\)", "https://x/$1"),
+        Some(IssueError::NoGroups)
+    );
     assert_eq!(error("", "https://x/$1"), Some(IssueError::NoGroups));
     assert_eq!(
         error(r"#(\d+)", "https://x/$2"),
         Some(IssueError::MissingGroup(2))
     );
-    assert_eq!(error(r"#(\d+)", "https://x/"), Some(IssueError::NoGroupInUrl));
-    assert_eq!(error(r"#(\d+)", "C:/x/evil.exe?$1"), Some(IssueError::NotHttp));
+    assert_eq!(
+        error(r"#(\d+)", "https://x/"),
+        Some(IssueError::NoGroupInUrl)
+    );
+    assert_eq!(
+        error(r"#(\d+)", "C:/x/evil.exe?$1"),
+        Some(IssueError::NotHttp)
+    );
     assert_eq!(error(r"#(\d+)", ""), Some(IssueError::NotHttp));
     assert!(error(r"#(\d+)", "HTTPS://x/$1").is_none());
     assert!(error(r"(a)(b)", "http://x/$2$1").is_none());
@@ -156,9 +171,12 @@ fn only_http_urls_are_openable() {
     }
 }
 
+/// Host, port, owner, repo and `host_root()`.
+type Parsed<'a> = (&'a str, Option<u16>, &'a str, &'a str, &'a str);
+
 #[test]
 fn remote_urls_give_host_owner_and_repo() {
-    let table: [(&str, Option<(&str, Option<u16>, &str, &str, &str)>); 15] = [
+    let table: [(&str, Option<Parsed>); 15] = [
         (
             "https://github.com/owner/repo.git",
             Some(("github.com", None, "owner", "repo", "https://github.com")),
@@ -191,15 +209,33 @@ fn remote_urls_give_host_owner_and_repo() {
         ),
         (
             "https://user:secret-token@gitlab.com/group/sub/repo.git",
-            Some(("gitlab.com", None, "group/sub", "repo", "https://gitlab.com")),
+            Some((
+                "gitlab.com",
+                None,
+                "group/sub",
+                "repo",
+                "https://gitlab.com",
+            )),
         ),
         (
             "git@gitlab.com:group/sub/repo.git",
-            Some(("gitlab.com", None, "group/sub", "repo", "https://gitlab.com")),
+            Some((
+                "gitlab.com",
+                None,
+                "group/sub",
+                "repo",
+                "https://gitlab.com",
+            )),
         ),
         (
             "https://bitbucket.org/owner/repo.git",
-            Some(("bitbucket.org", None, "owner", "repo", "https://bitbucket.org")),
+            Some((
+                "bitbucket.org",
+                None,
+                "owner",
+                "repo",
+                "https://bitbucket.org",
+            )),
         ),
         ("https://host.org/repo.git", None),
         ("C:/repos/x", None),
@@ -255,7 +291,10 @@ fn the_proposal_needs_more_than_a_tenth_of_the_commits() {
 
 #[test]
 fn lowercase_words_with_numbers_are_not_proposed() {
-    assert_eq!(proposal(&["Read utf-8", "Use utf-16", "x86-64"], None), None);
+    assert_eq!(
+        proposal(&["Read utf-8", "Use utf-16", "x86-64"], None),
+        None
+    );
 }
 
 #[test]
@@ -280,7 +319,11 @@ fn the_url_is_proposed_for_known_providers_with_hash_numbers() {
     assert_eq!(jira.url, None);
     // What is proposed is valid once there is a URL.
     let p = proposal(&["Fix #1"], Some("git@github.com:o/r.git")).unwrap();
-    assert!(linking(&p.regex, p.url.as_deref().unwrap()).compile().is_ok());
+    assert!(
+        linking(&p.regex, p.url.as_deref().unwrap())
+            .compile()
+            .is_ok()
+    );
 }
 
 #[test]
@@ -292,8 +335,20 @@ fn the_layers_resolve_the_linking_with_where_it_comes_from() {
     );
     let table = [
         (true, None, true, Some(&l), Source::Local),
-        (true, Some(SharedFile::RamalToml), true, Some(&l), Source::Local),
-        (false, Some(SharedFile::RamalToml), true, Some(&s), Source::RamalToml),
+        (
+            true,
+            Some(SharedFile::RamalToml),
+            true,
+            Some(&l),
+            Source::Local,
+        ),
+        (
+            false,
+            Some(SharedFile::RamalToml),
+            true,
+            Some(&s),
+            Source::RamalToml,
+        ),
         (
             false,
             Some(SharedFile::GitGraphJson),

@@ -210,7 +210,10 @@ pub fn encode(value: &str) -> String {
 /// only door of the integrations to the browser, which on Windows would
 /// open paths and programs too.
 pub fn openable(url: &str) -> Option<&str> {
-    let starts = |p: &str| url.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p));
+    let starts = |p: &str| {
+        url.get(..p.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(p))
+    };
     let rest = ["https://", "http://"].into_iter().find(|p| starts(p))?;
     (url.len() > rest.len()).then_some(url)
 }

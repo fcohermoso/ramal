@@ -1141,7 +1141,7 @@ impl RepoView {
                     label: menu_label.clone(),
                     remote,
                 };
-                let menu = Self::select_for_menu(&view, selection, menu, cx);
+                let menu = Self::select_for_menu(&view, selection, menu, window, cx);
                 // A combined label: its remote branch in a submenu (PRD 02,
                 // story 30).
                 let Some(paired) = menu_label.paired.clone() else {
@@ -1149,8 +1149,8 @@ impl RepoView {
                 };
                 let view = view.clone();
                 menu.separator()
-                    .submenu(paired.name.clone(), window, cx, move |sub, _, cx| {
-                        Self::remote_submenu(&view, &paired.name, sub, cx)
+                    .submenu(paired.name.clone(), window, cx, move |sub, window, cx| {
+                        Self::remote_submenu(&view, &paired.name, sub, window, cx)
                     })
             })
             .into_any_element()

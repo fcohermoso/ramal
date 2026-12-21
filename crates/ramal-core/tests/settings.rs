@@ -4,9 +4,9 @@
 
 use ramal_core::integrations::IssueLinking;
 use ramal_core::settings::{
-    IntegrationSettings,
-    DateFormat, DateType, DetailPosition, FileView, GraphStyle, LanguageChoice, MessageSettings,
-    Presentation, Settings, SettingsFile, ThemeChoice, VisibleColumns,
+    DateFormat, DateType, DetailPosition, FileView, GraphStyle, IntegrationSettings,
+    LanguageChoice, MessageSettings, Presentation, Settings, SettingsFile, ThemeChoice,
+    VisibleColumns,
 };
 
 struct Fixture {

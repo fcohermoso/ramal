@@ -241,8 +241,5 @@ fn an_anchored_regex_matches_at_the_start_of_each_line() {
 
 #[test]
 fn without_a_linker_nothing_changes() {
-    assert_eq!(
-        spans_linked("Fix #12", ALL, None),
-        spans("Fix #12", ALL)
-    );
+    assert_eq!(spans_linked("Fix #12", ALL, None), spans("Fix #12", ALL));
 }

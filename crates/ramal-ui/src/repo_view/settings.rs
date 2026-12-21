@@ -22,6 +22,8 @@ impl RepoView {
             repo,
             folder: self.folder_name(),
             display_name: self.display_name.clone(),
+            issue_linking: self.applied_issue_linking().0.cloned(),
+            subjects: self.loaded_subjects(),
         };
         let view = cx.entity();
         let panel = cx.new(|cx| RepoSettings::new(view, opened, window, cx));

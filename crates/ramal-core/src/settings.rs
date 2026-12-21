@@ -486,7 +486,9 @@ fn save_integrations(doc: &mut DocumentMut, settings: &Settings) {
                 *item = Item::Table(t);
             }
             let table = item.as_table_like_mut().expect("just made a table");
-            let issues = table.entry(ISSUES).or_insert_with(|| Item::Table(Table::new()));
+            let issues = table
+                .entry(ISSUES)
+                .or_insert_with(|| Item::Table(Table::new()));
             if issues.as_table_like().is_none() {
                 *issues = Item::Table(Table::new());
             }
@@ -505,10 +507,7 @@ fn save_integrations(doc: &mut DocumentMut, settings: &Settings) {
             }
         }
         None => {
-            let Some(table) = doc
-                .get_mut(INTEGRATIONS)
-                .and_then(Item::as_table_like_mut)
-            else {
+            let Some(table) = doc.get_mut(INTEGRATIONS).and_then(Item::as_table_like_mut) else {
                 return;
             };
             table.remove(ISSUES);

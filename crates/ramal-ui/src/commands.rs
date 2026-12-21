@@ -197,6 +197,8 @@ commands! {
     PushBranch: Branch, "menu.branch.push", ["push"];
     // Also on a remote branch (story 58).
     RebaseOnBranch: Branch, "menu.branch.rebase", ["rebase", "onto", "base"];
+    // The issue a local or remote branch names (PRD 04, story 20).
+    ViewIssue: Branch, "menu.branch.view_issue", ["issue", "ticket", "open", "browser"];
     CopyBranchName: Branch, "menu.branch.copy", ["copy", "name"];
     // A remote branch.
     CheckoutRemoteBranch: RemoteBranch, "menu.branch.checkout_remote", ["checkout", "track"];
@@ -368,6 +370,7 @@ impl Command {
             CopyCommitHash
                 | CopyCommitSubject
                 | CopyBranchName
+                | ViewIssue
                 | CopyTagName
                 | CopyStashName
                 | CopyStashHash
@@ -535,6 +538,8 @@ pub struct Facts {
     /// The code reviews under way in the repo of the active tab (PRD 03,
     /// stories 11-13).
     pub reviews: usize,
+    /// The issues the name of the branch selected names (PRD 04, story 20).
+    pub issue_matches: usize,
 }
 
 /// What the commands need to know of the code review shown (PRD 03).
@@ -611,6 +616,11 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
             sel,
             Some(Selected::Branch { .. } | Selected::Remote { .. } | Selected::RemoteHead)
         ),
+        // Only when its name matches the regex that applies (story 20).
+        ViewIssue => {
+            matches!(sel, Some(Selected::Branch { .. } | Selected::Remote { .. }))
+                && facts.issue_matches > 0
+        }
         CheckoutRemoteBranch => matches!(sel, Some(Selected::Remote { .. })),
         DeleteRemoteBranch => matches!(sel, Some(Selected::Remote { remote: Some(_) })),
         FetchIntoBranch => {
@@ -817,6 +827,7 @@ impl RowMenu {
                 C(RebaseOnBranch),
                 C(PushBranch),
                 Separator,
+                IfApplicable(ViewIssue),
                 C(CopyBranchName),
             ],
             RowMenu::Remote { known: true } => &[
@@ -826,12 +837,14 @@ impl RowMenu {
                 C(PullIntoCurrent),
                 C(RebaseOnBranch),
                 Separator,
+                IfApplicable(ViewIssue),
                 C(CopyBranchName),
             ],
             RowMenu::Remote { known: false } => &[
                 C(CheckoutRemoteBranch),
                 C(RebaseOnBranch),
                 Separator,
+                IfApplicable(ViewIssue),
                 C(CopyBranchName),
             ],
             RowMenu::Tag => &[C(DeleteTag), C(PushTag), Separator, C(CopyTagName)],
@@ -884,14 +897,34 @@ pub(crate) fn row_menu(
     facts: &Facts,
     target: FocusHandle,
 ) -> PopupMenu {
+    row_menu_with(menu, kind, facts, target, |menu, _| (menu, false))
+}
+
+/// [`row_menu`], where `submenu` may turn an entry that can run into a
+/// submenu, as "View Issue" with several issues (PRD 04, story 20): it
+/// gives back the menu, and `true` if it added the entry itself.
+pub(crate) fn row_menu_with(
+    menu: PopupMenu,
+    kind: RowMenu,
+    facts: &Facts,
+    target: FocusHandle,
+    mut submenu: impl FnMut(PopupMenu, Command) -> (PopupMenu, bool),
+) -> PopupMenu {
+    let mut entry = |menu: PopupMenu, c: Command, a: Availability| match a {
+        Availability::Available => match submenu(menu, c) {
+            (menu, true) => menu,
+            (menu, false) => menu.item(menu_item(c, a)),
+        },
+        a => menu.item(menu_item(c, a)),
+    };
     kind.entries()
         .iter()
-        .fold(menu.action_context(target), |menu, entry| match *entry {
+        .fold(menu.action_context(target), |menu, e| match *e {
             Entry::Separator => menu.separator(),
-            Entry::Command(c) => menu.item(menu_item(c, availability(c, facts))),
+            Entry::Command(c) => entry(menu, c, availability(c, facts)),
             Entry::IfApplicable(c) => match availability(c, facts) {
                 Availability::NotApplicable => menu,
-                a => menu.item(menu_item(c, a)),
+                a => entry(menu, c, a),
             },
         })
 }
@@ -935,22 +968,28 @@ pub(crate) fn row_submenu(
     kind: RowMenu,
     facts: &Facts,
     run: RunEntry,
+    mut submenu: impl FnMut(PopupMenu, Command) -> (PopupMenu, bool),
 ) -> PopupMenu {
-    let item = |c: Command, a: Availability| match a {
-        Availability::Available => {
-            let run = run.clone();
-            PopupMenuItem::new(c.label()).on_click(move |_, window, cx| run(c, window, cx))
-        }
-        a => menu_item(c, a),
+    let mut item = |menu: PopupMenu, c: Command, a: Availability| match a {
+        Availability::Available => match submenu(menu, c) {
+            (menu, true) => menu,
+            (menu, false) => {
+                let run = run.clone();
+                menu.item(
+                    PopupMenuItem::new(c.label()).on_click(move |_, window, cx| run(c, window, cx)),
+                )
+            }
+        },
+        a => menu.item(menu_item(c, a)),
     };
     kind.entries()
         .iter()
         .fold(menu, |menu, entry| match *entry {
             Entry::Separator => menu.separator(),
-            Entry::Command(c) => menu.item(item(c, availability(c, facts))),
+            Entry::Command(c) => item(menu, c, availability(c, facts)),
             Entry::IfApplicable(c) => match availability(c, facts) {
                 Availability::NotApplicable => menu,
-                a => menu.item(item(c, a)),
+                a => item(menu, c, a),
             },
         })
 }

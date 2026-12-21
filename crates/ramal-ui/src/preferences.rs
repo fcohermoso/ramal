@@ -5,7 +5,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::Radio;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::*;
 use ramal_core::settings::{
     Choice, DateFormat, DateType, DetailPosition, FileView, GraphStyle, LanguageChoice,
@@ -13,6 +13,7 @@ use ramal_core::settings::{
 };
 
 use crate::i18n::{after_restart, tr};
+use crate::issue_linking::{IssueFields, Typed as IssueTyped};
 use crate::{CloseTab, Workspace};
 
 /// A setting that is typed.
@@ -93,6 +94,8 @@ pub(crate) struct Preferences {
     /// As the workspace has them.
     settings: Settings,
     typed: Vec<Typed>,
+    /// The global issue linking (PRD 04, story 18).
+    issues: IssueFields,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -132,12 +135,20 @@ impl Preferences {
             // Without the window of the tabs there is nothing to set.
             cx.observe_release_in(ws, window, |_, _, window, _| window.remove_window()),
         ];
+        let issues = IssueFields::new(
+            "pref-issues",
+            settings.integrations.issue_linking.as_ref(),
+            Self::issues_changed,
+            window,
+            cx,
+        );
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Self {
             ws: ws.downgrade(),
             settings,
             typed,
+            issues,
             focus,
             _subs: subs,
         }
@@ -163,6 +174,24 @@ impl Preferences {
         self.typed[i].invalid = !valid;
         if valid {
             self.change(|s| *s = new, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// A key in the global regex or URL: saved once both are valid, and
+    /// taken away when both are empty (story 18).
+    fn issues_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.settings.integrations.issue_linking.clone();
+        let new = match self.issues.check(cx) {
+            IssueTyped::Valid(l) => Some(l),
+            IssueTyped::Empty => None,
+            IssueTyped::Invalid => {
+                cx.notify();
+                return;
+            }
+        };
+        if new != now {
+            self.change(|s| s.integrations.issue_linking = new, window, cx);
         }
         cx.notify();
     }
@@ -430,5 +459,26 @@ impl Render for Preferences {
                 |s, on| s.messages.markdown = on,
                 cx,
             ))
+            // Preferences › Integrations (PRD 04, story 18).
+            .child(
+                v_flex()
+                    .id("pref-integrations")
+                    .gap_2()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .child(div().text_lg().child(tr!("issue_linking.prefs_title")))
+                    .child(
+                        div()
+                            .font_semibold()
+                            .child(tr!("issue_linking.prefs_issues")),
+                    )
+                    .child(
+                        div()
+                            .text_color(theme.muted_foreground)
+                            .child(tr!("issue_linking.prefs_description")),
+                    )
+                    .child(self.issues.render(cx)),
+            )
     }
 }

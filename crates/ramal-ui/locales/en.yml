@@ -77,6 +77,7 @@ menu:
     rebase: "Rebase current branch on Branch…"
     push: "Push Branch…"
     copy: "Copy Branch Name"
+    view_issue: "View Issue"
   tag:
     delete: "Delete Tag…"
     push: "Push Tag…"
@@ -726,6 +727,32 @@ review:
   gone_title: "The review cannot open"
   gone: "The review of %{name} can no longer open: the commit does not exist"
   gone_end: "End It"
+
+# Issue linking (PRD 04, stories 15-21).
+issue_linking:
+  regex: "Regex"
+  url: "URL"
+  description: "The issue numbers in commit messages become links, and \"View Issue\" opens the one a branch names. The regex needs at least one capturing group, and the URL uses $1, $2… for them."
+  applies: "Applied: %{source}"
+  source_local: "From this repo"
+  source_ramal_toml: "From .ramal.toml"
+  source_git_graph: "From vscode-git-graph.json"
+  source_global: "Global"
+  source_none: "Not configured"
+  use_inherited: "Use Inherited"
+  inherited_hint: "What you type here is saved in this repo once the regex and the URL are valid."
+  proposal_note: "Proposed from the loaded commits; check it"
+  proposal_no_url: "No URL: fill it in yourself."
+  use_proposal: "Use the Proposal"
+  prefs_title: "Integrations"
+  prefs_issues: "Issue linking"
+  prefs_description: "The issue regex and URL of the repos without their own. With both empty there is no global issue linking."
+  error_regex: "The regex does not compile: %{error}"
+  error_no_groups: "The regex needs at least one capturing group"
+  error_not_http: "The URL must start with http:// or https://"
+  error_no_group_in_url: "The URL must use at least one $n"
+  error_missing_group: "The regex has no group %{number} for $%{number}"
+  not_openable: "Not opened: the URL does not start with http:// or https://"
 
 # The settings of a repo (PRD 04).
 repo_settings:
