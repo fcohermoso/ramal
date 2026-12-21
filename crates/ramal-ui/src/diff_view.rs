@@ -8,12 +8,15 @@ use std::sync::Arc;
 use gpui_kit::base::{Disableable as _, Selectable as _};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::diff::{
     Diff, DiffFile, DiffFileStatus, DiffHoverHighlight, DiffInlineUnit, DiffMode, DiffSide,
     DiffState,
 };
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ramal_core::DiffReader;
 use ramal_core::compare::Ends;
@@ -21,7 +24,7 @@ use ramal_git::{DifftoolTarget, ObjectId};
 
 use crate::diff_options::{DiffPrefs, DifftoolButton, format_size, starts_collapsed};
 use crate::file_view::FileTarget;
-use crate::i18n::{error_text, tr};
+use crate::i18n::{error_text, format_number, tr};
 
 /// What the diff view compares.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,14 +122,56 @@ impl DiffSource {
 /// opened the diff selects the file and offers the commands of files.
 pub(crate) type FileMenu = std::rc::Rc<dyn Fn(FileTarget, PopupMenu, &mut App) -> PopupMenu>;
 
+/// What the diff view shows of the code review (PRD 03, stories 1, 2, 7
+/// and 9). The tab owns the review and gives the view this snapshot after
+/// each change; the view tells the tab what the user did with
+/// [`DiffViewEvent`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum DiffReview {
+    /// Nothing to review: the uncommitted changes, a file against the
+    /// working tree, a comparison with them, or no files.
+    #[default]
+    None,
+    /// "Start Review".
+    Startable,
+    Active(ReviewShown),
+}
+
+/// A review under way, as the diff view shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewShown {
+    /// "n of m".
+    pub done: usize,
+    pub total: usize,
+    /// Each file of the review, by the path shown, and whether it is
+    /// reviewed. A file of the diff not in it has no box.
+    pub files: Arc<HashMap<String, bool>>,
+    /// The file selected in the list, with the eye: the last viewed.
+    pub last_viewed: Option<String>,
+}
+
+impl ReviewShown {
+    fn pending(&self, path: &str) -> bool {
+        self.files.get(path) == Some(&false)
+    }
+}
+
 /// What the diff view tells the view that opened it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum DiffViewEvent {
     /// Esc or the back button.
     Close,
     /// The mode or the marking inside lines changed: the next diff opens
     /// the same way.
     Prefs(DiffPrefs),
+    /// "Start Review" or "End" in the toolbar (PRD 03, stories 1 and 3).
+    StartReview,
+    EndReview,
+    /// A file of the list clicked: it is reviewed (story 6).
+    ReviewClicked(String),
+    /// The box "Reviewed" of a file ticked or not; the view has already
+    /// folded or unfolded it (story 7).
+    ReviewChecked(String, bool),
 }
 
 struct Patch {
@@ -150,6 +195,8 @@ pub struct DiffView {
     large_reads: HashMap<String, Option<String>>,
     _large_tasks: Vec<Task<()>>,
     file_menu: Option<FileMenu>,
+    /// The code review shown (PRD 03).
+    review: DiffReview,
 }
 
 impl EventEmitter<DiffViewEvent> for DiffView {}
@@ -191,6 +238,7 @@ impl DiffView {
             large_reads: HashMap::new(),
             _large_tasks: Vec::new(),
             file_menu: None,
+            review: DiffReview::None,
         }
     }
 
@@ -213,10 +261,22 @@ impl DiffView {
                 .filter(|f| starts_collapsed(f.additions(), f.deletions()))
                 .map(|f| f.path().clone())
                 .collect();
+            // The reviewed ones start folded, except the one it opens on,
+            // which a click has just reviewed (PRD 03, story 7).
+            let reviewed: Vec<SharedString> = match &self.review {
+                DiffReview::Active(r) => p
+                    .files
+                    .iter()
+                    .map(|f| f.path().clone())
+                    .filter(|f| f.as_ref() != file && r.files.get(f.as_ref()) == Some(&true))
+                    .collect(),
+                _ => Vec::new(),
+            };
             let files = p.files.clone();
             self.state.update(cx, |s, cx| {
                 s.set_files(files, cx);
                 s.set_files_collapsed(large, true, cx);
+                s.set_files_collapsed(reviewed, true, cx);
                 s.scroll_to_file(file, cx);
             });
         }
@@ -308,6 +368,45 @@ impl DiffView {
         self.state.read(cx).is_file_collapsed(path)
     }
 
+    /// What it shows of the code review (PRD 03).
+    pub fn review(&self) -> &DiffReview {
+        &self.review
+    }
+
+    /// The tab gives it the review after each change.
+    pub(crate) fn set_review(&mut self, review: DiffReview, cx: &mut Context<Self>) {
+        if self.review != review {
+            self.review = review;
+            cx.notify();
+        }
+    }
+
+    /// The files of the diff, in its order; none until the patch is read.
+    pub(crate) fn file_paths(&self) -> Vec<String> {
+        match &self.patch {
+            Some(Ok(p)) => p.files.iter().map(|f| f.path().to_string()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Brings `path` to the top, without marking it (PRD 03, story 10).
+    pub(crate) fn scroll_to(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| s.scroll_to_file(path, cx));
+    }
+
+    /// Folds `path`, or unfolds it (PRD 03, stories 7 and 10).
+    pub(crate) fn set_collapsed(&mut self, path: &str, collapsed: bool, cx: &mut Context<Self>) {
+        self.state
+            .update(cx, |s, cx| s.set_file_collapsed(path, collapsed, cx));
+    }
+
+    /// The box "Reviewed" of `path` (story 7): ticking it folds the file,
+    /// unticking it unfolds it, and the tab marks it.
+    fn check_reviewed(&mut self, path: String, reviewed: bool, cx: &mut Context<Self>) {
+        self.set_collapsed(&path, reviewed, cx);
+        cx.emit(DiffViewEvent::ReviewChecked(path, reviewed));
+    }
+
     fn set_prefs(&mut self, prefs: DiffPrefs, cx: &mut Context<Self>) {
         self.prefs = prefs;
         self.state.update(cx, |s, cx| {
@@ -320,6 +419,7 @@ impl DiffView {
 
     fn render_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        let review = self.render_review_bar(cx);
         let prefs = self.prefs;
         let mode = |id: &'static str, label: SharedString, m: DiffMode| {
             Button::new(id)
@@ -364,6 +464,7 @@ impl DiffView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.source.title()),
             )
+            .children(review)
             .child(mode("diff-mode-split", tr!("diff.split"), DiffMode::Split))
             .child(mode(
                 "diff-mode-unified",
@@ -383,6 +484,60 @@ impl DiffView {
             ))
             .child(inline("diff-inline-lines", tr!("diff.lines"), None))
             .into_any_element()
+    }
+
+    /// "Start Review", or "Review: n of m · End", in the toolbar (PRD 03,
+    /// stories 1-3), as over the files of the detail.
+    fn render_review_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = cx.theme().clone();
+        let bar = h_flex()
+            .id("diff-review")
+            .test_support()
+            .flex_none()
+            .gap_2()
+            .pr_3();
+        match &self.review {
+            DiffReview::None => None,
+            DiffReview::Startable => Some(
+                bar.child(
+                    Button::new("diff-review-start")
+                        .xsmall()
+                        .outline()
+                        .label(tr!("review.start"))
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(DiffViewEvent::StartReview))),
+                )
+                .into_any_element(),
+            ),
+            DiffReview::Active(r) => Some(
+                bar.child(
+                    div()
+                        .id("diff-review-progress")
+                        .test_support()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(tr!(
+                            "review.progress",
+                            done = format_number(r.done),
+                            total = format_number(r.total)
+                        )),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child("·"),
+                )
+                .child(
+                    Button::new("diff-review-end")
+                        .xsmall()
+                        .ghost()
+                        .label(tr!("review.end"))
+                        .tooltip(tr!("review.end_hint"))
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(DiffViewEvent::EndReview))),
+                )
+                .into_any_element(),
+            ),
+        }
     }
 
     fn render_file_list(&self, p: &Patch, cx: &mut Context<Self>) -> AnyElement {
@@ -413,18 +568,58 @@ impl DiffView {
                     p.untracked.contains(path.as_ref()),
                 );
                 let menu = self.file_menu.clone();
+                // The pending ones in bold, and the eye on the last viewed,
+                // which is the one selected (PRD 03, stories 2, 9 and 10).
+                let (pending, viewed, in_review) = match &self.review {
+                    DiffReview::Active(r) => (
+                        r.pending(&path),
+                        r.last_viewed.as_deref() == Some(path.as_ref()),
+                        r.files.contains_key(path.as_ref()),
+                    ),
+                    _ => (false, false, false),
+                };
+                let eye = viewed.then(|| {
+                    div()
+                        .id(SharedString::from(format!("diff-viewed:{path}")))
+                        .test_support()
+                        .flex_none()
+                        .pl_1()
+                        .text_color(theme.muted_foreground)
+                        .child(Icon::new(IconName::Eye).xsmall())
+                        .tooltip(|window, cx| {
+                            Tooltip::new(tr!("review.last_viewed")).build(window, cx)
+                        })
+                });
                 let row = h_flex()
                     .id(SharedString::from(format!("diff-list:{path}")))
                     .test_support()
                     .gap_1()
                     .px_2()
                     .cursor_pointer()
+                    .when(viewed, |d| d.bg(theme.list_active))
                     .hover(|d| d.bg(theme.list_hover))
                     .child(div().w(px(12.)).text_color(colour).child(letter))
-                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .when(pending, |d| d.font_weight(FontWeight::BOLD))
+                                    .child(name),
+                            )
+                            .children(eye),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let path = path.clone();
                         this.state.update(cx, |s, cx| s.scroll_to_file(&path, cx));
+                        // A click reviews it (PRD 03, story 6).
+                        if in_review {
+                            cx.emit(DiffViewEvent::ReviewClicked(path.to_string()));
+                        }
                     }));
                 match menu {
                     Some(menu) => row
@@ -441,6 +636,11 @@ impl DiffView {
         let (tool, untracked) = (p.tool.clone(), p.untracked.clone());
         let (large, reads) = (p.large.clone(), Arc::new(self.large_reads.clone()));
         let (this, theme) = (cx.entity().downgrade(), cx.theme().clone());
+        let review_view = this.clone();
+        let reviewed = match &self.review {
+            DiffReview::Active(r) => Some(r.files.clone()),
+            _ => None,
+        };
         Diff::new(&self.state)
             .syntax_highlight(true)
             .hover_highlight(DiffHoverHighlight::Line)
@@ -476,17 +676,42 @@ impl DiffView {
                 let path = file.path().to_string();
                 let b = DifftoolButton::new(tool.as_deref(), untracked.contains(&path));
                 let reader = reader.clone();
-                Button::new(SharedString::from(format!("difftool:{path}")))
-                    .xsmall()
-                    .ghost()
-                    .label(b.label)
-                    .disabled(!b.enabled)
-                    .tooltip(b.hint)
-                    .on_click(move |_, _, _| {
-                        // A tool that fails to start shows nothing; git
-                        // reports nothing either for a tool that exits.
-                        let _ = reader.open_difftool(target, &path);
-                    })
+                // The box "Reviewed" (PRD 03, story 7). The header is drawn
+                // twice, in its row and pinned on top, and cannot read the
+                // state of the diff: the review comes captured.
+                let check = reviewed.as_ref().and_then(|r| {
+                    let checked = *r.get(&path)?;
+                    let (this, path) = (review_view.clone(), path.clone());
+                    Some(
+                        div()
+                            .id(SharedString::from(format!("reviewed:{path}")))
+                            .test_support()
+                            .child(
+                                Checkbox::new(SharedString::from(format!("reviewed-box:{path}")))
+                                    .checked(checked)
+                                    .label(tr!("review.reviewed"))
+                                    .on_click(move |checked, _, cx| {
+                                        let (path, checked) = (path.clone(), *checked);
+                                        let _ = this.update(cx, |v, cx| {
+                                            v.check_reviewed(path, checked, cx)
+                                        });
+                                    }),
+                            ),
+                    )
+                });
+                h_flex().gap_2().children(check).child(
+                    Button::new(SharedString::from(format!("difftool:{path}")))
+                        .xsmall()
+                        .ghost()
+                        .label(b.label)
+                        .disabled(!b.enabled)
+                        .tooltip(b.hint)
+                        .on_click(move |_, _, _| {
+                            // A tool that fails to start shows nothing; git
+                            // reports nothing either for a tool that exits.
+                            let _ = reader.open_difftool(target, &path);
+                        }),
+                )
             })
             .size_full()
     }
@@ -568,6 +793,7 @@ impl Render for DiffView {
         v_flex()
             .id("diff-view")
             .test_support()
+            .key_context(crate::menus::DIFF)
             .track_focus(&self.focus)
             .size_full()
             .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {

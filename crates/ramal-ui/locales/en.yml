@@ -572,6 +572,7 @@ palette:
     commit: "Selected commit «%{subject}»"
     commit_plain: "Selected commit"
     operation: "Operation in progress"
+    review: "Review"
   refs:
     placeholder: "Choose a branch or a tag…"
     branches: "Branches"
@@ -701,3 +702,9 @@ review:
     other: "Review finished: %{count} files"
   undo: "Undo"
   last_viewed: "Last viewed"
+  # In the diff view and the palette (PRD 03, stories 7 and 10).
+  reviewed: "Reviewed"
+  end_command: "End Review"
+  toggle_next: "Toggle Reviewed and Go to Next Pending"
+  next_pending: "Next Pending File"
+  previous_pending: "Previous Pending File"

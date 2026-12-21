@@ -137,6 +137,29 @@ impl Review {
             .collect()
     }
 
+    /// The pending file after `current` in `files` (before it, if not
+    /// `forward`), round the end (story 10). Without a current file, the
+    /// first pending one (the last, going back); the current one only when
+    /// it is the only one pending.
+    pub fn next_pending<'a>(
+        &self,
+        files: &'a [String],
+        current: Option<&str>,
+        forward: bool,
+    ) -> Option<&'a str> {
+        let n = files.len();
+        let at = current.and_then(|c| files.iter().position(|f| f == c));
+        let order: Box<dyn Iterator<Item = usize>> = match (at, forward) {
+            (Some(i), true) => Box::new((1..=n).map(move |k| (i + k) % n)),
+            (Some(i), false) => Box::new((1..=n).map(move |k| (i + n - k) % n)),
+            (None, true) => Box::new(0..n),
+            (None, false) => Box::new((0..n).rev()),
+        };
+        order
+            .map(|i| files[i].as_str())
+            .find(|f| !self.is_reviewed(f))
+    }
+
     /// No file of the diff is left to review.
     pub fn is_done(&self, files: &[String]) -> bool {
         files.iter().all(|f| self.is_reviewed(f))

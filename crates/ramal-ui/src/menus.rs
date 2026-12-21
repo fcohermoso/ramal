@@ -8,8 +8,8 @@ use ramal_core::settings::{DetailPosition, MessageSettings, Presentation};
 
 use crate::commands::{
     DetailBottom, DetailInline, Find, GoToChild, GoToHead, GoToOtherChild, GoToParent,
-    GoToSecondParent, SelectNextRow, SelectPreviousRow, ToggleCombineLabels, ToggleDimMerges,
-    ToggleDimNotHead,
+    GoToSecondParent, NextPendingFile, PreviousPendingFile, SelectNextRow, SelectPreviousRow,
+    ToggleCombineLabels, ToggleDimMerges, ToggleDimNotHead, ToggleReviewedAndNext,
 };
 use crate::i18n::tr;
 use crate::{
@@ -28,6 +28,11 @@ pub(crate) const SYSTEM_BAR: bool = cfg!(target_os = "macos");
 /// The key context of a tab with its graph: where the arrows move the
 /// selection (PRD 02, story 34).
 pub(crate) const GRAPH: &str = "RepoGraph";
+
+/// The key context of the diff view: where the keys of the code review
+/// move (PRD 03, story 10). The editor of the rebase list has its own, so
+/// its Alt+↑ and Alt+↓ move its lines.
+pub(crate) const DIFF: &str = "DiffView";
 
 /// What View shows ticked: the options of what the active tab loads
 /// (PRD 02, stories 18-23).
@@ -179,6 +184,10 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new(key("cmd-shift-p", "ctrl-shift-p"), OpenCommandPalette, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        // The code review in the diff view (PRD 03, story 10).
+        KeyBinding::new("alt-r", ToggleReviewedAndNext, Some(DIFF)),
+        KeyBinding::new("alt-down", NextPendingFile, Some(DIFF)),
+        KeyBinding::new("alt-up", PreviousPendingFile, Some(DIFF)),
     ]);
     tick(MessageSettings::default(), Presentation::default(), cx);
 }
