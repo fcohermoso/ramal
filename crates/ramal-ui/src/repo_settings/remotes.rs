@@ -48,6 +48,14 @@ impl Remotes {
         }
     }
 
+    /// The remotes, once read.
+    pub(super) fn loaded(&self) -> Option<&[Remote]> {
+        match &self.load {
+            Load::Loaded(remotes) => Some(remotes),
+            _ => None,
+        }
+    }
+
     fn names(&self) -> Vec<String> {
         match &self.load {
             Load::Loaded(remotes) => remotes.iter().map(|r| r.name.clone()).collect(),
@@ -181,15 +189,37 @@ fn text(id: &'static str, text: SharedString) -> AnyElement {
     div().id(id).test_support().child(text).into_any_element()
 }
 
-fn ask_delete(remote: &Remote, window: &mut Window, cx: &mut Context<RepoSettings>) {
+fn ask_delete(
+    this: &RepoSettings,
+    remote: &Remote,
+    window: &mut Window,
+    cx: &mut Context<RepoSettings>,
+) {
     let question = delete_question(remote);
+    // The configuration of pull requests that uses it goes with it (story 11).
+    let pull_requests = this
+        .view
+        .read(cx)
+        .local_pull_requests()
+        .is_some_and(|c| c.uses_remote(&remote.name));
     let name = remote.name.clone();
     ask(
         window,
         cx,
         "remote-delete",
         tr!("repo_settings.remotes.delete_title"),
-        move |_| text("remote-delete-ask", question.clone()),
+        move |_| {
+            v_flex()
+                .gap_2()
+                .child(text("remote-delete-ask", question.clone()))
+                .children(pull_requests.then(|| {
+                    text(
+                        "remote-delete-pull-requests",
+                        tr!("repo_settings.remotes.delete_pull_requests"),
+                    )
+                }))
+                .into_any_element()
+        },
         tr!("repo_settings.remotes.delete"),
         move |this, _, cx| {
             let action = Action::RemoveRemote { name: name.clone() };
@@ -698,7 +728,7 @@ fn render_remote(
                 id("delete"),
                 tr!("repo_settings.remotes.delete"),
                 busy,
-                move |_, window, cx| ask_delete(&r4, window, cx),
+                move |this, window, cx| ask_delete(this, &r4, window, cx),
                 cx,
             ))
     };

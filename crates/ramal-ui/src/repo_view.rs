@@ -18,6 +18,7 @@ mod issues;
 mod navigate;
 mod network;
 mod operation;
+mod pull_requests;
 mod rebase;
 mod refresh;
 mod remote;
@@ -46,7 +47,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use ramal_core::integrations::{IssueLinker, IssueLinking};
+use ramal_core::integrations::{CustomProvider, IssueLinker, IssueLinking, PullRequestConfig};
 use ramal_core::review::Review;
 use ramal_core::settings::{
     DEFAULT_COLOURS, DateFormat, DateType, DetailPosition, MessageSettings, Presentation, Settings,
@@ -108,6 +109,8 @@ pub struct ViewConfig {
     pub presentation: Presentation,
     /// The global issue linking (PRD 04, story 18), under the repo's own.
     pub issue_linking: Option<IssueLinking>,
+    /// The pull request providers of the user's own (PRD 04, story 24).
+    pub providers: Vec<CustomProvider>,
 }
 
 impl ViewConfig {
@@ -126,6 +129,7 @@ impl ViewConfig {
         self.messages = s.messages;
         self.presentation = s.presentation;
         self.issue_linking = s.integrations.issue_linking.clone();
+        self.providers = s.integrations.providers.clone();
         self
     }
 }
@@ -146,6 +150,7 @@ impl Default for ViewConfig {
             messages: MessageSettings::default(),
             presentation: Presentation::default(),
             issue_linking: None,
+            providers: Vec::new(),
         }
     }
 }
@@ -228,6 +233,9 @@ pub enum RepoViewEvent {
     /// The issue linking of this repo changed (PRD 04, story 15): the
     /// workspace saves [`RepoView::local_issue_linking`].
     IssueLinking,
+    /// The configuration of pull requests of this repo changed (PRD 04,
+    /// story 22): the workspace saves [`RepoView::local_pull_requests`].
+    PullRequests,
 }
 
 /// What a new view starts from: the state of its repo and of the app.
@@ -255,6 +263,8 @@ pub struct Remembered {
     pub display_name: Option<String>,
     /// The issue linking of this repo (PRD 04, story 15).
     pub issue_linking: Option<IssueLinking>,
+    /// The configuration of pull requests of this repo (PRD 04, story 22).
+    pub pull_requests: Option<PullRequestConfig>,
 }
 
 impl EventEmitter<RepoViewEvent> for RepoView {}
@@ -383,6 +393,8 @@ pub struct RepoView {
     /// that applies, compiled.
     issue_linking: Option<IssueLinking>,
     linker: Option<Rc<IssueLinker>>,
+    /// The configuration of pull requests of this repo (PRD 04, story 22).
+    pull_requests: Option<PullRequestConfig>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -471,6 +483,7 @@ impl RepoView {
             remote_edit: Default::default(),
             issue_linking: None,
             linker: None,
+            pull_requests: None,
             _tasks: Vec::new(),
         };
         match repo {
@@ -505,6 +518,7 @@ impl RepoView {
         self.reviews = r.reviews;
         self.display_name = r.display_name;
         self.issue_linking = r.issue_linking;
+        self.pull_requests = r.pull_requests;
         self.sync_linker();
     }
 

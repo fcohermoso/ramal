@@ -413,6 +413,7 @@ impl Workspace {
             reviews: repo_state.reviews.clone(),
             display_name: repo_state.display_name.clone(),
             issue_linking: repo_state.issue_linking.clone(),
+            pull_requests: repo_state.pull_requests.clone(),
         };
         let view = cx.new(|cx| {
             let mut v = RepoView::new(Ok(repo), config, window, cx);
@@ -490,6 +491,10 @@ impl Workspace {
             RepoViewEvent::IssueLinking => {
                 self.state.repo_mut(root).issue_linking =
                     from.read(cx).local_issue_linking().cloned();
+            }
+            RepoViewEvent::PullRequests => {
+                self.state.repo_mut(root).pull_requests =
+                    from.read(cx).local_pull_requests().cloned();
             }
             // Shown in the tab bar; nothing to remember.
             RepoViewEvent::Pending(_) | RepoViewEvent::Running(_) | RepoViewEvent::Attention(_) => {

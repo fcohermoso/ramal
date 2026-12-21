@@ -1,9 +1,10 @@
 //! The integrations (PRD 04, ADR 0008): they only build URLs, without any
-//! API, token or credential. This slice has issue linking: a regex with
+//! API, token or credential. Issue linking is a regex with
 //! groups and a URL with `$1..$n` that turn the issue numbers of a message
 //! or of a branch name into links, its proposal from the loaded commits,
 //! the remote URL it reads `origin` with, the only door to the browser
-//! ([`openable`]) and the layers that say which linking applies.
+//! ([`openable`]), the layers that say which linking applies and the
+//! URLs of new pull requests from a template with `$1..$8`.
 
 use std::fmt;
 use std::ops::Range;
@@ -405,16 +406,27 @@ pub enum Source {
 
 /// The layers of an integration (ADR 0008): this repo over the shared
 /// file, and the shared file over the global one. A layer is taken whole.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Layers<'a> {
-    pub local: Option<&'a IssueLinking>,
-    pub shared: Option<(SharedFile, &'a IssueLinking)>,
-    pub global: Option<&'a IssueLinking>,
+/// The pull requests have no global layer.
+#[derive(Clone, Copy, Debug)]
+pub struct Layers<'a, T = IssueLinking> {
+    pub local: Option<&'a T>,
+    pub shared: Option<(SharedFile, &'a T)>,
+    pub global: Option<&'a T>,
 }
 
-impl<'a> Layers<'a> {
-    /// The issue linking that applies, and where it comes from.
-    pub fn issue_linking(&self) -> (Option<&'a IssueLinking>, Source) {
+impl<T> Default for Layers<'_, T> {
+    fn default() -> Self {
+        Self {
+            local: None,
+            shared: None,
+            global: None,
+        }
+    }
+}
+
+impl<'a, T> Layers<'a, T> {
+    /// What applies, and where it comes from.
+    pub fn resolve(&self) -> (Option<&'a T>, Source) {
         if let Some(l) = self.local {
             return (Some(l), Source::Local);
         }
@@ -430,4 +442,197 @@ impl<'a> Layers<'a> {
             None => (None, Source::None),
         }
     }
+}
+
+impl<'a> Layers<'a, IssueLinking> {
+    /// The issue linking that applies, and where it comes from.
+    pub fn issue_linking(&self) -> (Option<&'a IssueLinking>, Source) {
+        self.resolve()
+    }
+}
+
+/// Where a pull request is created (story 23): the three of the original
+/// Git Graph, or one of the user's own with its template.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", tag = "kind")]
+pub enum Provider {
+    GitHub,
+    GitLab,
+    Bitbucket,
+    Custom { name: String, template: String },
+}
+
+impl Provider {
+    /// The provider whose name the host has, if any: never one blindly.
+    pub fn guess(host: &str) -> Option<Provider> {
+        let host = host.to_ascii_lowercase();
+        if host.contains("github") {
+            Some(Provider::GitHub)
+        } else if host.contains("gitlab") {
+            Some(Provider::GitLab)
+        } else if host.contains("bitbucket") {
+            Some(Provider::Bitbucket)
+        } else {
+            None
+        }
+    }
+
+    /// What the user sees: `GitHub`, or the name of a custom one.
+    pub fn name(&self) -> &str {
+        match self {
+            Provider::GitHub => "GitHub",
+            Provider::GitLab => "GitLab",
+            Provider::Bitbucket => "Bitbucket",
+            Provider::Custom { name, .. } => name,
+        }
+    }
+
+    /// Its template, as in the original Git Graph: `$1` the host, `$2` and
+    /// `$3` the source owner and repo, `$4` the source branch, `$5` and
+    /// `$6` the destination owner and repo, `$7` its project id and `$8`
+    /// the destination branch. GitLab names the target project only when
+    /// it has an id.
+    pub fn template(&self, project_id: bool) -> String {
+        match self {
+            Provider::GitHub => "$1/$5/$6/compare/$8...$2:$4".to_string(),
+            Provider::GitLab => {
+                let mut t = "$1/$2/$3/-/merge_requests/new?merge_request[source_branch]=$4\
+                             &merge_request[target_branch]=$8"
+                    .to_string();
+                if project_id {
+                    t.push_str("&merge_request[target_project_id]=$7");
+                }
+                t
+            }
+            Provider::Bitbucket => {
+                "$1/$2/$3/pull-requests/new?source=$2/$3::$4&dest=$5/$6::$8".to_string()
+            }
+            Provider::Custom { template, .. } => template.clone(),
+        }
+    }
+}
+
+/// A provider of the user's own, in Preferences › Integrations (story 24).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomProvider {
+    pub name: String,
+    pub template: String,
+}
+
+impl CustomProvider {
+    pub fn provider(&self) -> Provider {
+        Provider::Custom {
+            name: self.name.clone(),
+            template: self.template.clone(),
+        }
+    }
+}
+
+/// The creation of pull requests of a repo (story 23).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestConfig {
+    pub provider: Provider,
+    pub source_remote: String,
+    /// `None`: the destination is not a remote.
+    pub dest_remote: Option<String>,
+    /// `https://host`, as `$1`.
+    pub host: String,
+    pub source_owner: String,
+    pub source_repo: String,
+    pub dest_owner: String,
+    pub dest_repo: String,
+    /// Only for GitLab, only digits; empty without one.
+    #[serde(default)]
+    pub dest_project_id: String,
+    pub dest_branch: String,
+}
+
+impl PullRequestConfig {
+    /// Whether it names `remote` as its source or its destination.
+    pub fn uses_remote(&self, remote: &str) -> bool {
+        self.source_remote == remote || self.dest_remote.as_deref() == Some(remote)
+    }
+
+    /// The remote `from` is now `to` (story 11). Whether anything changed.
+    pub fn rename_remote(&mut self, from: &str, to: &str) -> bool {
+        let mut changed = false;
+        if self.source_remote == from {
+            self.source_remote = to.to_string();
+            changed = true;
+        }
+        if let Some(d) = self.dest_remote.as_mut().filter(|d| *d == from) {
+            *d = to.to_string();
+            changed = true;
+        }
+        changed
+    }
+}
+
+/// Why a pull request URL is not opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UrlError {
+    /// What the template gives does not start with `http://` or
+    /// `https://`.
+    NotHttp,
+}
+
+impl fmt::Display for UrlError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UrlError::NotHttp => f.write_str("the URL does not start with http:// or https://"),
+        }
+    }
+}
+
+impl std::error::Error for UrlError {}
+
+/// The page of a new pull request of `source_branch` (story 25), with
+/// every value but the host encoded. `source_is_dest`: the branch is of
+/// the destination remote, so the request stays within that repo. `$9`
+/// and above stay as they are.
+pub fn pull_request_url(
+    config: &PullRequestConfig,
+    source_branch: &str,
+    source_is_dest: bool,
+) -> Result<String, UrlError> {
+    let (owner, repo) = if source_is_dest {
+        (&config.dest_owner, &config.dest_repo)
+    } else {
+        (&config.source_owner, &config.source_repo)
+    };
+    let host = config.host.trim().trim_end_matches('/');
+    let values = [
+        owner.as_str(),
+        repo.as_str(),
+        source_branch,
+        config.dest_owner.as_str(),
+        config.dest_repo.as_str(),
+        config.dest_project_id.as_str(),
+        config.dest_branch.as_str(),
+    ];
+    let pattern = config.provider.template(!config.dest_project_id.is_empty());
+    let mut url = String::new();
+    for p in template(&pattern) {
+        match p {
+            Piece::Text(t) => url.push_str(&t),
+            Piece::Group(1) => url.push_str(host),
+            Piece::Group(n) if n <= 8 => url.push_str(&encode(values[n - 2])),
+            Piece::Group(n) => url.push_str(&format!("${n}")),
+        }
+    }
+    match openable(&url) {
+        Some(_) => Ok(url),
+        None => Err(UrlError::NotHttp),
+    }
+}
+
+/// The destination branch a remote suggests: `main`, then `master`, then
+/// the first one; empty without branches.
+pub fn default_branch(branches: &[String]) -> String {
+    ["main", "master"]
+        .iter()
+        .find(|b| branches.iter().any(|x| x == *b))
+        .map(|b| b.to_string())
+        .or_else(|| branches.first().cloned())
+        .unwrap_or_default()
 }

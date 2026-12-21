@@ -258,6 +258,7 @@ impl RepoView {
             review: self.review_facts(),
             reviews: self.reviews.len(),
             issue_matches: self.issues_of(self.selection.as_ref()).len(),
+            pull_request: self.pull_request_facts(self.selection.as_ref()),
         }
     }
 
@@ -303,6 +304,10 @@ impl RepoView {
             }
             (Command::ViewIssue, _) => {
                 self.view_issue(window, cx);
+                None
+            }
+            (Command::CreatePullRequest, _) => {
+                self.create_pull_request(window, cx);
                 None
             }
             (Command::OpenRepoSettings, _) => {
@@ -587,6 +592,7 @@ impl RepoView {
         let facts = Facts {
             selected: Some(selection.selected()),
             issue_matches: issues.len(),
+            pull_request: v.pull_request_facts(Some(&selection)),
             ..v.command_facts()
         };
         let kind = selection.menu();

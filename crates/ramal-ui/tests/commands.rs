@@ -10,8 +10,8 @@ use std::collections::HashSet;
 
 use ramal_git::OperationKind;
 use ramal_ui::commands::{
-    Availability, Blocked, Command, Entry, Facts, Group, RemoteFacts, RowMenu, Selected, TABLE,
-    availability,
+    Availability, Blocked, Command, Entry, Facts, Group, PullRequestFacts, RemoteFacts, RowMenu,
+    Selected, TABLE, availability,
 };
 use ramal_ui::i18n::messages;
 
@@ -874,4 +874,47 @@ fn no_two_commands_share_a_shortcut_in_one_context(cx: &mut TestAppContext) {
         }
         assert_eq!(review.len(), 3, "Alt+R, Alt+↓ and Alt+↑: {review:?}");
     });
+}
+
+#[test]
+fn create_pull_request_applies_to_branches_and_waits_for_its_configuration() {
+    use Availability::{Available, Blocked as B, NotApplicable};
+    let remote = Selected::Remote {
+        remote: Some(RemoteFacts::default()),
+    };
+    let facts = |selected, configured, remote_applies, busy| Facts {
+        repo: true,
+        busy,
+        operation: busy.then_some(OperationKind::Merge),
+        selected: Some(selected),
+        pull_request: PullRequestFacts {
+            configured,
+            remote_applies,
+        },
+        ..Facts::default()
+    };
+    let branch = Selected::Branch { current: true };
+    let table = [
+        // It only reads: neither the operation nor the action wait.
+        (facts(branch, true, false, true), Available),
+        (facts(remote, true, true, false), Available),
+        // A remote branch of another remote.
+        (facts(remote, true, false, false), NotApplicable),
+        (
+            facts(Selected::Remote { remote: None }, true, true, false),
+            NotApplicable,
+        ),
+        (facts(Selected::Tag, true, true, false), NotApplicable),
+        (
+            facts(branch, false, false, true),
+            B(Blocked::NoPullRequests),
+        ),
+        (
+            facts(remote, false, true, false),
+            B(Blocked::NoPullRequests),
+        ),
+    ];
+    for (f, want) in table {
+        assert_eq!(availability(Command::CreatePullRequest, &f), want, "{f:?}");
+    }
 }

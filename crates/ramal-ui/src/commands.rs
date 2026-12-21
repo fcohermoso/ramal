@@ -198,6 +198,9 @@ commands! {
     // Also on a remote branch (story 58).
     RebaseOnBranch: Branch, "menu.branch.rebase", ["rebase", "onto", "base"];
     // The issue a local or remote branch names (PRD 04, story 20).
+    // The page of a new pull request of a local or remote branch (PRD 04,
+    // story 25).
+    CreatePullRequest: Branch, "menu.branch.create_pull_request", ["pull request", "PR", "merge request", "MR", "browser"];
     ViewIssue: Branch, "menu.branch.view_issue", ["issue", "ticket", "open", "browser"];
     CopyBranchName: Branch, "menu.branch.copy", ["copy", "name"];
     // A remote branch.
@@ -371,6 +374,7 @@ impl Command {
                 | CopyCommitSubject
                 | CopyBranchName
                 | ViewIssue
+                | CreatePullRequest
                 | CopyTagName
                 | CopyStashName
                 | CopyStashHash
@@ -412,6 +416,8 @@ pub enum Blocked {
     /// The code reviews of the palette, with none under way in the repo
     /// (PRD 03, story 13).
     NoReviews,
+    /// "Create Pull Request…" without its configuration (PRD 04, story 26).
+    NoPullRequests,
 }
 
 impl Blocked {
@@ -433,6 +439,7 @@ impl Blocked {
             Blocked::NotInRevision => tr!("file_menu.not_in_revision"),
             Blocked::NotInWorkingTree => tr!("file_menu.not_in_worktree"),
             Blocked::NoReviews => tr!("review.none"),
+            Blocked::NoPullRequests => tr!("pull_requests.not_configured"),
         }
     }
 }
@@ -540,6 +547,18 @@ pub struct Facts {
     pub reviews: usize,
     /// The issues the name of the branch selected names (PRD 04, story 20).
     pub issue_matches: usize,
+    /// "Create Pull Request…" (PRD 04, stories 25 and 26).
+    pub pull_request: PullRequestFacts,
+}
+
+/// What "Create Pull Request…" needs to know (PRD 04, stories 25 and 26).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PullRequestFacts {
+    /// The repo has a configuration of pull requests.
+    pub configured: bool,
+    /// The remote branch selected is of its source or destination remote;
+    /// without a configuration, of any remote.
+    pub remote_applies: bool,
 }
 
 /// What the commands need to know of the code review shown (PRD 03).
@@ -621,6 +640,13 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
             matches!(sel, Some(Selected::Branch { .. } | Selected::Remote { .. }))
                 && facts.issue_matches > 0
         }
+        // A local branch, or a remote one of the source or destination remote
+        // (story 25).
+        CreatePullRequest => match sel {
+            Some(Selected::Branch { .. }) => true,
+            Some(Selected::Remote { remote: Some(_) }) => facts.pull_request.remote_applies,
+            _ => false,
+        },
         CheckoutRemoteBranch => matches!(sel, Some(Selected::Remote { .. })),
         DeleteRemoteBranch => matches!(sel, Some(Selected::Remote { remote: Some(_) })),
         FetchIntoBranch => {
@@ -675,6 +701,9 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
     }
     if matches!(command, ResumeReview | EndReviewFrom | EndAllReviews) && facts.reviews == 0 {
         return Availability::Blocked(Blocked::NoReviews);
+    }
+    if command == CreatePullRequest && !facts.pull_request.configured {
+        return Availability::Blocked(Blocked::NoPullRequests);
     }
     // What the file lacks comes before anything else (story 41).
     if let Some(f) = facts.file {
@@ -827,6 +856,7 @@ impl RowMenu {
                 C(RebaseOnBranch),
                 C(PushBranch),
                 Separator,
+                C(CreatePullRequest),
                 IfApplicable(ViewIssue),
                 C(CopyBranchName),
             ],
@@ -837,6 +867,7 @@ impl RowMenu {
                 C(PullIntoCurrent),
                 C(RebaseOnBranch),
                 Separator,
+                IfApplicable(CreatePullRequest),
                 IfApplicable(ViewIssue),
                 C(CopyBranchName),
             ],

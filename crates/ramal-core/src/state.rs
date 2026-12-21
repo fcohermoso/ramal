@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use ramal_git::LogOrder;
 
 use crate::filter::BranchFilter;
-use crate::integrations::IssueLinking;
+use crate::integrations::{IssueLinking, PullRequestConfig};
 use crate::review::Review;
 use crate::settings::VisibleColumns;
 
@@ -126,6 +126,9 @@ pub struct RepoState {
     /// The issue linking of this repo (PRD 04, story 15), over the shared
     /// and the global ones; `None` inherits them. Always valid when saved.
     pub issue_linking: Option<IssueLinking>,
+    /// The creation of pull requests of this repo (PRD 04, story 22), over
+    /// the shared one; `None` inherits it.
+    pub pull_requests: Option<PullRequestConfig>,
 }
 
 impl RepoState {

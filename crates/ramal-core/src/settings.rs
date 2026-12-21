@@ -8,9 +8,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use toml_edit::{Array, DocumentMut, Item, Table, Value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value};
 
-use crate::integrations::IssueLinking;
+use crate::integrations::{CustomProvider, IssueLinking};
 
 /// neo-git-graph's default `graph.colours` (story 20).
 pub const DEFAULT_COLOURS: [u32; 12] = [
@@ -419,6 +419,7 @@ const KEYS: &[Key] = &[
 /// The table of the integrations, and its table of issue linking.
 const INTEGRATIONS: &str = "integrations";
 const ISSUES: &str = "issues";
+const PROVIDERS: &str = "providers";
 
 /// `[integrations]` (PRD 04): optional tables, not values with a default,
 /// so they are read and written apart from [`KEYS`].
@@ -432,6 +433,10 @@ fn read_integrations(item: &Item, settings: &mut Settings, warnings: &mut Vec<Wa
     };
     for (name, item) in table.iter() {
         let key = format!("{INTEGRATIONS}.{name}");
+        if name == PROVIDERS {
+            read_providers(item, &key, settings, warnings);
+            continue;
+        }
         if name != ISSUES {
             warnings.push(Warning {
                 key,
@@ -447,6 +452,106 @@ fn read_integrations(item: &Item, settings: &mut Settings, warnings: &mut Vec<Wa
             }),
         }
     }
+}
+
+/// `[[integrations.providers]]` (story 24): one table per provider. One
+/// without a name or a template, or with the name of an earlier one, is
+/// left out with a warning; the rest stay.
+fn read_providers(item: &Item, key: &str, settings: &mut Settings, warnings: &mut Vec<Warning>) {
+    let not_valid = |item: String| Warning {
+        key: key.to_string(),
+        problem: Problem::NotValid(item.trim().to_string()),
+    };
+    let tables: Vec<(String, Option<CustomProvider>)> = match item {
+        Item::ArrayOfTables(a) => a.iter().map(|t| (t.to_string(), provider(t))).collect(),
+        Item::Value(Value::Array(a)) => a
+            .iter()
+            .map(|v| {
+                let p = v.as_inline_table().and_then(|t| provider(t));
+                (v.to_string(), p)
+            })
+            .collect(),
+        other => {
+            warnings.push(not_valid(other.to_string()));
+            return;
+        }
+    };
+    for (text, p) in tables {
+        match p {
+            Some(p)
+                if !settings
+                    .integrations
+                    .providers
+                    .iter()
+                    .any(|q| q.name == p.name) =>
+            {
+                settings.integrations.providers.push(p);
+            }
+            _ => warnings.push(not_valid(text)),
+        }
+    }
+}
+
+/// A provider with a name and a template, without spaces around.
+fn provider(t: &dyn toml_edit::TableLike) -> Option<CustomProvider> {
+    let text = |k: &str| {
+        let v = t.get(k)?.as_str()?.trim();
+        (!v.is_empty()).then(|| v.to_string())
+    };
+    Some(CustomProvider {
+        name: text("name")?,
+        template: text("template")?,
+    })
+}
+
+/// The custom providers the document has now, as they are read.
+fn providers_in(doc: &DocumentMut) -> Vec<CustomProvider> {
+    let mut s = Settings::default();
+    if let Some(item) = doc
+        .get(INTEGRATIONS)
+        .and_then(Item::as_table_like)
+        .and_then(|t| t.get(PROVIDERS))
+    {
+        read_providers(item, "", &mut s, &mut Vec::new());
+    }
+    s.integrations.providers
+}
+
+/// Writes `[[integrations.providers]]` if they changed, or takes them away;
+/// an `[integrations]` left empty goes too.
+fn save_providers(doc: &mut DocumentMut, settings: &Settings) {
+    let wanted = &settings.integrations.providers;
+    if providers_in(doc) == *wanted {
+        return;
+    }
+    if wanted.is_empty() {
+        if let Some(table) = doc.get_mut(INTEGRATIONS).and_then(Item::as_table_like_mut) {
+            table.remove(PROVIDERS);
+            if table.is_empty() {
+                doc.remove(INTEGRATIONS);
+            }
+        }
+        return;
+    }
+    let item = doc.entry(INTEGRATIONS).or_insert_with(|| {
+        let mut t = Table::new();
+        t.set_implicit(true);
+        Item::Table(t)
+    });
+    if item.as_table_like().is_none() {
+        let mut t = Table::new();
+        t.set_implicit(true);
+        *item = Item::Table(t);
+    }
+    let table = item.as_table_like_mut().expect("just made a table");
+    let mut array = ArrayOfTables::new();
+    for p in wanted {
+        let mut t = Table::new();
+        t.insert("name", Item::Value(Value::from(p.name.as_str())));
+        t.insert("template", Item::Value(Value::from(p.template.as_str())));
+        array.push(t);
+    }
+    table.insert(PROVIDERS, Item::ArrayOfTables(array));
 }
 
 /// A valid issue linking: a table with `regex` and `url` that compile.
@@ -652,6 +757,7 @@ impl SettingsFile {
             }
         }
         save_integrations(&mut doc, settings);
+        save_providers(&mut doc, settings);
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -667,4 +773,7 @@ impl SettingsFile {
 pub struct IntegrationSettings {
     /// The global issue linking (story 18); always valid.
     pub issue_linking: Option<IssueLinking>,
+    /// The pull request providers of the user's own (story 24), each with
+    /// a name of its own and a template.
+    pub providers: Vec<CustomProvider>,
 }

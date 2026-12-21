@@ -164,6 +164,7 @@ impl RepoView {
         if out.contains("warning:") {
             self.remote_edit.warning = Some(out.trim().to_string());
         }
+        self.pull_requests_follow(&change, cx);
         let mut hidden = self.hidden_set();
         match &change {
             RemoteChange::Renamed { from, to } => rename_hidden(&mut hidden, from, to),
