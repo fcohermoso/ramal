@@ -7,6 +7,10 @@ name: Prototipo MSIX
 
 on:
   workflow_dispatch:
+  # Sin él no se puede lanzar: workflow_dispatch exige que el workflow
+  # exista en la rama por defecto, y este no se fusiona.
+  push:
+    branches: [proto/msix]
 
 env:
   CARGO_TERM_COLOR: always
