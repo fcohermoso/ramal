@@ -249,9 +249,9 @@ Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **
 
 | # | Corte | Historias | Depende de |
 |---|---|---|---|
-| 1 | **Canal y copia empaquetada en el núcleo:**<br>• `ramal-core::channel` con `Package::Current()`<br>• `paths::config_dir` por canal e importación única<br>• nombre de la instancia por canal<br>• "Instalado desde…" en Acerca de | 16, 17, 20 | — |
-| 2 | **MSIX en el workflow:**<br>• manifiesto, logos y job `msix` en `instaladores.yml` con las comprobaciones del prototipo y la importación<br>• identidad por variables del repo, con una de prueba | 14, 18, 19, 22 | 1 |
-| 3 | **Comprobar y avisar:**<br>• `ramal-core::update`: manifiesto firmado, dos claves, `semver`, `ureq` con proxy del sistema<br>• comprobación al arrancar y `CheckForUpdates`<br>• notificación con "Novedades" y "Más tarde"<br>• casilla en Preferencias, `check_for_updates`<br>• nada de esto en la copia empaquetada<br>• `PRIVACY.md` | 1–6, 11–13, 15 | 1 |
-| 4 | **Instalar y reiniciar:**<br>• descarga con progreso, verificación y `updates\`<br>• cierre por `close_window` y `setup.exe /P /NS /R` | 7–10 | 3 |
-| 5 | **Release:**<br>• firma minisign del instalador y de `latest.json` en el CI<br>• "Actualizar encima" con la app abierta<br>• job `release` con el borrador<br>• versión 0.6.0 | 21, 23 | 2, 4 |
-| 6 | **Validación y v0.6.0:** pasada de la lista de prueba manual en Windows (incluidos M1 a M4 con el MSIX), publicación en GitHub y primer envío a la Store. | — | 1–5 |
+| [1](https://github.com/fcohermoso/ramal/issues/159) | **Canal y copia empaquetada en el núcleo:**<br>• `ramal-core::channel` con `Package::Current()`<br>• `paths::config_dir` por canal e importación única<br>• nombre de la instancia por canal<br>• "Instalado desde…" en Acerca de | 16, 17, 20 | — |
+| [2](https://github.com/fcohermoso/ramal/issues/160) | **MSIX en el workflow:**<br>• manifiesto, logos y job `msix` en `instaladores.yml` con las comprobaciones del prototipo y la importación<br>• identidad por variables del repo, con una de prueba | 14, 18, 19, 22 | 1 |
+| [3](https://github.com/fcohermoso/ramal/issues/161) | **Comprobar y avisar:**<br>• `ramal-core::update`: manifiesto firmado, dos claves, `semver`, `ureq` con proxy del sistema<br>• comprobación al arrancar y `CheckForUpdates`<br>• notificación con "Novedades" y "Más tarde"<br>• casilla en Preferencias, `check_for_updates`<br>• nada de esto en la copia empaquetada<br>• `PRIVACY.md` | 1–6, 11–13, 15 | 1 |
+| [4](https://github.com/fcohermoso/ramal/issues/162) | **Instalar y reiniciar:**<br>• descarga con progreso, verificación y `updates\`<br>• cierre por `close_window` y `setup.exe /P /NS /R` | 7–10 | 3 |
+| [5](https://github.com/fcohermoso/ramal/issues/163) | **Release:**<br>• firma minisign del instalador y de `latest.json` en el CI<br>• "Actualizar encima" con la app abierta<br>• job `release` con el borrador<br>• versión 0.6.0 | 21, 23 | 2, 4 |
+| [6](https://github.com/fcohermoso/ramal/issues/164) | **Validación y v0.6.0:** pasada de la lista de prueba manual en Windows (incluidos M1 a M4 con el MSIX), publicación en GitHub y primer envío a la Store. | — | 1–5 |
