@@ -13,10 +13,11 @@ use crate::commands::{
 };
 use crate::i18n::tr;
 use crate::{
-    About, CloseTab, NextStash, NextTab, OpenCommandPalette, OpenFolder, OpenPreferences,
-    OpenRepoSettings, OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically,
-    PreviousStash, PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
-    ToggleRemoteHead, ToggleRemotes, ToggleShortcodes, ToggleStashes, ToggleTags,
+    About, CheckForUpdates, CloseTab, NextStash, NextTab, OpenCommandPalette, OpenFolder,
+    OpenPreferences, OpenRepoSettings, OpenWebsite, OrderByAuthorDate, OrderByCommitDate,
+    OrderTopologically, PreviousStash, PreviousTab, Quit, Refresh, ToggleFirstParent,
+    ToggleGraphStyle, ToggleMarkdown, ToggleRemoteHead, ToggleRemotes, ToggleShortcodes,
+    ToggleStashes, ToggleTags,
 };
 use ramal_core::LogOrder;
 
@@ -65,13 +66,20 @@ pub fn menus() -> Vec<Menu> {
         ViewChecks::default(),
         MessageSettings::default(),
         Presentation::default(),
+        false,
     )
 }
 
 /// The menus of this platform: on macOS the preferences, "About" and "Quit"
 /// go in the menu of the app. View ticks what the active tab loads (`v`)
 /// and how messages and the graph show (PRD 02, stories 27-32, 46 and 47).
-pub fn menus_with(v: ViewChecks, messages: MessageSettings, p: Presentation) -> Vec<Menu> {
+/// "Check for Updates" is only in a copy that updates itself (PRD 05).
+pub fn menus_with(
+    v: ViewChecks,
+    messages: MessageSettings,
+    p: Presentation,
+    updates: bool,
+) -> Vec<Menu> {
     let preferences = || MenuItem::action(tr!("menu.preferences"), OpenPreferences);
     let about = || MenuItem::action(tr!("menu.about"), About);
     let quit = |label: SharedString| MenuItem::action(label, Quit);
@@ -81,6 +89,9 @@ pub fn menus_with(v: ViewChecks, messages: MessageSettings, p: Presentation) -> 
         MenuItem::action(tr!("menu.close_tab"), CloseTab),
     ];
     let mut help = vec![MenuItem::action(tr!("menu.website"), OpenWebsite)];
+    if updates {
+        help.push(MenuItem::action(tr!("updates.check"), CheckForUpdates));
+    }
     let mut all = Vec::new();
     if SYSTEM_BAR {
         all.push(Menu::new("Ramal").items([
@@ -202,6 +213,7 @@ struct Ticks {
     view: ViewChecks,
     messages: MessageSettings,
     presentation: Presentation,
+    updates: bool,
 }
 
 impl Global for Ticks {}
@@ -212,8 +224,8 @@ fn set_ticks(t: Ticks, cx: &mut App) {
         return;
     }
     cx.set_global(t);
-    cx.set_menus(menus_with(t.view, t.messages, t.presentation));
-    let owned = menus_with(t.view, t.messages, t.presentation)
+    cx.set_menus(menus_with(t.view, t.messages, t.presentation, t.updates));
+    let owned = menus_with(t.view, t.messages, t.presentation, t.updates)
         .into_iter()
         .map(Menu::owned)
         .collect();
@@ -226,12 +238,11 @@ fn ticks(cx: &App) -> Ticks {
 
 /// Ticks how messages and the graph show, from the settings.
 pub(crate) fn tick(messages: MessageSettings, presentation: Presentation, cx: &mut App) {
-    let view = ticks(cx).view;
     set_ticks(
         Ticks {
-            view,
             messages,
             presentation,
+            ..ticks(cx)
         },
         cx,
     );
@@ -240,4 +251,15 @@ pub(crate) fn tick(messages: MessageSettings, presentation: Presentation, cx: &m
 /// Ticks View for the active tab.
 pub(crate) fn set_view_checks(view: ViewChecks, cx: &mut App) {
     set_ticks(Ticks { view, ..ticks(cx) }, cx);
+}
+
+/// Whether Help offers "Check for Updates" (PRD 05, story 15).
+pub(crate) fn set_updates(updates: bool, cx: &mut App) {
+    set_ticks(
+        Ticks {
+            updates,
+            ..ticks(cx)
+        },
+        cx,
+    );
 }

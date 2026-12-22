@@ -109,3 +109,50 @@ fn the_language_is_chosen_in_preferences_and_asks_to_restart(cx: &mut TestAppCon
         .unwrap();
     }
 }
+
+/// PRD 05, story 1: the texts of the note, with its three buttons inside.
+/// Whether they fit in one row depends on the real font (manual test).
+#[gpui_kit::test]
+fn a_newer_version_is_told_in_spanish(cx: &mut TestAppContext) {
+    ramal_ui::i18n::set_language(LanguageChoice::Spanish);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        ramal_ui::init(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let store = StateFile::at(dir.path().join("state.json"));
+    let config = WorkspaceConfig {
+        updates: Some(fake_checker(Ok(Some(newer()))).0),
+        ..WorkspaceConfig::default()
+    };
+    let window = cx.open_window(size(px(1200.), px(800.)), |window, cx| {
+        let ws = cx.new(|cx| Workspace::new(store, config, window, cx));
+        Root::new(ws, window, cx)
+    });
+    for secs in [5, 1] {
+        cx.executor().advance_clock(Duration::from_secs(secs));
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, cx| w.render_frame(cx))
+            .unwrap();
+    }
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        let title = w.find("update-title");
+        assert_eq!(title.label(), Some("Ramal 99.1.0 está disponible"));
+        let buttons = [
+            ("update-install", "Instalar y reiniciar"),
+            ("update-notes", "Novedades"),
+            ("update-later", "Más tarde"),
+        ]
+        .map(|(id, label)| {
+            let button = w.find(id);
+            assert_eq!(button.label(), Some(label));
+            button.bounds()
+        });
+        for b in buttons {
+            assert!(b.left() >= title.bounds().left(), "{b:?}");
+            assert!(b.right() <= title.bounds().right(), "{b:?}");
+        }
+    })
+    .unwrap();
+}

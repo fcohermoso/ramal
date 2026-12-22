@@ -247,3 +247,29 @@ pub fn select_all() -> &'static str {
         "ctrl-a"
     }
 }
+
+/// A checker that answers `answer` and counts its calls (PRD 05).
+pub fn fake_checker(
+    answer: Result<Option<ramal_core::update::Update>, ramal_core::update::CheckError>,
+) -> (
+    ramal_ui::UpdateChecker,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = calls.clone();
+    let checker = ramal_ui::UpdateChecker::new(move || {
+        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        answer.clone()
+    });
+    (checker, calls)
+}
+
+/// A version newer than any.
+pub fn newer() -> ramal_core::update::Update {
+    ramal_core::update::Update {
+        version: "99.1.0".parse().unwrap(),
+        url: "https://example.org/ramal_99.1.0_x64-setup.exe".to_string(),
+        signature: String::new(),
+        notes: "https://example.org/v99.1.0".to_string(),
+    }
+}

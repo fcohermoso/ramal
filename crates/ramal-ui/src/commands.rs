@@ -121,6 +121,10 @@ commands! {
     Quit: Global, "menu.quit", ["exit", "quit"];
     About: Global, "menu.about", ["about", "version"];
     OpenWebsite: Global, "menu.website", ["github", "website", "help"];
+    // Only in the copy that updates itself (PRD 05, story 15). The second is
+    // the button of the note of a newer version, not of the palette.
+    CheckForUpdates: Global, "updates.check", ["update", "actualizar", "version", "upgrade"];
+    InstallUpdate: Global, "updates.install", ["update", "install", "restart"];
     // The palette (PRD 02, stories 9-11): it opens itself, never lists
     // itself, and goes to another tab or to a ref.
     OpenCommandPalette: Global, "palette.open", ["command", "palette"];
@@ -328,7 +332,9 @@ impl Command {
         use Command::*;
         matches!(
             self,
-            Refresh
+            CheckForUpdates
+                | InstallUpdate
+                | Refresh
                 | OpenRepoSettings
                 | NextTab
                 | PreviousTab
@@ -514,6 +520,9 @@ pub struct Facts {
     pub tabs: bool,
     /// There is a tab besides the active one.
     pub other_tabs: bool,
+    /// This copy of Ramal updates itself: not the one of the Store (PRD 05,
+    /// story 15).
+    pub updates: bool,
     /// The active tab has a repo open.
     pub repo: bool,
     pub busy: bool,
@@ -613,6 +622,7 @@ pub fn availability(command: Command, facts: &Facts) -> Availability {
         | FilesAsList => {
             return Available;
         }
+        CheckForUpdates | InstallUpdate => facts.updates,
         CloseTab => facts.tabs,
         NextTab | PreviousTab => facts.other_tabs,
         GoToRef => facts.repo,

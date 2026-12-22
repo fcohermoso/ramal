@@ -27,6 +27,7 @@ mod session;
 pub mod settings;
 pub mod shared_config;
 pub mod state;
+pub mod update;
 pub mod watch;
 
 pub use actions::{ActionEvent, ActionQueue, Busy};

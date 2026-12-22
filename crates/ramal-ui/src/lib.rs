@@ -36,13 +36,14 @@ pub use file_view::{FileTarget, FileView, FileViewEvent};
 pub use rebase_editor::{RebaseEditor, RebaseEditorEvent};
 pub use repo_settings::{RepoSettings, Section as RepoSettingsSection};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
-pub use workspace::{Workspace, WorkspaceConfig, window_bounds};
+pub use workspace::{UpdateChecker, Workspace, WorkspaceConfig, window_bounds};
 
 pub use commands::{
-    About, CloseTab, NextStash, NextTab, OpenCommandPalette, OpenFolder, OpenPreferences,
-    OpenRepoSettings, OpenWebsite, OrderByAuthorDate, OrderByCommitDate, OrderTopologically,
-    PreviousStash, PreviousTab, Quit, Refresh, ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown,
-    ToggleRemoteHead, ToggleRemotes, ToggleShortcodes, ToggleStashes, ToggleTags,
+    About, CheckForUpdates, CloseTab, InstallUpdate, NextStash, NextTab, OpenCommandPalette,
+    OpenFolder, OpenPreferences, OpenRepoSettings, OpenWebsite, OrderByAuthorDate,
+    OrderByCommitDate, OrderTopologically, PreviousStash, PreviousTab, Quit, Refresh,
+    ToggleFirstParent, ToggleGraphStyle, ToggleMarkdown, ToggleRemoteHead, ToggleRemotes,
+    ToggleShortcodes, ToggleStashes, ToggleTags,
 };
 pub use menus::menus;
 
@@ -98,6 +99,8 @@ pub fn run(
         };
         let config = WorkspaceConfig {
             channel: ramal_core::channel::Channel::current(),
+            // The releases only have an installer for Windows.
+            updates: cfg!(windows).then(UpdateChecker::github),
             ..Default::default()
         };
         let window = gpui_kit::open_window(options, cx, move |window, cx| {

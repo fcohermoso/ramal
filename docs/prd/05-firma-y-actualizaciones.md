@@ -48,7 +48,7 @@ Investigaciones:
 
 ### Preferencias y red
 
-11. Como usuario, quiero una casilla "Buscar actualizaciones al arrancar" en Preferencias › General, marcada por defecto. Desmarcada, Ramal no se conecta a nada al arrancar; "Buscar actualizaciones" a mano sigue funcionando.
+11. Como usuario, quiero una casilla "Buscar actualizaciones al arrancar" en Preferencias, marcada por defecto. Desmarcada, Ramal no se conecta a nada al arrancar; "Buscar actualizaciones" a mano sigue funcionando.
 12. Como usuario detrás de un proxy, quiero que el actualizador use el proxy del sistema (el de Configuración › Red e Internet › Proxy), como el navegador.
 13. Como usuario preocupado por la privacidad, quiero saber exactamente qué envía Ramal y a quién: un `PRIVACY.md` en el repo lo explica, y la casilla de Preferencias lo enlaza ("Qué se envía").
 
@@ -111,10 +111,12 @@ Investigaciones:
     "notes": "https://github.com/fcohermoso/ramal/releases/tag/v0.7.0" }
   ```
   - `notes` es la URL de la release; es lo que abre "Novedades".
+  - `signature` es el contenido **tal cual** del `.sig` que escribe `cargo packager signer sign`: el fichero de minisign entero (sus cuatro líneas) **codificado en base64**, en una sola línea. `latest.json.sig` tiene ese mismo formato, y los `.pub` también. Un `.sig` de `minisign` a secas (texto, sin base64) no vale.
+  - `format` tiene que ser `nsis`, y `url` y `notes`, `https://`. Si no, el manifiesto no es válido. Los campos que Ramal no conoce se ignoran, y `pub_date` no se lee.
   - Se lee de `https://github.com/fcohermoso/ramal/releases/latest/download/latest.json`. "latest" excluye borradores y preliminares, que es lo que pide la historia 6, y no tiene el límite de la API.
-- **El manifiesto también va firmado:** `latest.json.sig` a su lado. Ramal baja los dos y verifica el manifiesto **antes** de parsearlo. Así un manifiesto manipulado no puede ni anunciar una versión ni mandar a otra URL.
+- **El manifiesto también va firmado:** `latest.json.sig` a su lado. Ramal baja los dos y verifica el manifiesto **antes** de parsearlo. Así un manifiesto manipulado no puede ni anunciar una versión ni mandar a otra URL. Si `latest.json` está pero su `.sig` no (404), es una firma no válida, no un error HTTP.
 - **Firma:** minisign, generada en el CI con `cargo packager signer sign` (la misma herramienta y el mismo formato que `cargo packager -k`). El *trusted comment* que pone cargo-packager 0.11.8 es `timestamp:<n>\tfile:<nombre>`.
-- **Verificación** con `minisign-verify` 0.3 contra **dos claves públicas** embebidas en `ramal-core::update` (la del CI y la de reserva); vale la firma de cualquiera de las dos.
+- **Verificación** con `minisign-verify` 0.3 contra **dos claves públicas** embebidas en `ramal-core::update` (la del CI y la de reserva); vale la firma de cualquiera de las dos. `update::verify` recibe los bytes, la firma, las claves y el nombre que tiene que llevar `file:`; sirve igual para el manifiesto y para el instalador (corte 4).
 - **La versión queda atada a la firma:** el `file:` firmado del instalador tiene que ser exactamente `ramal_<version>_x64-setup.exe` con la `version` del manifiesto, y el de `latest.json.sig`, `latest.json`. Así no se puede servir un instalador viejo bien firmado con un manifiesto nuevo.
 - **Comparación:** `semver`, contra `env!("CARGO_PKG_VERSION")`. Solo se avisa si la del manifiesto es mayor. Una versión con *pre-release* (`0.7.0-rc.1`) se ignora aunque llegara.
 - **Rotar la clave del CI:** se publica una versión cuyo código lleva la clave nueva, firmada con la de reserva. Pasos en [Notas](#rotar-la-clave-del-ci).
@@ -122,10 +124,13 @@ Investigaciones:
 ### Red
 
 - **Cliente:** `ureq` 3 bloqueante, con rustls y las raíces del sistema, y la feature `win-system-proxy` (lee el proxy de `HKCU\…\Internet Settings`; las variables `HTTPS_PROXY`/`ALL_PROXY` también valen). El `http.proxy` de git no se lee.
+  - **Decidido en el corte 3:** rustls usa `ring`, no `aws-lc-rs` (el de serie de ureq 3.6), que añade una biblioteca grande en C. Las raíces del sistema vienen de `rustls-platform-verifier` (feature `platform-verifier`).
+  - **Límites del proxy de ureq 3.6** (según su código): lee un `ProxyServer` simple (`servidor:puerto`), el que escribe Configuración. No entiende las listas por protocolo (`http=…;https=…`), ni los scripts de configuración (PAC) o la detección automática, ni la lista de excepciones de Windows: en los dos primeros casos se conecta directo. Las variables de entorno van antes que el registro, y `NO_PROXY` se respeta.
 - **Cabeceras:** `User-Agent: Ramal/<versión>`. Nada más: ni identificador, ni sistema, ni idioma. La URL es fija y no lleva la versión.
-- **Límites:** 10 s por petición para el manifiesto; la descarga del instalador, sin límite total pero cortada si pasa 30 s sin recibir nada. Solo `https://`, y una redirección solo a `https://` (GitHub redirige las descargas a su CDN). Un manifiesto de más de 64 KiB o un instalador de más de 200 MiB se rechazan.
-- **Al arrancar:** se espera 5 s tras abrir la ventana y se lanza en `background_executor`, como `save_bounds`. Una sola vez por arranque; no se repite aunque Ramal quede abierto días.
+- **Límites:** 10 s por petición para el manifiesto, y otros 10 s para su firma, contando las redirecciones; la descarga del instalador, sin límite total pero cortada si pasa 30 s sin recibir nada. Solo `https://`, y una redirección solo a `https://` (GitHub redirige las descargas a su CDN). Un manifiesto de más de 64 KiB o un instalador de más de 200 MiB se rechazan.
+- **Al arrancar:** se espera 5 s tras abrir la ventana y se lanza en `background_executor`, como `save_bounds`. Una sola vez por arranque; no se repite aunque Ramal quede abierto días. La casilla se mira al cabo de los 5 s. Si antes de que termine se pide "Buscar actualizaciones", esa respuesta sustituye a la del arranque.
 - **Errores:** en la comprobación al arrancar se tragan (sin aviso ni reintento). En "Buscar actualizaciones" se muestran, en una línea traducida: sin conexión, tiempo agotado, respuesta HTTP `<código>`, manifiesto no válido, firma no válida.
+- **Solo en Windows:** en macOS y Linux no hay instalador que anunciar, así que ahí no se comprueba nada ni existen el comando y la casilla, igual que en la copia empaquetada.
 
 ### Instalar y reiniciar
 
@@ -144,8 +149,8 @@ Investigaciones:
 - **Notificación de versión nueva:** `Notification` del Kit con `autohide(false)`, título "Ramal 0.7.0 está disponible", mensaje "Tienes la 0.6.0." y `content` propio con los tres botones (la notificación del Kit solo trae un botón de acción). Un `id` fijo, para que "Buscar actualizaciones" no apile dos.
 - **Comandos** (tabla común del [ADR 0005](../adr/0005-comandos-como-acciones-de-gpui-con-una-tabla-comun.md)):
   - `CheckForUpdates` ("Buscar actualizaciones"), global, en el menú Ayuda encima de "Acerca de Ramal" y en la paleta (alias: "update", "actualizar", "version"). En la copia empaquetada no se registra: no sale ni en el menú ni en la paleta.
-  - `InstallUpdate`, interno, lo lanza el botón de la notificación; no sale en la paleta.
-- **Preferencias › General:** la casilla "Buscar actualizaciones al arrancar" con el enlace "Qué se envía" (abre `PRIVACY.md` en GitHub). En la copia empaquetada no existe la fila.
+  - `InstallUpdate`, interno, lo lanza el botón de la notificación; no sale en la paleta. Hasta el corte 4 dice que llegará próximamente, y la notificación de la versión sigue ahí.
+- **Preferencias**, debajo del idioma (la ventana no tiene secciones, así que no hay "General"): la casilla "Buscar actualizaciones al arrancar" con el enlace "Qué se envía" (abre `PRIVACY.md` en GitHub). En la copia empaquetada no existe la fila.
 - **Acerca de Ramal:** añade el canal debajo de la versión: "Instalado desde GitHub" o "Instalado desde Microsoft Store". El canal llega al `Workspace` en `WorkspaceConfig::channel`, para que los tests lo inyecten.
 
 ### Persistencia
@@ -173,7 +178,7 @@ Investigaciones:
 
 - **`PRIVACY.md`** en la raíz del repo, en inglés y español, enlazado desde la Store, desde Preferencias y desde el README. Dice:
   - Ramal no recoge datos de uso ni tiene telemetría.
-  - Lo único que Ramal hace en red por su cuenta es leer `latest.json` de GitHub (y bajar el instalador si se acepta), en la copia de GitHub y si la casilla está marcada. Envía la IP (la ve GitHub) y `User-Agent: Ramal/<versión>`. Enlaza la política de privacidad de GitHub.
+  - Lo único que Ramal hace en red por su cuenta es leer `latest.json` y su firma de GitHub (y bajar el instalador si se acepta), en la copia de GitHub y si la casilla está marcada o se pide a mano. Envía la IP (la ve GitHub) y `User-Agent: Ramal/<versión>`. Enlaza la política de privacidad de GitHub.
   - Todo lo demás que sale a la red lo hace git, a los remotos que configura el usuario, y los enlaces que abre el navegador.
   - La copia de la Store no se conecta a nada por su cuenta; la actualiza la Store.
 
@@ -229,7 +234,7 @@ Las del MVP y de los PRD 01 a 04, más:
 Antes del corte que los necesita:
 
 1. **Claves minisign** (antes del corte 3):
-   - Generar la del CI con contraseña: `cargo packager signer generate -w ramal-ci.key`. Guardar la privada y la contraseña como secretos del repo `CARGO_PACKAGER_SIGN_PRIVATE_KEY` y `CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD`, y una copia fuera de línea.
+   - Generar la del CI con contraseña: `cargo packager signer generate --path ramal-ci.key`. Guardar la privada y la contraseña como secretos del repo `CARGO_PACKAGER_SIGN_PRIVATE_KEY` y `CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD`, y una copia fuera de línea.
    - Generar la de reserva igual, en otro momento, **solo fuera de línea** (gestor de contraseñas y una copia en papel o en un USB). Nunca se sube a GitHub.
    - Pasar las dos claves **públicas** (los `.pub`) para embeberlas en `ramal-core::update`.
 2. **Partner Center** (antes del corte 5): reservar "Ramal" (la reserva dura tres meses: como mucho tres meses antes del primer envío) y copiar de *Product management › Product identity* `Package/Identity/Name`, `Package/Identity/Publisher` y `Package/Properties/PublisherDisplayName` a las variables del repo `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` y `MSIX_PUBLISHER_DISPLAY_NAME`.
@@ -251,7 +256,7 @@ Si se pierde la de reserva, se genera otra igual que en 2 y se sustituye en el c
 
 ### Plan de cortes de la v0.6
 
-Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **Fase 5: firma y actualizaciones**. GPUI Kit sigue fijado en 1.0.0. Entran como dependencias directas `ureq` 3 (con `win-system-proxy`), `minisign-verify` 0.3 y `semver`, y las features `ApplicationModel` y `Storage_Search` de `windows` 0.62 en `ramal-core`. El corte 1 va primero; luego, el 2 y el 3 pueden ir en paralelo; el 4 va tras el 3; el 5 tras el 2 y el 4.
+Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **Fase 5: firma y actualizaciones**. GPUI Kit sigue fijado en 1.0.0. Entran como dependencias directas `ureq` 3 (con `win-system-proxy` y `platform-verifier`), `rustls` 0.23 (solo para elegir `ring`), `minisign-verify` 0.3, `semver` y `base64`, y las features `ApplicationModel` y `Storage_Search` de `windows` 0.62 en `ramal-core`. El corte 1 va primero; luego, el 2 y el 3 pueden ir en paralelo; el 4 va tras el 3; el 5 tras el 2 y el 4.
 
 | # | Corte | Historias | Depende de |
 |---|---|---|---|

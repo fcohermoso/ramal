@@ -367,6 +367,16 @@ Cada corte del [PRD 05](prd/05-firma-y-actualizaciones.md) rellena aquí su part
   - [ ] Sin `%APPDATA%\Ramal`, el primer arranque sale con lo de serie y sin errores.
   - [ ] Con las dos copias abiertas a la vez hay dos ventanas, y cada una recibe solo los repos que se abren con su `ramal.exe`.
   - [ ] Al desinstalar la empaquetada desaparece `%LOCALAPPDATA%\Packages\<PFN>`, y `%APPDATA%\Ramal` sigue intacto.
+- [ ] **Comprobar y avisar** (corte 3, [#161](https://github.com/fcohermoso/ramal/issues/161)). En la copia NSIS, en español. Lo que necesita un `latest.json` publicado se pasa en el corte 6:
+  - [ ] Sin ninguna release con `latest.json`, Ramal arranca sin avisos, y Ayuda › "Buscar actualizaciones" dice "No se han podido buscar actualizaciones" y, debajo, que GitHub ha respondido con el error HTTP 404. La notificación se va sola.
+  - [ ] Sin red, Ramal arranca igual de rápido y sin avisos, y "Buscar actualizaciones" dice que no hay conexión con GitHub.
+  - [ ] "Buscar actualizaciones" sale en Ayuda, encima de "Acerca de Ramal", y en la paleta al escribir "update", "actualizar" o "version". "Instalar y reiniciar" no sale en ninguno de los dos.
+  - [ ] En Preferencias, debajo del idioma, está la casilla "Buscar actualizaciones al arrancar", marcada. "Qué se envía" abre `PRIVACY.md` en el navegador. Desmarcada, sigue así al reabrir Ramal, y no se conecta a nada al arrancar.
+  - [ ] Con la última versión publicada instalada, "Buscar actualizaciones" dice "Tienes la última versión (…)", y la notificación se va sola.
+  - [ ] Con una versión más nueva publicada, unos 5 s después de abrir la ventana sale "Ramal … está disponible", que no se va sola. Los tres botones caben en una fila, en los dos idiomas y con los dos temas.
+  - [ ] "Novedades" abre la página de esa versión y la notificación sigue. "Más tarde" y la ✕ la cierran, y no vuelve hasta el próximo arranque o hasta "Buscar actualizaciones".
+  - [ ] Con un proxy en Configuración › Red e Internet › Proxy, "Buscar actualizaciones" pasa por él.
+  - [ ] En la copia de la Store no están ni "Buscar actualizaciones" (menú y paleta) ni la casilla, y Ramal no se conecta a nada al arrancar.
 
 ## macOS, pendiente
 

@@ -59,13 +59,17 @@ pub struct Section {
 }
 
 /// Whether the palette lists `command` now, and how. Only the groups of
-/// the palette; never the palette itself; nothing that does not apply; and
-/// without a repo, only the global commands (story 14), although the
-/// preferences of View would apply.
+/// the palette; never the palette itself, nor "Install and Restart", which
+/// belongs to the note of a newer version (PRD 05); nothing that does not
+/// apply; and without a repo, only the global commands (story 14), although
+/// the preferences of View would apply.
 fn row(command: Command, facts: &Facts) -> Option<Row> {
     let group = command.group();
     if !group.in_palette()
-        || command == Command::OpenCommandPalette
+        || matches!(
+            command,
+            Command::OpenCommandPalette | Command::InstallUpdate
+        )
         || (!facts.repo && group != Group::Global)
     {
         return None;
