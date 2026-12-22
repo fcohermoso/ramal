@@ -377,8 +377,8 @@ Cada corte del [PRD 05](prd/05-firma-y-actualizaciones.md) rellena aquí su part
     Copy-Item ramal_*_x64.msix firmado.msix
     $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(30) -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
     & (Get-Item 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signtool.exe')[-1] sign /fd SHA256 /sha1 $cert.Thumbprint firmado.msix
-    Export-Certificate $cert -FilePath prueba.cer
-    Import-Certificate prueba.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople   # (admin)
+    Export-Certificate -Cert $cert -FilePath prueba.cer
+    Import-Certificate -FilePath prueba.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople   # (admin)
     Copy-Item -Recurse $env:APPDATA\Ramal $env:TEMP\Ramal-backup
     Add-AppxPackage firmado.msix
     ```

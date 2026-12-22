@@ -152,8 +152,8 @@ jobs:
           $cert = New-SelfSignedCertificate -Type Custom -Subject $identity.Publisher -KeyUsage DigitalSignature `
             -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1) `
             -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
-          Export-Certificate $cert -FilePath "$env:RUNNER_TEMP\ramal.cer" | Out-Null
-          Import-Certificate "$env:RUNNER_TEMP\ramal.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\ramal.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\ramal.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           & "$env:SDK\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $signed
           if ($LASTEXITCODE) { throw "signtool: $LASTEXITCODE" }
           Assert ((Get-AuthenticodeSignature $msix).Status -eq 'NotSigned') 'el artefacto sigue sin firmar'
@@ -211,7 +211,7 @@ jobs:
           $repo = "$work\repo"
           $editor = $exe -replace '\\', '/'
           $todo = "$work\plan.txt" -replace '\\', '/'
-          Set-Content -NoNewline $todo "pick $(git -C $repo rev-parse HEAD)`npick $(git -C $repo rev-parse HEAD~1)`n"
+          Set-Content -NoNewline -Path $todo -Value "pick $(git -C $repo rev-parse HEAD)`npick $(git -C $repo rev-parse HEAD~1)`n"
           $env:GIT_SEQUENCE_EDITOR = "'$editor' --rebase-todo '$todo'"
           git -C $repo rebase -i HEAD~2
           $log = (git -C $repo log --format=%s) -join ','
