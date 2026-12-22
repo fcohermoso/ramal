@@ -351,6 +351,10 @@ Cada corte del [PRD 04](prd/04-configuracion-e-integraciones.md) rellena aquí s
   - [ ] `state.json` y `settings.toml`: **Pestañas y sesión** del principio de la lista; con un `state.json` de la v0.4.0 (con `reviews`, sin `display_name`, `issue_linking`, `pull_requests` ni `hidden_remotes`) y un `settings.toml` sin `[integrations]`, Ramal arranca y conserva pestañas, anchos, filtros y revisiones. Tras usar la Fase 4, el `settings.toml` conserva sus comentarios.
   - [ ] Textos coherentes en español y en inglés, sin claves sueltas ni textos cortados (como en **Idioma** del principio de la lista): menú Repositorio, paleta, las seis secciones del diálogo, formularios, preguntas, avisos y tooltips, menús de rama y los dos grupos nuevos de Preferencias. Los mismos nombres en todos los sitios ("Ajustes del repo", "Usar el heredado", "Crear pull request…", "Exportar configuración del repo").
 
+## Fase 5 (v0.6), solo Windows
+
+Cada corte del [PRD 05](prd/05-firma-y-actualizaciones.md) rellena aquí su parte.
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).
