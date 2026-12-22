@@ -1,0 +1,307 @@
+# PROTOTIPO (#157), rama proto/msix: no se fusiona. Ramal empaquetado como
+# MSIX: lo genera con MakeAppx, lo firma con un certificado de prueba creado
+# aquí, lo instala, lo arranca y prueba AppData, git desde el paquete y git
+# lanzando el ramal.exe instalado (askpass y editor). Ver
+# docs/research/prototipo-msix.md.
+name: Prototipo MSIX
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  IDENTITY: fcohermoso.RamalPrueba
+  PUBLISHER: CN=Ramal Prueba MSIX
+
+defaults:
+  run:
+    # Windows PowerShell 5.1: el módulo Appx sin -UseWindowsPowerShell.
+    shell: powershell
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain; if (-not $?) { rustup toolchain install }
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p ramal
+
+      - name: Entorno del runner
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version, BuildNumber
+          git --version
+          git credential-manager --version
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue | Format-List
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makeappx.exe' | Select-Object FullName
+
+      - name: MSIX (MakeAppx) y firma de prueba
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makeappx.exe' | Sort-Object FullName | Select-Object -Last 1).DirectoryName
+          "SDK: $sdk"
+          New-Item -ItemType Directory -Force layout\Assets, out | Out-Null
+          Copy-Item target\release\ramal.exe, THIRD-PARTY-NOTICES.txt layout\
+
+          # Logos desde icon.ico (150, 44 y 50 px).
+          Add-Type -AssemblyName System.Drawing
+          $src = (New-Object System.Drawing.Icon((Resolve-Path crates\ramal\icons\icon.ico).Path, 256, 256)).ToBitmap()
+          function Save-Png($size, $name) {
+            $bmp = New-Object System.Drawing.Bitmap $size, $size
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.InterpolationMode = 'HighQualityBicubic'
+            $g.DrawImage($src, 0, 0, $size, $size)
+            $bmp.Save("$PWD\layout\Assets\$name", [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          Save-Png 150 Square150x150Logo.png
+          Save-Png 44 Square44x44Logo.png
+          Save-Png 50 StoreLogo.png
+
+          @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <Package
+            xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+            xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+            xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+            xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+            xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+            xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+            IgnorableNamespaces="uap3 uap10 desktop rescap">
+            <Identity Name="$env:IDENTITY" Version="0.5.0.0" Publisher="$env:PUBLISHER" ProcessorArchitecture="x64" />
+            <Properties>
+              <DisplayName>Ramal (prueba)</DisplayName>
+              <PublisherDisplayName>fcohermoso</PublisherDisplayName>
+              <Logo>Assets\StoreLogo.png</Logo>
+            </Properties>
+            <Dependencies>
+              <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19045.0" MaxVersionTested="10.0.26100.0" />
+            </Dependencies>
+            <Resources>
+              <Resource Language="en-us" />
+              <Resource Language="es-es" />
+            </Resources>
+            <Capabilities>
+              <rescap:Capability Name="runFullTrust" />
+            </Capabilities>
+            <Applications>
+              <Application Id="Ramal" Executable="ramal.exe"
+                           uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+                <uap:VisualElements DisplayName="Ramal (prueba)" Description="A desktop viewer of the history of git repositories"
+                                    BackgroundColor="transparent"
+                                    Square150x150Logo="Assets\Square150x150Logo.png"
+                                    Square44x44Logo="Assets\Square44x44Logo.png" />
+                <Extensions>
+                  <uap3:Extension Category="windows.appExecutionAlias">
+                    <uap3:AppExecutionAlias>
+                      <desktop:ExecutionAlias Alias="ramal.exe" />
+                    </uap3:AppExecutionAlias>
+                  </uap3:Extension>
+                </Extensions>
+              </Application>
+            </Applications>
+          </Package>
+          "@ | Set-Content -Encoding UTF8 layout\AppxManifest.xml
+
+          & "$sdk\makeappx.exe" pack /o /h SHA256 /d layout /p out\ramal_0.5.0.0_x64.msix
+          if ($LASTEXITCODE) { throw "makeappx $LASTEXITCODE" }
+          Copy-Item out\ramal_0.5.0.0_x64.msix out\ramal-prueba-firmado.msix
+
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $env:PUBLISHER -KeyUsage DigitalSignature `
+            -FriendlyName 'Ramal prueba MSIX (#157)' -CertStoreLocation Cert:\CurrentUser\My `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}') -NotAfter (Get-Date).AddDays(60)
+          $pw = ConvertTo-SecureString -String 'prueba' -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath prueba.pfx -Password $pw | Out-Null
+          Export-Certificate -Cert $cert -FilePath out\ramal-prueba.cer | Out-Null
+          & "$sdk\signtool.exe" sign /fd SHA256 /f prueba.pfx /p prueba out\ramal-prueba-firmado.msix
+          if ($LASTEXITCODE) { throw "signtool $LASTEXITCODE" }
+          Remove-Item prueba.pfx
+          Import-Certificate -FilePath out\ramal-prueba.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Get-AuthenticodeSignature out\ramal-prueba-firmado.msix | Format-List Status, StatusMessage
+          Get-ChildItem out | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ramal-msix-prueba
+          path: out/
+          if-no-files-found: error
+
+      - name: Instalar y probar
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $results = New-Object System.Collections.ArrayList
+          function Rec($name, $ok, $detail) {
+            [void]$results.Add([pscustomobject]@{ Prueba = $name; Ok = [bool]$ok; Detalle = "$detail" })
+            if ($ok) { "ok: $name -- $detail" } else { "FALLA: $name -- $detail" }
+          }
+          function Wait-Window($pattern) {
+            foreach ($i in 1..60) {
+              $p = Get-Process ramal -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match $pattern } | Select-Object -First 1
+              if ($p) { return $p }
+              Start-Sleep 1
+            }
+            $null
+          }
+          function Stop-Ramal { Get-Process ramal -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
+          function Show-Dir($label, $path) {
+            "--- $label ($path)"
+            if (Test-Path $path) { Get-ChildItem -Recurse -Force $path | ForEach-Object { "  " + $_.FullName.Substring($path.Length) + "  " + $_.Length } } else { "  (no existe)" }
+          }
+
+          New-Item -ItemType Directory -Force C:\proto | Out-Null
+          $real = "$env:APPDATA\Ramal"
+          New-Item -ItemType Directory -Force $real | Out-Null
+
+          # --- Instalar
+          $err = $null
+          try { Add-AppxPackage -Path out\ramal-prueba-firmado.msix -ErrorAction Stop } catch { $err = $_ }
+          Rec 'Add-AppxPackage' (-not $err) "$err"
+          if ($err) { Get-AppPackageLog -ActivityID $err.Exception.Data['ActivityId'] -ErrorAction SilentlyContinue; Get-AppxLog -All | Select-Object -First 30 | Format-List; throw 'sin paquete' }
+          $pkg = Get-AppxPackage -Name $env:IDENTITY
+          $pkg | Format-List Name, PackageFullName, PackageFamilyName, InstallLocation, SignatureKind, Status
+          $pfn = $pkg.PackageFamilyName
+          $exe = Join-Path $pkg.InstallLocation 'ramal.exe'
+          $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\ramal.exe"
+          $pkgData = "$env:LOCALAPPDATA\Packages\$pfn"
+          Rec 'aviso de terceros en InstallLocation' (Test-Path (Join-Path $pkg.InstallLocation 'THIRD-PARTY-NOTICES.txt')) $pkg.InstallLocation
+          Rec 'alias creado' (Test-Path $alias) ((Get-Item $alias -Force -ErrorAction SilentlyContinue | Format-List Length, Attributes, LinkType | Out-String).Trim())
+          "PATH tiene WindowsApps: " + ($env:PATH -split ';' | Where-Object { $_ -like '*Microsoft\WindowsApps*' })
+          Show-Dir 'Packages antes' $pkgData
+
+          # Repos de prueba
+          git config --global user.name prueba; git config --global user.email prueba@example.invalid
+          git config --global init.defaultBranch main
+          git init -q C:\proto\repo
+          foreach ($n in 1..3) { Set-Content "C:\proto\repo\f$n.txt" $n; git -C C:\proto\repo add .; git -C C:\proto\repo commit -q -m "c$n" }
+          $base = git -C C:\proto\repo rev-parse HEAD
+
+          # --- Ventana: alias, shell:AppsFolder, alias con argumento, ruta de WindowsApps
+          Stop-Ramal
+          Start-Process $alias
+          $p = Wait-Window 'Ramal'
+          Rec 'abre su ventana por el alias' $p ("" + $p.MainWindowTitle + " | " + $p.Path)
+          if ($p) { Start-Sleep 5; Rec 'sigue abierto (alias)' (-not $p.HasExited) '' }
+          Stop-Ramal
+
+          Start-Process "shell:AppsFolder\$pfn!Ramal"
+          $p = Wait-Window 'Ramal'
+          Rec 'abre su ventana por shell:AppsFolder' $p ("" + $p.MainWindowTitle + " | " + $p.Path)
+          Stop-Ramal
+
+          Start-Process $alias -ArgumentList 'C:\proto\repo'
+          $p = Wait-Window 'repo'
+          Rec 'el alias pasa el argumento (titulo con el repo)' $p ("" + $p.MainWindowTitle)
+          # Un proceso sin paquete habla con la tubería de la instancia empaquetada.
+          if ($p) {
+            try {
+              $c = New-Object System.IO.Pipes.NamedPipeClientStream('.', "ramal-$env:USERNAME.sock", [System.IO.Pipes.PipeDirection]::InOut)
+              $c.Connect(5000)
+              $w = New-Object System.IO.StreamWriter($c); $w.AutoFlush = $true; $r = New-Object System.IO.StreamReader($c)
+              $w.WriteLine('[]'); $ans = $r.ReadLine(); $c.Dispose()
+              Rec 'proceso externo conecta con la tubería de la copia empaquetada' ($ans -eq 'ok') "respuesta: $ans"
+            } catch { Rec 'proceso externo conecta con la tubería de la copia empaquetada' $false "$_" }
+            # Cierre ordenado: que guarde state.json
+            [void]$p.CloseMainWindow(); Start-Sleep 5
+          }
+          Stop-Ramal
+          Show-Dir 'AppData\Ramal real tras la GUI' $real
+          Show-Dir 'Packages tras la GUI' $pkgData
+
+          $err = $null
+          try { $q = Start-Process $exe -PassThru -ErrorAction Stop } catch { $err = $_ }
+          $p = if (-not $err) { Wait-Window 'Ramal' }
+          Rec 'arranca por su ruta en WindowsApps' $p ("$err " + $p.Path)
+          Stop-Ramal
+
+          # --- (a) Identidad y AppData: diag por la ruta y por el alias
+          foreach ($via in @(@{ n = 'ruta'; x = $exe }, @{ n = 'alias'; x = $alias })) {
+            Get-ChildItem $real -Filter 'diag-*' -ErrorAction SilentlyContinue | Remove-Item -Force
+            Set-Content "$real\diag-existing.txt" 'outside'
+            $report = "C:\proto\diag-$($via.n).txt"
+            $err = $null
+            try { $q = Start-Process $via.x -ArgumentList '--diag-package', $report -Wait -PassThru -ErrorAction Stop } catch { $err = $_ }
+            "=== diag por $($via.n): exit $($q.ExitCode) $err"
+            Get-Content $report -ErrorAction SilentlyContinue
+            $text = Get-Content -Raw $report -ErrorAction SilentlyContinue
+            $full = if ($text -match '\[main\] package_full_name = (.*)') { $Matches[1].Trim() }
+            Rec "GetCurrentPackageFullName lanzado por $($via.n)" ($full -like "$env:IDENTITY*") $full
+            $child = if ($text -match '\[child-ramal\] package_full_name = (.*)') { $Matches[1].Trim() }
+            Rec "hijo (Command::new) hereda identidad, por $($via.n)" ($child -like "$env:IDENTITY*") $child
+            Show-Dir "AppData\Ramal real tras diag ($($via.n))" $real
+            Show-Dir "Packages tras diag ($($via.n))" $pkgData
+            "existing real: " + (Get-Content -Raw "$real\diag-existing.txt" -ErrorAction SilentlyContinue)
+            Rec "fichero nuevo del paquete en AppData real, por $($via.n)" (Test-Path "$real\diag-new.txt") ''
+            Rec "tmp+rename sobre fichero existente cambia el real, por $($via.n)" ((Get-Content -Raw "$real\diag-existing.txt") -match 'renamed') ''
+            Rec "git hijo escribe en AppData real, por $($via.n)" (Test-Path "$real\diag-child-git.txt") ''
+            Rec "sh nieto escribe en AppData real, por $($via.n)" (Test-Path "$real\diag-grandchild-sh.txt") ''
+            Rec "ramal hijo escribe en AppData real, por $($via.n)" (Test-Path "$real\diag-child-ramal.txt") ''
+            Rec "git ls-remote https desde el paquete, por $($via.n)" ($text -match 'ls-remote https: exit code: 0') ''
+          }
+
+          # --- (c) git lanza el ramal.exe instalado como editor y askpass
+          Set-Content C:\proto\msg.txt 'mensaje desde ramal'
+          foreach ($via in @(@{ n = 'ruta'; x = $exe }, @{ n = 'alias'; x = $alias })) {
+            $fwd = $via.x -replace '\\', '/'
+            git -C C:\proto\repo reset -q --hard $base
+            $c2 = git -C C:\proto\repo rev-parse HEAD~1; $c3 = git -C C:\proto\repo rev-parse HEAD
+            [IO.File]::WriteAllText('C:\proto\plan.txt', "pick $c3`npick $c2`n")
+            $env:GIT_SEQUENCE_EDITOR = "'$fwd' --rebase-todo 'C:/proto/plan.txt'"
+            $out = git -C C:\proto\repo rebase -i HEAD~2 2>&1 | Out-String
+            Remove-Item env:GIT_SEQUENCE_EDITOR
+            $log = (git -C C:\proto\repo log --format=%s -3) -join ','
+            Rec "GIT_SEQUENCE_EDITOR = ramal.exe por $($via.n)" ($log -eq 'c2,c3,c1') "log=$log; $out"
+
+            Copy-Item C:\proto\msg.txt C:\proto\msg-use.txt
+            $env:GIT_EDITOR = "'$fwd' --rebase-todo --message 'C:/proto/msg-use.txt'"
+            $out = git -C C:\proto\repo commit --amend 2>&1 | Out-String
+            Remove-Item env:GIT_EDITOR
+            $subj = git -C C:\proto\repo log --format=%s -1
+            Rec "GIT_EDITOR = ramal.exe por $($via.n)" ($subj -eq 'mensaje desde ramal') "subject=$subj; $out"
+
+            # Askpass: una tubería falsa de Ramal que contesta.
+            $job = Start-Job -ScriptBlock {
+              foreach ($i in 1..2) {
+                $s = New-Object System.IO.Pipes.NamedPipeServerStream('ramal-probe.sock', [System.IO.Pipes.PipeDirection]::InOut, 1, [System.IO.Pipes.PipeTransmissionMode]::Byte)
+                $s.WaitForConnection()
+                $r = New-Object System.IO.StreamReader($s); $w = New-Object System.IO.StreamWriter($s); $w.AutoFlush = $true
+                "recibido: " + $r.ReadLine()
+                $w.WriteLine('"respuesta-prueba"'); $s.WaitForPipeDrain(); $s.Dispose()
+              }
+            }
+            Start-Sleep 3
+            $env:GIT_ASKPASS = $via.x; $env:RAMAL_ASKPASS_TOKEN = 't1'; $env:RAMAL_ASKPASS_SOCKET = 'ramal-probe'; $env:GIT_TERMINAL_PROMPT = '0'
+            $out = "protocol=https`nhost=example.invalid`n`n" | git -c credential.helper= credential fill 2>&1 | Out-String
+            Remove-Item env:GIT_ASKPASS, env:RAMAL_ASKPASS_TOKEN, env:RAMAL_ASKPASS_SOCKET, env:GIT_TERMINAL_PROMPT
+            Wait-Job $job -Timeout 10 | Out-Null; $jo = Receive-Job $job | Out-String; Remove-Job $job -Force
+            Rec "GIT_ASKPASS = ramal.exe por $($via.n)" ($out -match 'password=respuesta-prueba') "git: $out | tubería: $jo"
+
+            # Identidad del ramal.exe lanzado por git (alias de git -> sh)
+            $report = "C:/proto/diag-git-$($via.n).txt"
+            git -c "alias.diag=!'$fwd' --diag-package '$report'" diag 2>&1 | Out-String
+            $text = Get-Content -Raw $report -ErrorAction SilentlyContinue
+            $full = if ($text -match '\[main\] package_full_name = (.*)') { $Matches[1].Trim() }
+            Rec "identidad de ramal.exe lanzado por git por $($via.n)" ($text) $full
+          }
+
+          # --- Desinstalar
+          Stop-Ramal
+          $err = $null
+          try { Remove-AppxPackage $pkg.PackageFullName -ErrorAction Stop } catch { $err = $_ }
+          Rec 'Remove-AppxPackage' (-not $err) "$err"
+          Rec 'desaparece de Get-AppxPackage' (-not (Get-AppxPackage -Name $env:IDENTITY)) ''
+          Rec 'quita el alias' (-not (Test-Path $alias)) ''
+          Show-Dir 'AppData\Ramal real tras desinstalar' $real
+          Show-Dir 'Packages tras desinstalar' $pkgData
+
+          "`n=== RESUMEN"
+          $results | Format-Table -AutoSize -Wrap | Out-String -Width 300
+          "## Prototipo MSIX`n`n| Prueba | Ok | Detalle |`n|---|---|---|" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          foreach ($r in $results) { "| $($r.Prueba) | $(if ($r.Ok) { 'sí' } else { '**no**' }) | $($d = ($r.Detalle -replace "\|", "/" -replace "`r?`n", " "); $d.Substring(0, [Math]::Min(300, $d.Length))) |" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+          Copy-Item C:\proto\*.txt out\ -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: diagnostico
+          path: C:\proto\*.txt
+          if-no-files-found: warn

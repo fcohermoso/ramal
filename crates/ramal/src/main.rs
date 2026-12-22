@@ -18,8 +18,20 @@ use ramal_core::askpass::{self, Askpass};
 use ramal_core::instance::{self, Instance};
 use ramal_core::rebase_todo;
 
+#[cfg(windows)]
+mod diag;
+
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    #[cfg(windows)]
+    if let [flag, report] = args.as_slice() {
+        if flag == diag::FLAG {
+            std::process::exit(diag::run(std::path::Path::new(report)));
+        }
+        if flag == diag::CHILD {
+            std::process::exit(diag::run_child(std::path::Path::new(report)));
+        }
+    }
     if askpass::is_askpass(&args) {
         std::process::exit(askpass::run(&args));
     }
