@@ -50,7 +50,15 @@ jobs:
 
           # Logos desde icon.ico (150, 44 y 50 px).
           Add-Type -AssemblyName System.Drawing
-          $src = (New-Object System.Drawing.Icon((Resolve-Path crates\ramal\icons\icon.ico).Path, 256, 256)).ToBitmap()
+          # El marco de 256 px del .ico es PNG: se saca tal cual (Icon.ToBitmap no lo lee).
+          $ico = [IO.File]::ReadAllBytes((Resolve-Path crates\ramal\icons\icon.ico).Path)
+          $best = $null
+          foreach ($i in 0..([BitConverter]::ToUInt16($ico, 4) - 1)) {
+            $o = 6 + 16 * $i; $w = $ico[$o]; if ($w -eq 0) { $w = 256 }
+            if (-not $best -or $w -gt $best.w) { $best = @{ w = $w; size = [BitConverter]::ToInt32($ico, $o + 8); at = [BitConverter]::ToInt32($ico, $o + 12) } }
+          }
+          "marco mayor del .ico: $($best.w) px"
+          $src = [System.Drawing.Image]::FromStream((New-Object IO.MemoryStream(,[byte[]]$ico[$best.at..($best.at + $best.size - 1)])))
           function Save-Png($size, $name) {
             $bmp = New-Object System.Drawing.Bitmap $size, $size
             $g = [System.Drawing.Graphics]::FromImage($bmp)
