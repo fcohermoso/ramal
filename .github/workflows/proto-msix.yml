@@ -252,6 +252,37 @@ jobs:
             Rec "git ls-remote https desde el paquete, por $($via.n)" ($text -match 'ls-remote https: exit code: 0') ''
           }
 
+          # --- (a') AppData con un token de integridad media (el runner es admin con integridad alta)
+          icacls C:\proto /grant 'Everyone:(OI)(CI)F' | Out-Null
+          foreach ($m in @('runas', 'tarea')) {
+            Get-ChildItem $real -Filter 'diag-*' -ErrorAction SilentlyContinue | Remove-Item -Force
+            Set-Content "$real\diag-existing.txt" 'outside'
+            $report = "C:\proto\diag-media-$m.txt"
+            if ($m -eq 'runas') {
+              runas /trustlevel:0x20000 "`"$alias`" --diag-package $report"
+            } else {
+              $act = New-ScheduledTaskAction -Execute $alias -Argument "--diag-package $report"
+              $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Limited
+              Register-ScheduledTask -TaskName RamalDiag -Action $act -Principal $pr -Force | Out-Null
+              Start-ScheduledTask RamalDiag
+            }
+            foreach ($i in 1..60) { if (Test-Path $report) { break }; Start-Sleep 1 }
+            Start-Sleep 3
+            if ($m -eq 'tarea') { Get-ScheduledTaskInfo RamalDiag | Format-List LastTaskResult; Unregister-ScheduledTask RamalDiag -Confirm:$false }
+            "=== diag con integridad media ($m)"
+            Get-Content $report -ErrorAction SilentlyContinue
+            $text = Get-Content -Raw $report -ErrorAction SilentlyContinue
+            Show-Dir "AppData\Ramal real tras diag media ($m)" $real
+            Show-Dir "Packages\LocalCache tras diag media ($m)" "$pkgData\LocalCache"
+            "existing real: " + (Get-Content -Raw "$real\diag-existing.txt" -ErrorAction SilentlyContinue)
+            Rec "token de integridad media ($m)" ($text -match 'Medium Mandatory') (($text -split "`n" | Select-String 'integrity|package_full_name') -join ' ; ')
+            Rec "fichero nuevo va a la copia privada del paquete (media, $m)" (Test-Path "$pkgData\LocalCache\Roaming\Ramal\diag-new.txt") ''
+            Rec "fichero nuevo en AppData real (media, $m)" (Test-Path "$real\diag-new.txt") ''
+            Rec "tmp+rename cambia el fichero real (media, $m)" ((Get-Content -Raw "$real\diag-existing.txt" -ErrorAction SilentlyContinue) -match 'renamed') ''
+            Rec "git hijo escribe en AppData real (media, $m)" (Test-Path "$real\diag-child-git.txt") ''
+            Rec "ramal hijo escribe en AppData real (media, $m)" (Test-Path "$real\diag-child-ramal.txt") ''
+          }
+
           # --- (c) git lanza el ramal.exe instalado como editor y askpass
           Set-Content C:\proto\msg.txt 'mensaje desde ramal'
           foreach ($via in @(@{ n = 'ruta'; x = $exe }, @{ n = 'alias'; x = $alias })) {
