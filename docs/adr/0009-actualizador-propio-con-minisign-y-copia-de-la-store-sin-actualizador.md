@@ -30,4 +30,4 @@ Por eso:
 - La copia de la Store va por detrás de la de GitHub lo que tarde la certificación (hasta tres días hábiles), y cada release necesita un envío a mano en Partner Center.
 - Quien tenga las dos copias tiene dos juegos de preferencias desde la importación, y dos instancias independientes.
 - Smart App Control sigue bloqueando el NSIS sin firmar; la respuesta para esos usuarios es la Store.
-- `ureq`, `minisign-verify` y `semver` pasan a ser dependencias directas de `ramal-core`, y `windows` 0.62 gana las features `ApplicationModel` y `Storage`.
+- `ureq`, `minisign-verify` y `semver` pasan a ser dependencias directas de `ramal-core`, y `windows` 0.62 gana las features `ApplicationModel` y `Storage_Search`.

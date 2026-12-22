@@ -1,6 +1,7 @@
 //! What Ramal remembers between sessions (#14): `state.json` in the user's
 //! configuration folder (`%APPDATA%\Ramal`, `~/Library/Application
-//! Support/Ramal`). It holds the tabs and window of the last session, the
+//! Support/Ramal`), or the package's in the copy of the Store
+//! ([`crate::paths`]). It holds the tabs and window of the last session, the
 //! recent repos and the state of each repo, keyed by the canonical path of
 //! its root. Ramal never writes inside `.git` for this.
 
@@ -364,10 +365,10 @@ impl StateFile {
         Self { path }
     }
 
-    /// `state.json` in the user's configuration folder.
+    /// `state.json` in the folder of this copy of Ramal.
     pub fn default_location() -> Option<Self> {
         Some(Self::at(
-            dirs::config_dir()?.join("Ramal").join("state.json"),
+            crate::paths::config_dir()?.join(crate::paths::STATE_FILE),
         ))
     }
 

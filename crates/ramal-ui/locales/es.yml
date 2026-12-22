@@ -432,6 +432,8 @@ sync:
 
 window:
   about: "Un visor de escritorio del historial de repositorios de git."
+  from_github: "Instalado desde GitHub"
+  from_store: "Instalado desde Microsoft Store"
   close_tab: "Cerrar pestaña"
   open_folder: "Abrir carpeta…"
   open: "Abrir"

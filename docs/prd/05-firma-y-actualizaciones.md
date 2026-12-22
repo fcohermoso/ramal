@@ -76,7 +76,11 @@ Investigaciones:
   - En Windows, `Packaged` si el proceso tiene identidad de paquete. Se pregunta con la API WinRT `Windows::ApplicationModel::Package::Current()` del crate `windows` 0.62 (ya en el árbol por gpui), que es segura: **`unsafe_code = "forbid"` se mantiene sin excepciones**, como en el PRD 01. Sin identidad devuelve error, y eso es `Nsis`.
   - Fuera de Windows, siempre `Nsis` (macOS y Linux no tienen canal empaquetado todavía).
   - Cualquier copia con identidad es `Packaged`, también la de prueba del CI o una instalada a mano con `Add-AppxPackage`: todas las actualiza su canal, no el `setup.exe`.
-- **Decidido en el corte 1:** si `Package::Current()` resultara no estar disponible con las features que ya compila el árbol, la alternativa sin `unsafe` es mirar si existe `AppxManifest.xml` junto a `current_exe()`. Se anota aquí qué se usó.
+- **Decidido en el corte 1:** se usa `Package::Current()`. Compila y se llama sin `unsafe` en Ramal; no hizo falta mirar `AppxManifest.xml`.
+  - Sin paquete devuelve `0x80073D54` (`APPMODEL_ERROR_NO_PACKAGE`), en unos 5 ms la primera vez. Cualquier error cuenta como `Nsis`.
+  - Llamarla antes de que gpui inicie COM no estorba: `OleInitialize` en el mismo hilo sigue funcionando después.
+  - `ApplicationData::LocalFolder()` no basta con la feature `Storage`: pide `Storage_Search`, que incluye `Storage`. Ninguna de las dos estaba entre las que activa gpui, así que `ramal-core` pide `ApplicationModel` y `Storage_Search`, solo para Windows. No entra ningún crate nuevo en el árbol.
+  - Que un paquete instalado dé `Packaged` y su `LocalState` lo comprueba el job `msix` (corte 2).
 - El askpass y el editor de rebase que lanza git desde `WindowsApps` pueden verse con o sin identidad: no importa, porque esos modos no leen el canal.
 
 ### Carpeta de datos de la copia empaquetada
@@ -84,10 +88,12 @@ Investigaciones:
 - **`ramal-core::paths::config_dir()`** sustituye a las dos llamadas a `dirs::config_dir()?.join("Ramal")` de `SettingsFile::default_location` y `StateFile::default_location`:
   - `Nsis`: `%APPDATA%\Ramal`, como hoy.
   - `Packaged`: la carpeta local del paquete, `ApplicationData::Current().LocalFolder()` (`%LOCALAPPDATA%\Packages\<PFN>\LocalState`). No se virtualiza y Windows la borra al desinstalar.
-- **Importación única:** al arrancar empaquetada, si en su carpeta no hay `settings.toml` ni `state.json` ni la marca `imported`, copia `settings.toml` y `state.json` de `%APPDATA%\Ramal` si existen, y escribe la marca. Con la marca no vuelve a importar nunca, aunque el usuario borre luego sus preferencias.
+- **Importación única:** al arrancar empaquetada, si en su carpeta no hay `settings.toml` ni `state.json` ni la marca `imported`, copia `settings.toml` y `state.json` de `%APPDATA%\Ramal` si existen, y escribe la marca. Si la carpeta ya tiene alguno de los dos ficheros, no copia nada, pero deja la marca igual. Con la marca no vuelve a importar nunca, aunque el usuario borre luego sus preferencias.
   - La lectura de `%APPDATA%\Ramal` desde la copia empaquetada lee el fichero real (las lecturas no se virtualizan cuando no hay copia privada). La lógica no supone que exista ninguna copia privada en `LocalCache`.
   - Un fallo al importar no impide arrancar: se arranca con lo de serie y se escribe la marca igual, para no reintentarlo en cada arranque.
-  - `config_dir` y la importación reciben las rutas como parámetros, para probarlas con carpetas temporales sin paquete.
+  - La importación (`paths::import`) recibe las dos carpetas como parámetros, para probarla con carpetas temporales sin paquete. `config_dir()` no los necesita: solo elige una de las dos según el canal.
+  - Importa solo la instancia que abre la ventana, después de `instance::acquire` y antes de `ramal_ui::run`, que es quien lee primero `state.json` y `settings.toml`. Así dos arranques a la vez no importan a la vez, y los modos askpass y editor de rebase nunca llegan ahí.
+  - Si Windows no da la carpeta del paquete, Ramal arranca sin recordar nada, como ya hace sin carpeta de configuración.
 - `state.json.bad` y los `.tmp` siguen en la misma carpeta que su fichero.
 
 ### Instancia única
@@ -140,7 +146,7 @@ Investigaciones:
   - `CheckForUpdates` ("Buscar actualizaciones"), global, en el menú Ayuda encima de "Acerca de Ramal" y en la paleta (alias: "update", "actualizar", "version"). En la copia empaquetada no se registra: no sale ni en el menú ni en la paleta.
   - `InstallUpdate`, interno, lo lanza el botón de la notificación; no sale en la paleta.
 - **Preferencias › General:** la casilla "Buscar actualizaciones al arrancar" con el enlace "Qué se envía" (abre `PRIVACY.md` en GitHub). En la copia empaquetada no existe la fila.
-- **Acerca de Ramal:** añade el canal debajo de la versión: "Instalado desde GitHub" o "Instalado desde Microsoft Store".
+- **Acerca de Ramal:** añade el canal debajo de la versión: "Instalado desde GitHub" o "Instalado desde Microsoft Store". El canal llega al `Workspace` en `WorkspaceConfig::channel`, para que los tests lo inyecten.
 
 ### Persistencia
 
@@ -245,7 +251,7 @@ Si se pierde la de reserva, se genera otra igual que en 2 y se sustituye en el c
 
 ### Plan de cortes de la v0.6
 
-Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **Fase 5: firma y actualizaciones**. GPUI Kit sigue fijado en 1.0.0. Entran como dependencias directas `ureq` 3 (con `win-system-proxy`), `minisign-verify` 0.3 y `semver`, y las features `ApplicationModel` y `Storage` de `windows` 0.62 en `ramal-core`. El corte 1 va primero; luego, el 2 y el 3 pueden ir en paralelo; el 4 va tras el 3; el 5 tras el 2 y el 4.
+Cortes verticales, cada uno una issue con la etiqueta `slice` en el milestone **Fase 5: firma y actualizaciones**. GPUI Kit sigue fijado en 1.0.0. Entran como dependencias directas `ureq` 3 (con `win-system-proxy`), `minisign-verify` 0.3 y `semver`, y las features `ApplicationModel` y `Storage_Search` de `windows` 0.62 en `ramal-core`. El corte 1 va primero; luego, el 2 y el 3 pueden ir en paralelo; el 4 va tras el 3; el 5 tras el 2 y el 4.
 
 | # | Corte | Historias | Depende de |
 |---|---|---|---|

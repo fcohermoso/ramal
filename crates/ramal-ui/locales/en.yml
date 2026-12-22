@@ -446,6 +446,9 @@ sync:
 
 window:
   about: "A desktop viewer of the history of git repositories."
+  # Under the version, in "About Ramal".
+  from_github: "Installed from GitHub"
+  from_store: "Installed from Microsoft Store"
   close_tab: "Close tab"
   open_folder: "Open folder…"
   # The button of the system's dialog.

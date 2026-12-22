@@ -17,6 +17,7 @@ use interprocess::local_socket::{
 };
 
 use crate::askpass::{Askpass, Request};
+use crate::channel::Channel;
 
 pub enum Instance {
     /// No other Ramal is running: this one listens.
@@ -73,12 +74,17 @@ impl Primary {
     }
 }
 
-/// The socket name of the current user's Ramal.
-pub fn default_name() -> String {
+/// The socket name of the current user's Ramal. The copy of the Store has
+/// its own: opening one copy does not hand the repo to the other (PRD 05,
+/// story 17).
+pub fn default_name(channel: Channel) -> String {
     let user = std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_default();
-    format!("ramal-{user}")
+    match channel {
+        Channel::Nsis => format!("ramal-{user}"),
+        Channel::Packaged => format!("ramal-store-{user}"),
+    }
 }
 
 /// Becomes the instance that listens on `name`, or hands `paths` to the one
