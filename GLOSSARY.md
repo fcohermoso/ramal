@@ -157,3 +157,21 @@ _Avoid_: config del repo, fichero exportado, importación
 **Capa de configuración**:
 Cada sitio del que puede salir una integración, de más a menos prioridad: lo local del repo, la configuración compartida y lo global. Cada integración toma entera la primera capa que la tiene.
 _Avoid_: nivel (reservado para local y global de git), override, scope
+
+## Distribución
+
+**Canal**:
+Por dónde se instaló una copia de Ramal y, por tanto, quién la actualiza: GitHub (el instalador NSIS, con el actualizador de Ramal) o la Microsoft Store (el MSIX, que actualiza la Store). Ramal lo sabe al arrancar, por la identidad de paquete del proceso.
+_Avoid_: edición, sabor, build
+
+**Copia NSIS**:
+Ramal instalado con el instalador de GitHub en `%LOCALAPPDATA%\Ramal`. Guarda sus datos en `%APPDATA%\Ramal` y se actualiza con el actualizador de Ramal.
+_Avoid_: versión de escritorio, versión clásica
+
+**Copia de la Store**:
+Ramal instalado desde la Microsoft Store (o cualquier copia con identidad de paquete). Guarda sus datos en la carpeta del paquete, tiene su propia instancia única y no tiene actualizador.
+_Avoid_: versión MSIX, app de la Store (por la ficha)
+
+**Manifiesto de actualización**:
+El `latest.json` firmado de la última release estable, que dice qué versión hay, de dónde se baja su instalador y su firma.
+_Avoid_: feed, appcast, latest
