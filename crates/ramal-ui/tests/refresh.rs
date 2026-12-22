@@ -32,6 +32,7 @@ fn open(cx: &mut TestAppContext, watch: bool) -> Open {
             watch,
             ..ViewConfig::default()
         },
+        ..WorkspaceConfig::default()
     };
     let mut ws = None;
     let window = cx.open_window(size(px(1200.), px(800.)), |window, cx| {

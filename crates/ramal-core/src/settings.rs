@@ -678,10 +678,10 @@ impl SettingsFile {
         Self { path }
     }
 
-    /// `settings.toml` in the user's configuration folder.
+    /// `settings.toml` in the folder of this copy of Ramal.
     pub fn default_location() -> Option<Self> {
         Some(Self::at(
-            dirs::config_dir()?.join("Ramal").join("settings.toml"),
+            crate::paths::config_dir()?.join(crate::paths::SETTINGS_FILE),
         ))
     }
 

@@ -3,6 +3,7 @@
 
 mod actions;
 pub mod askpass;
+pub mod channel;
 pub mod compare;
 mod detail;
 mod diff;
@@ -15,6 +16,7 @@ pub mod integrations;
 pub mod lineage;
 mod loader;
 pub mod message;
+pub mod paths;
 pub mod rebase_list;
 pub mod rebase_todo;
 mod refresh;

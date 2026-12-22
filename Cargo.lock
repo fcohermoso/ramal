@@ -5884,6 +5884,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml_edit 0.25.21+spec-1.1.0",
+ "windows 0.62.2",
 ]
 
 [[package]]

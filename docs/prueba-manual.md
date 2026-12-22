@@ -355,6 +355,19 @@ Cada corte del [PRD 04](prd/04-configuracion-e-integraciones.md) rellena aquí s
 
 Cada corte del [PRD 05](prd/05-firma-y-actualizaciones.md) rellena aquí su parte.
 
+- [ ] **Canal y copia empaquetada** (corte 1, [#159](https://github.com/fcohermoso/ramal/issues/159)). En la copia NSIS, en español:
+  - [ ] Ayuda › "Acerca de Ramal" muestra la versión y, debajo, "Instalado desde GitHub". Con el idioma en inglés, "Installed from GitHub".
+  - [ ] Instalada encima de la 0.5.0, conserva las preferencias, las pestañas, los recientes y el estado de cada repo. Sigue usando `%APPDATA%\Ramal`, y ahí no aparece ningún fichero `imported`.
+  - [ ] Con Ramal abierto, `ramal C:\ruta\al\repo` abre el repo en esa misma ventana, también si la abierta es la 0.5.0.
+  - [ ] Arrastrar una carpeta a la ventana la abre, y "Abrir carpeta…" muestra el diálogo del sistema (ahora se llama a WinRT antes de abrir la ventana).
+- [ ] **Canal y copia empaquetada, con un MSIX instalado** (corte 1, [#159](https://github.com/fcohermoso/ramal/issues/159)). Necesita el MSIX del corte 2; se pasa en ese corte o en el 6, no en el 1.
+  - [ ] "Acerca de Ramal" muestra "Instalado desde Microsoft Store" ("Installed from Microsoft Store" en inglés).
+  - [ ] Con preferencias, recientes y pestañas en la copia NSIS, el primer arranque de la empaquetada los muestra. En `%LOCALAPPDATA%\Packages\<PFN>\LocalState` están `settings.toml`, `state.json` e `imported`, y los de `%APPDATA%\Ramal` siguen igual.
+  - [ ] Desde ahí cada copia guarda lo suyo: cambiar el tema en una no lo cambia en la otra, tampoco al reiniciarlas. Al borrar `settings.toml` y `state.json` de `LocalState` y volver a abrir, sale con lo de serie: no importa otra vez.
+  - [ ] Sin `%APPDATA%\Ramal`, el primer arranque sale con lo de serie y sin errores.
+  - [ ] Con las dos copias abiertas a la vez hay dos ventanas, y cada una recibe solo los repos que se abren con su `ramal.exe`.
+  - [ ] Al desinstalar la empaquetada desaparece `%LOCALAPPDATA%\Packages\<PFN>`, y `%APPDATA%\Ramal` sigue intacto.
+
 ## macOS, pendiente
 
 No se pasa hasta que se retome macOS. Sale de las investigaciones [credenciales-sin-terminal](research/credenciales-sin-terminal.md#qué-probar-a-mano-cuando-haya-un-mac) y [progreso-y-cancelacion](research/progreso-y-cancelacion.md#qué-probar-en-un-mac): con Ramal lanzado desde Finder, pasar las 9 pruebas de cada una (entorno y `PATH` de los hijos, osxkeychain, GCM, SSH con y sin agente, askpass, *shim* de `/usr/bin/git`, grupo de procesos y `killpg`, SIGTERM frente a SIGKILL, mantenimiento separado, Ramal muerto, formato de progreso).

@@ -346,6 +346,7 @@ fn a_dismissed_speed_up_advice_stays_dismissed(cx: &mut TestAppContext) {
             large_repo: 5,
             ..ViewConfig::default()
         },
+        ..WorkspaceConfig::default()
     };
     let o = open(cx, &store, config.clone());
     open_paths(cx, &o, &[r.path()]);

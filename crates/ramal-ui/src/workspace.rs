@@ -14,6 +14,7 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable as _, Theme, ThemeMode, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use ramal_core::channel::Channel;
 use ramal_core::settings::{
     DetailPosition, FileView, GraphStyle, MessageSettings, Presentation, Settings, SettingsFile,
     ThemeChoice, Warning,
@@ -35,6 +36,8 @@ const BOUNDS_SAVE_DELAY: Duration = Duration::from_millis(500);
 #[derive(Clone, Debug, Default)]
 pub struct WorkspaceConfig {
     pub view: ViewConfig,
+    /// Where this copy of Ramal comes from (PRD 05).
+    pub channel: Channel,
 }
 
 struct Tab {
@@ -296,13 +299,18 @@ impl Workspace {
         self.set_settings(s, window, cx);
     }
 
-    fn show_about(window: &mut Window, cx: &mut App) {
+    fn show_about(channel: Channel, window: &mut Window, cx: &mut App) {
         let version = format!("Ramal {}", env!("CARGO_PKG_VERSION"));
+        let installed_from = match channel {
+            Channel::Nsis => tr!("window.from_github"),
+            Channel::Packaged => tr!("window.from_store"),
+        };
+        let detail = format!("{installed_from}\n\n{}", tr!("window.about"));
         // Nothing to do with the answer.
         drop(window.prompt(
             PromptLevel::Info,
             &version,
-            Some(&tr!("window.about")),
+            Some(&detail),
             &[tr!("common.ok").as_ref()],
             cx,
         ));
@@ -661,7 +669,7 @@ impl Workspace {
                     cx.quit();
                 }
             }
-            Command::About => Self::show_about(window, cx),
+            Command::About => Self::show_about(self.config.channel, window, cx),
             Command::OpenWebsite => cx.open_url(menus::WEBSITE),
             Command::OpenCommandPalette => self.open_palette(PaletteStart::Commands, window, cx),
             Command::GoToRef => self.open_palette(PaletteStart::Refs, window, cx),

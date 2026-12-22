@@ -15,6 +15,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use ramal_core::askpass::{self, Askpass};
+use ramal_core::channel::Channel;
 use ramal_core::instance::{self, Instance};
 use ramal_core::rebase_todo;
 
@@ -32,7 +33,7 @@ fn main() {
         .map(|p| std::path::absolute(&p).unwrap_or(p))
         .collect();
     let (tx, rx) = async_channel::unbounded();
-    let name = instance::default_name();
+    let name = instance::default_name(Channel::current());
     let mut asker = None;
     match instance::acquire(&name, &paths) {
         Ok(Instance::Secondary) => return,
@@ -52,5 +53,7 @@ fn main() {
         // git asks with GCM's window or not at all.
         Err(_) => {}
     }
+    // Before the first read of the preferences and the state.
+    ramal_core::paths::import_from_nsis();
     ramal_ui::run(paths, rx, asker);
 }

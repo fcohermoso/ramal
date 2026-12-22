@@ -96,9 +96,13 @@ pub fn run(
             window_bounds: Some(window_bounds(saved, cx)),
             ..Default::default()
         };
+        let config = WorkspaceConfig {
+            channel: ramal_core::channel::Channel::current(),
+            ..Default::default()
+        };
         let window = gpui_kit::open_window(options, cx, move |window, cx| {
             let ws = cx.new(|cx| {
-                let mut ws = Workspace::new(store, WorkspaceConfig::default(), window, cx);
+                let mut ws = Workspace::new(store, config, window, cx);
                 if !paths.is_empty() {
                     ws.open_paths(paths, window, cx);
                 }
