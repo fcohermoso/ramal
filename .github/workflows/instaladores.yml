@@ -1,5 +1,6 @@
-# Instaladores sin firmar (PRD, historias 54 y 55): NSIS por usuario para
-# Windows x64 y .dmg para macOS arm64, este en pausa. Los genera, los instala
+# Instaladores: NSIS por usuario para Windows x64, sin firmar (PRD, historias
+# 54 y 55); MSIX para la Microsoft Store (PRD 05), que firma Microsoft al
+# publicarlo; y .dmg para macOS arm64, este en pausa. Los genera, los instala
 # en una máquina limpia, comprueba que Ramal arranca y los deja como
 # artefactos. A mano (en cualquier rama, también la de una PR que toque el
 # empaquetado) y con cada etiqueta v*. No corre en las PR porque tarda.
@@ -33,6 +34,13 @@ jobs:
           name: ramal-windows-x64
           path: target/packager/*-setup.exe
           if-no-files-found: error
+      # Para el job msix, que así no compila otra vez.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ramal-exe
+          path: target/release/ramal.exe
+          if-no-files-found: error
+          retention-days: 1
       - name: Instalar, arrancar y desinstalar
         run: |
           $ErrorActionPreference = 'Stop'
@@ -66,6 +74,159 @@ jobs:
           Assert (Wait-Until { -not (Test-Path $dir) -and -not (Test-Path $key) }) 'se desinstala del todo'
           Assert (-not (& $link)) 'quita el acceso directo'
           Assert (Test-Path "$env:APPDATA\Ramal\settings.toml") 'conserva las preferencias'
+
+  # El paquete de la Microsoft Store. En un job aparte: una máquina sin restos
+  # de la copia NSIS, con el mismo ramal.exe.
+  msix:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ramal-exe
+          path: target/release
+      - name: Generar el MSIX
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $layout = 'target\msix\layout'
+          New-Item -ItemType Directory -Force "$layout\Assets" | Out-Null
+          Copy-Item target\release\ramal.exe, THIRD-PARTY-NOTICES.txt $layout
+          Copy-Item crates\ramal\icons\msix\*.png "$layout\Assets"
+
+          # La cuarta cifra se la reserva la Store: siempre 0.
+          $exe = (Get-Item target\release\ramal.exe).VersionInfo
+          $version = '{0}.{1}.{2}.0' -f $exe.FileMajorPart, $exe.FileMinorPart, $exe.FileBuildPart
+          if ($version -eq '0.0.0.0') { throw 'ramal.exe no lleva su versión' }
+          $manifest = [xml](Get-Content -Raw crates\ramal\msix\AppxManifest.xml)
+          $manifest.Package.Identity.Version = $version
+
+          # Las tres variables, o ninguna: a medias saldría un paquete que la Store rechaza.
+          $identity = @($env:MSIX_IDENTITY_NAME, $env:MSIX_PUBLISHER, $env:MSIX_PUBLISHER_DISPLAY_NAME)
+          $set = @($identity | Where-Object { $_ }).Count
+          if ($set -eq 3) {
+            $manifest.Package.Identity.Name = $env:MSIX_IDENTITY_NAME
+            $manifest.Package.Identity.Publisher = $env:MSIX_PUBLISHER
+            $manifest.Package.Properties.PublisherDisplayName = $env:MSIX_PUBLISHER_DISPLAY_NAME
+          } elseif ($set -ne 0) {
+            throw 'Faltan variables MSIX_* en el repo: tienen que estar las tres'
+          } else {
+            '::notice::MSIX con la identidad de prueba: no sirve para Partner Center'
+          }
+          $manifest.Save("$PWD\$layout\AppxManifest.xml")
+
+          $sdk = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makeappx.exe' | Sort-Object FullName | Select-Object -Last 1).DirectoryName
+          & "$sdk\makeappx.exe" pack /o /h SHA256 /d $layout /p "target\msix\ramal_${version}_x64.msix"
+          if ($LASTEXITCODE) { throw "makeappx: $LASTEXITCODE" }
+          "SDK=$sdk" >> $env:GITHUB_ENV
+      # Sin firmar: el que se sube a Partner Center.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ramal-msix
+          path: target/msix/*.msix
+          if-no-files-found: error
+      - name: Instalar, probar y desinstalar
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue
+          function Assert($ok, $what) { if (-not $ok) { throw "Falla: $what" }; "ok: $what" }
+          function Wait-Until($test) { foreach ($i in 1..60) { if (& $test) { return $true }; Start-Sleep 1 }; $false }
+          # La ventana de la copia instalada, por su título.
+          function Test-Window($title) { [bool](Get-Process ramal -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -match $title }) }
+          function Stop-Ramal { Get-Process ramal -ErrorAction SilentlyContinue | Stop-Process -Force -PassThru | Wait-Process }
+          function New-Repo($path, $commits) {
+            git init -q $path
+            foreach ($n in 1..$commits) { Set-Content "$path\f$n.txt" $n; git -C $path add .; git -C $path commit -q -m "c$n" }
+          }
+
+          # Un MSIX solo se instala firmado: una copia, con un certificado de
+          # usar y tirar cuyo Subject es el Publisher del manifiesto.
+          $msix = (Get-Item target\msix\*.msix).FullName
+          $identity = ([xml](Get-Content -Raw target\msix\layout\AppxManifest.xml)).Package.Identity
+          $signed = "$env:RUNNER_TEMP\ramal-firmado.msix"
+          Copy-Item $msix $signed
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $identity.Publisher -KeyUsage DigitalSignature `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1) `
+            -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
+          Export-Certificate $cert -FilePath "$env:RUNNER_TEMP\ramal.cer" | Out-Null
+          Import-Certificate "$env:RUNNER_TEMP\ramal.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          & "$env:SDK\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $signed
+          if ($LASTEXITCODE) { throw "signtool: $LASTEXITCODE" }
+          Assert ((Get-AuthenticodeSignature $msix).Status -eq 'NotSigned') 'el artefacto sigue sin firmar'
+
+          git config --global user.name prueba
+          git config --global user.email prueba@example.invalid
+          $work = "$env:RUNNER_TEMP\msix"
+          New-Repo "$work\importado" 1
+          New-Repo "$work\repo" 3
+
+          # Lo que dejaría una copia NSIS, con un repo abierto en su última sesión.
+          $nsis = "$env:APPDATA\Ramal"
+          Assert (-not (Test-Path $nsis)) 'la máquina no tiene preferencias de Ramal'
+          New-Item -ItemType Directory $nsis | Out-Null
+          Set-Content "$nsis\settings.toml" '# de la copia NSIS', 'theme = "dark"'
+          @{ tabs = @("$work\importado"); active_tab = 0 } | ConvertTo-Json | Set-Content "$nsis\state.json"
+          function Get-Nsis { (Get-ChildItem -Force $nsis | Sort-Object Name | ForEach-Object { "$($_.Name) $((Get-FileHash $_.FullName).Hash)" }) -join "`n" }
+          $before = Get-Nsis
+
+          Add-AppxPackage $signed
+          $pkg = Get-AppxPackage -Name $identity.Name
+          Assert ($pkg -and $pkg.Version -eq $identity.Version) "se instala ($($pkg.PackageFullName))"
+          $exe = "$($pkg.InstallLocation)\ramal.exe"
+          $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\ramal.exe"
+          $data = "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)"
+          $local = "$data\LocalState"
+          $notices = Get-Content -Raw "$($pkg.InstallLocation)\THIRD-PARTY-NOTICES.txt"
+          Assert ($notices -match 'Carlos Cuesta' -and $notices -match '- gpui ') 'lleva el aviso de terceros (gitmoji y crates)'
+
+          # Primer arranque: importa lo de la copia NSIS.
+          Start-Process $alias
+          Assert (Wait-Until { Test-Window '^importado — Ramal$' }) 'abre su ventana por el alias, con la pestaña de la copia NSIS'
+          Start-Sleep 5
+          Assert (Test-Window '^importado — Ramal$') 'sigue abierto'
+          $pipes = [IO.Directory]::GetFiles('\\.\pipe\') | Split-Path -Leaf
+          Assert ($pipes -contains "ramal-store-$env:USERNAME.sock" -and $pipes -notcontains "ramal-$env:USERNAME.sock") 'escucha en la tubería de la copia empaquetada'
+          Stop-Ramal
+          Assert (Test-Path "$local\imported") 'deja la marca de la importación'
+          Assert ((Get-FileHash "$local\settings.toml").Hash -eq (Get-FileHash "$nsis\settings.toml").Hash) 'importa settings.toml'
+          Assert ((Get-Content -Raw "$local\state.json" | ConvertFrom-Json).tabs -match 'importado$') 'importa state.json'
+          Assert ((Get-Nsis) -eq $before) 'no toca la carpeta de la copia NSIS'
+
+          # Los siguientes ya no importan.
+          Remove-Item "$local\settings.toml"
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!Ramal"
+          Assert (Wait-Until { Test-Window 'Ramal$' }) 'abre su ventana por el menú Inicio (shell:AppsFolder)'
+          Stop-Ramal
+          Assert (-not (Test-Path "$local\settings.toml")) 'no importa dos veces'
+
+          Start-Process $alias "$work\repo"
+          Assert (Wait-Until { Test-Window '^repo — Ramal$' }) 'el alias pasa la ruta del repo'
+          Stop-Ramal
+
+          # git lanza el ramal.exe de WindowsApps como editor, igual que en el rebase guiado.
+          $repo = "$work\repo"
+          $editor = $exe -replace '\\', '/'
+          $todo = "$work\plan.txt" -replace '\\', '/'
+          Set-Content -NoNewline $todo "pick $(git -C $repo rev-parse HEAD)`npick $(git -C $repo rev-parse HEAD~1)`n"
+          $env:GIT_SEQUENCE_EDITOR = "'$editor' --rebase-todo '$todo'"
+          git -C $repo rebase -i HEAD~2
+          $log = (git -C $repo log --format=%s) -join ','
+          Assert ($log -eq 'c2,c3,c1') "GIT_SEQUENCE_EDITOR reordena el rebase ($log)"
+          $message = "$work\mensaje.txt" -replace '\\', '/'
+          Set-Content $message 'mensaje desde ramal'
+          $env:GIT_EDITOR = "'$editor' --rebase-todo --message '$message'"
+          git -C $repo commit --amend
+          $subject = git -C $repo log -1 --format=%s
+          Assert ($subject -eq 'mensaje desde ramal') "GIT_EDITOR cambia el mensaje ($subject)"
+
+          Remove-AppxPackage $pkg.PackageFullName
+          Assert (-not (Get-AppxPackage -Name $identity.Name)) 'se desinstala'
+          Assert (Wait-Until { -not (Test-Path $alias) -and -not (Test-Path $data) }) 'quita el alias y los datos del paquete'
+          Assert ((Get-Nsis) -eq $before) 'las preferencias de la copia NSIS siguen intactas'
 
   # En pausa: por ahora solo se publica la versión de Windows.
   macos:
