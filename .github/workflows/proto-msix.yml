@@ -38,6 +38,8 @@ jobs:
           git --version
           git credential-manager --version
           Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue | Format-List
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' | Format-List EnableLUA, ConsentPromptBehaviorAdmin
+          whoami /groups /fo list | Select-String 'Mandatory Label'
           Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makeappx.exe' | Select-Object FullName
 
       - name: MSIX (MakeAppx) y firma de prueba
@@ -282,7 +284,8 @@ jobs:
             }
             Start-Sleep 3
             $env:GIT_ASKPASS = $via.x; $env:RAMAL_ASKPASS_TOKEN = 't1'; $env:RAMAL_ASKPASS_SOCKET = 'ramal-probe'; $env:GIT_TERMINAL_PROMPT = '0'
-            $out = "protocol=https`nhost=example.invalid`n`n" | git -c credential.helper= credential fill 2>&1 | Out-String
+            [IO.File]::WriteAllText('C:\proto\cred.txt', "protocol=https`nhost=example.invalid`n`n")
+            $out = cmd /c "git -c credential.helper= credential fill < C:\proto\cred.txt 2>&1" | Out-String
             Remove-Item env:GIT_ASKPASS, env:RAMAL_ASKPASS_TOKEN, env:RAMAL_ASKPASS_SOCKET, env:GIT_TERMINAL_PROMPT
             Wait-Job $job -Timeout 10 | Out-Null; $jo = Receive-Job $job | Out-String; Remove-Job $job -Force
             Rec "GIT_ASKPASS = ramal.exe por $($via.n)" ($out -match 'password=respuesta-prueba') "git: $out | tubería: $jo"

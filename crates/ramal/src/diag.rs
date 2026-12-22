@@ -101,6 +101,19 @@ pub fn run(report: &Path) -> i32 {
     let _ = writeln!(out, "[main] child ramal status = {r:?}");
     let _ = writeln!(out, "{}", std::fs::read_to_string(&child_report).unwrap_or_default());
 
+    // Integrity level of this process (whoami is a child; it inherits the token).
+    let r = std::process::Command::new("whoami").args(["/groups", "/fo", "list"]).output();
+    if let Ok(o) = r {
+        let text = String::from_utf8_lossy(&o.stdout);
+        for l in text.lines().filter(|l| l.contains("Mandatory Label")) {
+            let _ = writeln!(out, "[main] integrity: {}", l.trim());
+        }
+    }
+    // A child that is not in the package: does it get the identity?
+    let ps = "try { [Windows.ApplicationModel.Package,Windows.ApplicationModel,ContentType=WindowsRuntime]::Current.Id.FullName } catch { 'sin paquete: ' + $_.Exception.Message }";
+    let r = std::process::Command::new("powershell").args(["-NoProfile", "-Command", ps]).output();
+    let _ = writeln!(out, "[child-powershell] package = {:?}", r.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()));
+
     // git, started like Ramal starts it.
     match ramal_git::Git::locate(None) {
         Err(e) => {
