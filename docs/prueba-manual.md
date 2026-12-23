@@ -367,6 +367,28 @@ Cada corte del [PRD 05](prd/05-firma-y-actualizaciones.md) rellena aquí su part
   - [ ] Sin `%APPDATA%\Ramal`, el primer arranque sale con lo de serie y sin errores.
   - [ ] Con las dos copias abiertas a la vez hay dos ventanas, y cada una recibe solo los repos que se abren con su `ramal.exe`.
   - [ ] Al desinstalar la empaquetada desaparece `%LOCALAPPDATA%\Packages\<PFN>`, y `%APPDATA%\Ramal` sigue intacto.
+- [ ] **MSIX** (corte 2, [#160](https://github.com/fcohermoso/ramal/issues/160)). Con un usuario normal, sin elevar: en el CI Ramal corre como administrador y `AppData` no se virtualiza. Es lo que queda de los pasos M1 a M4 del [prototipo](research/prototipo-msix.md#pasos-manuales-pendientes).
+  - [ ] Preparación. El artefacto `ramal-msix` va sin firmar y así no se instala: se firma una copia con un certificado propio. Hace falta el SDK de Windows, y el `Import-Certificate` pide una PowerShell como administrador. Con la identidad de Partner Center, `$publisher` es el valor de `MSIX_PUBLISHER`.
+
+    ```powershell
+    $publisher = 'CN=RamalPrueba'
+    gh run download <ejecución> -R fcohermoso/ramal -n ramal-msix -D $env:TEMP\ramal-msix
+    cd $env:TEMP\ramal-msix
+    Copy-Item ramal_*_x64.msix firmado.msix
+    $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(30) -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
+    & (Get-Item 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signtool.exe')[-1] sign /fd SHA256 /sha1 $cert.Thumbprint firmado.msix
+    Export-Certificate -Cert $cert -FilePath prueba.cer
+    Import-Certificate -FilePath prueba.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople   # (admin)
+    Copy-Item -Recurse $env:APPDATA\Ramal $env:TEMP\Ramal-backup
+    Add-AppxPackage firmado.msix
+    ```
+  - [ ] Sale en el menú Inicio y en Aplicaciones instaladas como "Ramal", con su icono nítido, también con la pantalla escalada, y sin ventana de consola.
+  - [ ] En un terminal nuevo, `ramal C:\ruta\al\repo` abre el repo.
+  - [ ] M1, `AppData` con integridad media: tras cambiar el tema, mover la ventana y cerrar, `settings.toml` y `state.json` cambian en `%LOCALAPPDATA%\Packages\<PFN>\LocalState`. No cambian en `%APPDATA%\Ramal`, y no aparece `Packages\<PFN>\LocalCache\Roaming\Ramal`.
+  - [ ] M2, GCM: en un clon con remoto HTTPS privado, sin la credencial guardada (`cmdkey /delete:git:https://github.com`), Fetch abre la ventana de Git Credential Manager. Al iniciar sesión el fetch termina, `cmdkey /list` vuelve a mostrar la credencial y un `git fetch` en un terminal ya no pregunta.
+  - [ ] M3, askpass: en ese clon con `git config credential.helper ""`, Fetch abre el diálogo de Ramal y termina bien. Con un remoto SSH, el diálogo pide la passphrase o la huella. Al acabar, `git config --unset credential.helper`.
+  - [ ] M4, rebase guiado: en un repo de cuatro commits, reordenar dos y descartar otro desde la UI deja `git log --oneline` como se eligió. "Continuar con otro mensaje…" en un rebase con conflicto usa el mensaje escrito.
+  - [ ] Al acabar: `Get-AppxPackage fcohermoso.RamalPrueba | Remove-AppxPackage` (o el nombre de `MSIX_IDENTITY_NAME`), y borrar el certificado de `Cert:\CurrentUser\My` y de `Cert:\LocalMachine\TrustedPeople` (admin).
 - [ ] **Comprobar y avisar** (corte 3, [#161](https://github.com/fcohermoso/ramal/issues/161)). En la copia NSIS, en español. Lo que necesita un `latest.json` publicado se pasa en el corte 6:
   - [ ] Sin ninguna release con `latest.json`, Ramal arranca sin avisos, y Ayuda › "Buscar actualizaciones" dice "No se han podido buscar actualizaciones" y, debajo, que GitHub ha respondido con el error HTTP 404. La notificación se va sola.
   - [ ] Sin red, Ramal arranca igual de rápido y sin avisos, y "Buscar actualizaciones" dice que no hay conexión con GitHub.
