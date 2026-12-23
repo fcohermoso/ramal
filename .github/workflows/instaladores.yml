@@ -115,7 +115,7 @@ jobs:
             $process = Start-Process $setup $arguments -PassThru
             $null = $process.Handle   # sin esto no hay ExitCode
             if (-not $process.WaitForExit(180000)) { throw "$setup no termina" }
-            if ($process.ExitCode) { throw "$setup: $($process.ExitCode)" }
+            if ($process.ExitCode) { throw "${setup}: $($process.ExitCode)" }
           }
           function Get-Installed {
             Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
