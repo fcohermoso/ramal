@@ -4,6 +4,10 @@
 # en una máquina limpia, comprueba que Ramal arranca y los deja como
 # artefactos. A mano (en cualquier rama, también la de una PR que toque el
 # empaquetado) y con cada etiqueta v*. No corre en las PR porque tarda.
+#
+# Con los secretos de minisign firma además el instalador y latest.json para el
+# actualizador, y con una etiqueta v* deja la release en borrador. Nunca la
+# publica.
 name: Instaladores
 
 on:
@@ -15,6 +19,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# El job release pide además escribir.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   PACKAGER_VERSION: 0.11.8
@@ -22,8 +30,25 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      firmado: ${{ steps.firma.outputs.firmado }}
     steps:
       - uses: actions/checkout@v7
+      # Antes de compilar: una etiqueta mal puesta no llega a nada.
+      - name: Versión
+        id: version
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $metadata = cargo metadata --no-deps --format-version 1 --locked
+          if ($LASTEXITCODE) { throw "cargo metadata: $LASTEXITCODE" }
+          $version = ($metadata | ConvertFrom-Json).packages.Where({ $_.name -eq 'ramal' }).version
+          if (-not $version) { throw 'Cargo.toml no lleva la versión' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "La etiqueta $env:GITHUB_REF_NAME no es la de la versión de Cargo.toml, $version"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "Ramal $version"
       - name: Toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -75,11 +100,130 @@ jobs:
           Assert (-not (& $link)) 'quita el acceso directo'
           Assert (Test-Path "$env:APPDATA\Ramal\settings.toml") 'conserva las preferencias'
 
+      # Con la app abierta y lo mismo que lanza el actualizador, salvo que /S
+      # (sin ventana) sustituye a /P.
+      - name: Actualizar encima de la última publicada
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Assert($ok, $what) { if (-not $ok) { throw "Falla: $what" }; "ok: $what" }
+          function Wait-Until($test) { foreach ($i in 1..60) { if (& $test) { return $true }; Start-Sleep 1 }; $false }
+          # Sin -Wait, que espera también a los hijos: con /R, a Ramal.
+          function Install($setup, $arguments) {
+            $process = Start-Process $setup $arguments -PassThru
+            $null = $process.Handle   # sin esto no hay ExitCode
+            if (-not $process.WaitForExit(180000)) { throw "$setup no termina" }
+            if ($process.ExitCode) { throw "$setup: $($process.ExitCode)" }
+          }
+          function Get-Installed {
+            Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+              'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+              'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+              Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'Ramal*' }
+          }
+          function Get-Version { $v = (Get-Item $exe).VersionInfo; '{0}.{1}.{2}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart }
+
+          # Sin etiqueta es la última publicada: ni borradores ni preliminares.
+          $previous = "$env:RUNNER_TEMP\publicada"
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern '*-setup.exe' --dir $previous
+          if ($LASTEXITCODE) { throw "gh release download: $LASTEXITCODE" }
+          $old = @(Get-Item "$previous\*-setup.exe")
+          Assert ($old.Count -eq 1) "la última publicada tiene un instalador ($($old.Name))"
+          $new = (Get-Item "target\packager\ramal_$($env:VERSION)_x64-setup.exe").FullName
+
+          $dir = "$env:LOCALAPPDATA\Ramal"
+          $exe = "$dir\ramal.exe"
+          Install $old.FullName '/S'
+          Assert (Test-Path $exe) "se instala la publicada ($(Get-Version))"
+          # Como quien no lo quiere en el escritorio: no tiene que volver.
+          $desktop = "$([Environment]::GetFolderPath('Desktop'))\Ramal.lnk"
+          Assert (Test-Path $desktop) 'la publicada deja su acceso directo en el escritorio'
+          Remove-Item $desktop
+          $settings = "$env:APPDATA\Ramal\settings.toml"
+          New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
+          Set-Content $settings '# escrito a mano', 'theme = "dark"'
+          $before = (Get-FileHash $settings).Hash
+
+          $app = Start-Process $exe -PassThru
+          Assert (Wait-Until { $app.Refresh(); $app.MainWindowTitle -match 'Ramal' }) 'la publicada abre su ventana'
+          Assert (-not $app.HasExited) 'la publicada está abierta al actualizar'
+
+          Install $new '/S', '/NS', '/R'
+          Assert ($app.WaitForExit(60000)) 'la app vieja se cierra'
+          Assert ((Get-Version) -eq ($env:VERSION -replace '[-+].*')) "ramal.exe es la nueva ($(Get-Version))"
+          Assert (Wait-Until { Get-Process ramal -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $app.Id -and $_.Path -eq $exe -and $_.MainWindowTitle -match 'Ramal' } }) 'Ramal se relanza y abre su ventana'
+          $installed = @(Get-Installed)
+          Assert ($installed.Count -eq 1 -and $installed[0].DisplayVersion -eq $env:VERSION) "hay una sola entrada en Aplicaciones instaladas, la nueva ($($installed.DisplayVersion -join ', '))"
+          Assert (-not (Test-Path $desktop)) 'no aparece acceso directo en el escritorio'
+          Assert ((Get-FileHash $settings).Hash -eq $before) 'settings.toml sigue igual'
+          Get-Process ramal | Stop-Process -Force
+
+      # Los secretos, solo aquí. La firma lleva dentro el nombre del fichero,
+      # sin su carpeta.
+      - name: Firmar el instalador y latest.json
+        id: firma
+        env:
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $set = @(@($env:CARGO_PACKAGER_SIGN_PRIVATE_KEY, $env:CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD) | Where-Object { $_ }).Count
+          if ($set -eq 0) {
+            'firmado=false' >> $env:GITHUB_OUTPUT
+            '::warning::Sin los secretos CARGO_PACKAGER_SIGN_*: no se firma nada y no hay release'
+            exit 0
+          }
+          if ($set -ne 2) { throw 'Falta uno de los dos secretos CARGO_PACKAGER_SIGN_*' }
+          function Sign($file) {
+            cargo packager signer sign $file
+            if ($LASTEXITCODE) { throw "cargo packager signer sign: $LASTEXITCODE" }
+            if (-not (Test-Path "$file.sig")) { throw "No está $file.sig" }
+          }
+
+          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\release"
+          $name = "ramal_$($env:VERSION)_x64-setup.exe"
+          Copy-Item "target\packager\$name" $folder
+          Sign "$folder\$name"
+          $releases = "https://github.com/$env:GITHUB_REPOSITORY/releases"
+          $manifest = [ordered]@{
+            version = $env:VERSION
+            pub_date = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+            url = "$releases/download/v$($env:VERSION)/$name"
+            signature = [IO.File]::ReadAllText("$folder\$name.sig")
+            format = 'nsis'
+            notes = "$releases/tag/v$($env:VERSION)"
+          }
+          # UTF-8 sin BOM. Se firma ya escrito: son los bytes que se publican.
+          [IO.File]::WriteAllText("$folder\latest.json", (ConvertTo-Json $manifest) + "`n")
+          Sign "$folder\latest.json"
+          'firmado=true' >> $env:GITHUB_OUTPUT
+          Get-ChildItem $folder | Format-Table Name, Length
+      # Con el código y las claves públicas que lleva Ramal: firmar con otra
+      # clave dejaría sin actualizaciones a todas las copias instaladas.
+      - name: Comprobar lo firmado
+        if: steps.firma.outputs.firmado == 'true'
+        run: |
+          $env:RAMAL_RELEASE_DIR = "$env:RUNNER_TEMP\release"
+          cargo test --release --locked -p ramal-core --test release -- --include-ignored
+          if ($LASTEXITCODE) { throw 'Las copias instaladas no aceptarían esta release' }
+      # Solo con etiqueta: lo firmado de una rama no sale de la máquina.
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag' && steps.firma.outputs.firmado == 'true'
+        with:
+          name: ramal-release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
   # El paquete de la Microsoft Store. En un job aparte: una máquina sin restos
   # de la copia NSIS, con el mismo ramal.exe.
   msix:
     needs: windows
     runs-on: windows-latest
+    outputs:
+      identidad: ${{ steps.msix.outputs.identidad }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
@@ -87,6 +231,7 @@ jobs:
           name: ramal-exe
           path: target/release
       - name: Generar el MSIX
+        id: msix
         env:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
@@ -112,9 +257,11 @@ jobs:
             $manifest.Package.Identity.Name = $env:MSIX_IDENTITY_NAME
             $manifest.Package.Identity.Publisher = $env:MSIX_PUBLISHER
             $manifest.Package.Properties.PublisherDisplayName = $env:MSIX_PUBLISHER_DISPLAY_NAME
+            'identidad=real' >> $env:GITHUB_OUTPUT
           } elseif ($set -ne 0) {
             throw 'Faltan variables MSIX_* en el repo: tienen que estar las tres'
           } else {
+            'identidad=prueba' >> $env:GITHUB_OUTPUT
             '::notice::MSIX con la identidad de prueba: no sirve para Partner Center'
           }
           $manifest.Save("$PWD\$layout\AppxManifest.xml")
@@ -227,6 +374,55 @@ jobs:
           Assert (-not (Get-AppxPackage -Name $identity.Name)) 'se desinstala'
           Assert (Wait-Until { -not (Test-Path $alias) -and -not (Test-Path $data) }) 'quita el alias y los datos del paquete'
           Assert ((Get-Nsis) -eq $before) 'las preferencias de la copia NSIS siguen intactas'
+
+  # La release, siempre en borrador: la publica el mantenedor (PRD 05). Solo
+  # crea: si la etiqueta ya tiene una release, publicada o en borrador, falla
+  # sin tocarla. Para rehacer un borrador, se borra a mano y se relanza el job.
+  release:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: [windows, msix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read # las notas salen del cuerpo de la PR
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.windows.outputs.version }}
+    steps:
+      - name: Sin firma no hay release
+        if: needs.windows.outputs.firmado != 'true'
+        run: |
+          throw 'No hay release: faltan los secretos CARGO_PACKAGER_SIGN_*'
+      - name: Comprobar que la etiqueta no tiene release
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # La lista, y no `gh release view`: así un fallo de red no pasa por "no hay".
+          $releases = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v" + env.VERSION) | (if .draft then "en borrador" else "publicada" end) + ": " + .html_url'
+          if ($LASTEXITCODE) { throw "gh api: $LASTEXITCODE" }
+          if ($releases) { throw "v$env:VERSION ya tiene una release, y no se toca. $($releases -join ', '). Si es un borrador, bórralo y relanza este job." }
+      # Todo el historial: las notas buscan el commit que subió la versión.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: ramal-release
+          path: release
+      - name: Notas
+        env:
+          IDENTIDAD: ${{ needs.msix.outputs.identidad }}
+        run: ./.github/scripts/notas-release.ps1 -Tag "v$env:VERSION" -Installer "release/ramal_$($env:VERSION)_x64-setup.exe" -Out notas.md -Repo $env:GITHUB_REPOSITORY -TestMsix:($env:IDENTIDAD -ne 'real')
+      - name: Crear el borrador
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = "release/ramal_$($env:VERSION)_x64-setup.exe"
+          $url = gh release create "v$env:VERSION" --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title "Ramal $env:VERSION" --notes-file notas.md $setup "$setup.sig" release/latest.json release/latest.json.sig
+          if ($LASTEXITCODE) { throw "gh release create: $LASTEXITCODE" }
+          "Borrador de Ramal $env:VERSION, sin publicar: $url" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
 
   # En pausa: por ahora solo se publica la versión de Windows.
   macos:

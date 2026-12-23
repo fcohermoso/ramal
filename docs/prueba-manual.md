@@ -410,6 +410,20 @@ Cada corte del [PRD 05](prd/05-firma-y-actualizaciones.md) rellena aquí su part
   - [ ] Con un instalador que no corresponde a la firma, sale "La descarga no está firmada por Ramal. No se ha instalado." y no se instala nada.
   - [ ] Con Smart App Control activado, si bloquea el instalador, Ramal no se cierra y dice que no se ha podido abrir.
   - [ ] Después de actualizar, desinstalar Ramal borra `%LOCALAPPDATA%\Ramal` entera.
+- [ ] **Release en borrador** (corte 5, [#163](https://github.com/fcohermoso/ramal/issues/163)). Se pasa en el corte 6, con la etiqueta puesta y antes de publicar.
+  - [ ] La ejecución de `instaladores.yml` de la etiqueta está en verde, con el job `release`, y su resumen enlaza el borrador. La última release publicada sigue siendo la anterior.
+  - [ ] El borrador se llama "Ramal …", con la etiqueta correcta, y tiene cuatro ficheros: `ramal_…_x64-setup.exe`, su `.sig`, `latest.json` y `latest.json.sig`.
+  - [ ] Las notas son las de la PR de la versión, sin el resto de la PR ni su firma. Si empiezan con un aviso de borrador, resolver lo que dice y quitarlo. Con el de la identidad de prueba, el `ramal-msix` de esa ejecución no sirve para Partner Center: hay que crear las variables `MSIX_*`.
+  - [ ] El SHA-256 de las notas es el del instalador del borrador:
+
+    ```powershell
+    gh release download <etiqueta> -R fcohermoso/ramal -D $env:TEMP\ramal-release
+    Get-FileHash $env:TEMP\ramal-release\*-setup.exe
+    Get-Content $env:TEMP\ramal-release\latest.json
+    ```
+  - [ ] `latest.json` lleva la versión de la etiqueta, y `url` y `notes` apuntan a ella.
+  - [ ] Relanzar el job `release` con el borrador ya creado falla y no lo cambia.
+  - [ ] Tras publicarlo, `https://github.com/fcohermoso/ramal/releases/latest/download/latest.json` baja ese mismo fichero, y "Novedades" abre la página de la versión.
 
 ## macOS, pendiente
 
