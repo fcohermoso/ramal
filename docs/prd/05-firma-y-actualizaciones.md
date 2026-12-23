@@ -170,6 +170,13 @@ Investigaciones:
   2. **`latest.json`:** un paso de PowerShell con la versión de `Cargo.toml`, `pub_date`, la URL de la etiqueta y el contenido del `.sig`.
   3. **Actualizar encima:** bajar el instalador de la última release publicada (`gh release download`), instalarlo con `/S`, escribir un `settings.toml`, arrancar `ramal.exe` y ejecutar el nuevo con `/S /NS /R` **con la app abierta**. Comprobar que la vieja se cierra, que `ramal.exe` tiene la versión nueva (`FileVersion`), que hay una sola entrada en Aplicaciones instaladas, que no aparece acceso directo en el escritorio, que `settings.toml` sigue igual y que Ramal se relanza. Mientras la última publicada sea la 0.5.0 se prueba desde ella; da igual que no tenga actualizador.
   4. **Comprobar lo firmado:** que existen los dos `.sig`, que `latest.json` tiene la versión de la etiqueta y que su `url` apunta al instalador de esa etiqueta. Ramal no gana ningún modo oculto para verificar desde la línea de órdenes: la verificación se prueba con los tests de Rust.
+  - **Decidido en el corte 5:**
+    - El orden es: comprobar la versión (lo primero, antes de compilar), empaquetar, "Instalar, arrancar y desinstalar", "Actualizar encima", firmar y comprobar lo firmado. Así solo se firma lo que ya ha pasado las pruebas.
+    - La etiqueta tiene que ser `v` más la versión de `Cargo.toml`; si no, el workflow falla antes de compilar.
+    - Los secretos solo están en el `env` del paso que firma, que hace las dos firmas y escribe `latest.json` entre medias. Con uno solo de los dos secretos, falla.
+    - `crates/ramal-core/tests/release.rs` comprueba lo firmado con `update::check`, `install::download` y `PUBLIC_KEYS`, sirviendo los ficheros reales desde `127.0.0.1`. Está ignorado por defecto; el workflow lo lanza con `--include-ignored` y la carpeta en `RAMAL_RELEASE_DIR`, y sin ella o sin los ficheros falla. Una firma hecha con una clave que Ramal no lleva para el workflow.
+    - En "Actualizar encima" se borra el acceso directo del escritorio que deja la versión publicada, y se comprueba que el instalador nuevo no lo vuelve a crear.
+    - Lo firmado solo se sube como artefacto (`ramal-release`) con una etiqueta: lo de una rama no sale de la máquina.
 - **Job `msix`**, tras el job `windows` y con su mismo `target/release/ramal.exe`:
   - **decidido en el corte 2:** es un job aparte (`needs: windows`) que recibe el exe como artefacto `ramal-exe`, de un día. No se compila dos veces, los pasos del NSIS no cambian y las pruebas empiezan en una máquina sin restos de la copia NSIS, que es lo que necesita la de la importación. A cambio, si fallan las comprobaciones del NSIS no hay MSIX;
   - plantilla `crates/ramal/msix/AppxManifest.xml` (la de la [investigación](../research/microsoft-store-msix.md#22-manifiesto) con `MinVersion="10.0.19045.0"`), con la versión `x.y.z.0` (la que lleva `ramal.exe`) y la identidad sustituidas en el job. La plantilla es un XML válido con la identidad de prueba ya escrita;
@@ -178,6 +185,12 @@ Investigaciones:
   - `MakeAppx pack /h SHA256`, copia firmada con un certificado efímero de `New-SelfSignedCertificate` en `LocalMachine\TrustedPeople`, `Add-AppxPackage`, y las comprobaciones del prototipo: instala; lleva `THIRD-PARTY-NOTICES.txt`; abre la ventana por el alias y por `shell:AppsFolder`; el alias pasa una ruta (título "repo — Ramal"); `GIT_SEQUENCE_EDITOR` y `GIT_EDITOR` con el `ramal.exe` de `WindowsApps`; un `settings.toml` y un `state.json` en `%APPDATA%\Ramal` aparecen importados en `LocalState` con la marca `imported`, la pestaña del `state.json` se abre y los originales no cambian; no se importa dos veces; escucha en la tubería `ramal-store-<usuario>`; se desinstala del todo, con su carpeta de datos. En el runner Ramal corre con integridad alta y `AppData` no se virtualiza: lo que vea un usuario normal se comprueba a mano;
   - sube como artefacto `ramal-msix` el `.msix` **sin firmar** (el que va a Partner Center).
 - **Job `release`**, solo con etiqueta `v*` y tras los dos anteriores, con `permissions: contents: write` solo en él: `gh release create vX --draft --title "Ramal X" --notes-file …` con `ramal_X_x64-setup.exe`, su `.sig`, `latest.json` y `latest.json.sig`. Las notas salen del cuerpo de la PR de la versión, como hasta ahora, más el SHA-256 del instalador.
+  - **Decidido en el corte 5:**
+    - Con etiqueta y sin secretos, el job `release` falla y dice por qué, para que no parezca que hay release; los otros dos quedan en verde. En una rama se salta.
+    - El job solo crea. Si la etiqueta ya tiene una release, publicada o en borrador, falla sin tocarla. Para rehacer un borrador se borra a mano y se relanza el job: así no se pierden las notas retocadas.
+    - Las notas las saca `.github/scripts/notas-release.ps1` del apartado "## Notas de la versión", el último del cuerpo de la PR. Mira la PR del commit etiquetado y, si no lo tiene, la que subió la versión en `Cargo.toml`. Rellena la línea "SHA-256 del instalador:" o la añade. Si ninguna PR lo tiene, el borrador sale solo con el SHA-256 y un aviso.
+    - Con la identidad de prueba en el MSIX, el borrador empieza con un aviso para el mantenedor, que se quita antes de publicar. No falla: la release de GitHub no lleva el MSIX.
+    - El workflow solo tiene permiso de lectura; `contents: write`, solo este job, que además lee las PR.
 - **Al publicar el borrador**, `releases/latest/download/latest.json` empieza a servir la nueva versión y las copias NSIS se enteran en su próximo arranque. La copia de la Store, cuando Microsoft certifica el envío (hasta tres días hábiles): no se sincronizan.
 
 ### Privacidad
@@ -257,7 +270,7 @@ Antes del corte que los necesita:
 
 1. Generar una clave de CI nueva.
 2. Cambiar en `ramal-core::update` la pública del CI por la nueva (la de reserva se queda).
-3. Firmar esa release **con la clave de reserva** (un `workflow_dispatch` con el secreto de la reserva cargado solo para esa ejecución, o firmando en local con `cargo packager signer sign` y subiendo el `.sig`).
+3. Firmar esa release **con la clave de reserva** (un `workflow_dispatch` con el secreto de la reserva cargado solo para esa ejecución, o firmando en local con `cargo packager signer sign` y subiendo el `.sig`). El `workflow_dispatch` se lanza sobre la etiqueta, que es lo que crea el borrador. Ojo: el workflow comprueba las firmas con las claves de la versión nueva, así que no detecta que se haya firmado ya con la clave nueva, que las copias instaladas no aceptan.
 4. Sustituir los secretos por la clave nueva. Desde la versión siguiente, el CI firma con ella.
 
 Si se pierde la de reserva, se genera otra igual que en 2 y se sustituye en el código en una release normal. Si se pierden las dos, las instalaciones existentes ya no aceptan ninguna actualización: hay que publicar una versión con claves nuevas y pedir que se instale a mano, como de la 0.5.0 a la 0.6.0.
