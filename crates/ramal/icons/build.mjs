@@ -1,7 +1,8 @@
-// Makes icon.ico and icon.icns from icon.svg. Only needed when the drawing
-// changes: `cargo install resvg && node crates/ramal/icons/build.mjs`.
+// Makes icon.ico, icon.icns and the logos of the MSIX (msix/) from icon.svg.
+// Only needed when the drawing changes:
+// `cargo install resvg && node crates/ramal/icons/build.mjs`.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -62,4 +63,15 @@ writeFileSync(
     ["ic10", 1024],
   ]),
 );
+
+// The logos of msix/AppxManifest.xml, at 100 % scale.
+mkdirSync(join(here, "msix"), { recursive: true });
+for (const [name, size] of [
+  ["Square150x150Logo", 150],
+  ["Square44x44Logo", 44],
+  ["StoreLogo", 50],
+]) {
+  writeFileSync(join(here, "msix", `${name}.png`), png(size));
+}
+
 rmSync(tmp, { recursive: true });
