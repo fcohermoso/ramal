@@ -135,7 +135,12 @@ Investigaciones:
 ### Instalar y reiniciar
 
 - **Descarga:** a `%LOCALAPPDATA%\Ramal\updates\ramal_<v>_x64-setup.exe` (dentro de la carpeta de instalación del NSIS, que es del usuario). Se verifica la firma sobre los bytes descargados **antes** de escribir el nombre final (`.part` y renombrado). Al arrancar se borra lo que quede en `updates\`.
+  - **Decidido en el corte 4:** la verificación lee el `.part` ya escrito, que es lo que se va a ejecutar. Si no vale, se borra. Un instalador que ya está en `updates\` con su nombre y su firma buena no se baja otra vez: es lo que pasa al decir que no en la pregunta y volver a "Instalar y reiniciar".
+  - Un fichero `lock` en `updates\`, bloqueado desde que empieza la descarga hasta que Ramal se cierra (o el usuario dice que no), impide que otro Ramal limpie o baje a la vez. El sistema lo suelta si el proceso muere.
+  - La limpieza espera 5 s, como la comprobación, para que el instalador que acaba de relanzar Ramal ya haya terminado. Lo que no se pueda borrar se queda para el próximo arranque, sin avisos. Si no queda nada, borra también la carpeta: el desinstalador del NSIS solo borra la de Ramal si está vacía.
 - **Cierre:** se reutiliza el camino de `close_window(quit = true)`: si `needs_close_confirmation` pregunta "¿Cancelar y cerrar?"; si se cancela, no se instala. Si sigue, cancela las acciones de red, guarda `state.json` y, justo antes de `cx.quit()`, lanza el instalador desacoplado.
+  - **Decidido en el corte 4:** al cerrar la ventana, un fetch se cancela sin preguntar (PRD 01, historia 7). Al instalar sí se pregunta, como pide la historia 8, con el mismo diálogo y los mismos botones, pero con un texto que nombra el fetch. El fetch periódico no cuenta.
+  - Si el instalador no arranca, Ramal no se cierra y lo dice. Las acciones de red ya se han cancelado.
 - **Instalador:** `setup.exe /P /NS /R`, que la plantilla NSIS de cargo-packager 0.11.8 ya entiende sin cambios:
   - `/P`: modo pasivo, solo la barra de progreso;
   - `/NS`: sin crear accesos directos nuevos;
@@ -149,7 +154,7 @@ Investigaciones:
 - **Notificación de versión nueva:** `Notification` del Kit con `autohide(false)`, título "Ramal 0.7.0 está disponible", mensaje "Tienes la 0.6.0." y `content` propio con los tres botones (la notificación del Kit solo trae un botón de acción). Un `id` fijo, para que "Buscar actualizaciones" no apile dos.
 - **Comandos** (tabla común del [ADR 0005](../adr/0005-comandos-como-acciones-de-gpui-con-una-tabla-comun.md)):
   - `CheckForUpdates` ("Buscar actualizaciones"), global, en el menú Ayuda encima de "Acerca de Ramal" y en la paleta (alias: "update", "actualizar", "version"). En la copia empaquetada no se registra: no sale ni en el menú ni en la paleta.
-  - `InstallUpdate`, interno, lo lanza el botón de la notificación; no sale en la paleta. Hasta el corte 4 dice que llegará próximamente, y la notificación de la versión sigue ahí.
+  - `InstallUpdate`, interno, lo lanza el botón de la notificación; no sale en la paleta. La notificación de la versión sigue ahí mientras baja y si se dice que no.
 - **Preferencias**, debajo del idioma (la ventana no tiene secciones, así que no hay "General"): la casilla "Buscar actualizaciones al arrancar" con el enlace "Qué se envía" (abre `PRIVACY.md` en GitHub). En la copia empaquetada no existe la fila.
 - **Acerca de Ramal:** añade el canal debajo de la versión: "Instalado desde GitHub" o "Instalado desde Microsoft Store". El canal llega al `Workspace` en `WorkspaceConfig::channel`, para que los tests lo inyecten.
 
@@ -193,7 +198,8 @@ Las del MVP y de los PRD 01 a 04, más:
   - firma del instalador: válida, de otra clave, y un `file:` firmado que no coincide con la versión del manifiesto;
   - JSON roto, campos que faltan, una `url` `http://`, manifiesto de más de 64 KiB;
   - 404, 500, tiempo agotado (el servidor no contesta) y sin red (un puerto cerrado);
-  - descarga cortada a medias: no queda el nombre final, solo `.part`, y la siguiente vez se borra.
+  - descarga cortada a medias: no queda el nombre final, solo `.part`, y la siguiente vez se borra;
+  - descarga que se para, instalador demasiado grande (con y sin `Content-Length`), limpieza con una descarga en curso y con un fichero abierto (`ramal-core/tests/install.rs`).
 - **Canal** (`ramal-core`): sin paquete, `Channel::current()` es `Nsis` (el CI de Rust no corre empaquetado). Lo empaquetado se prueba en el job `msix`.
 - **Carpeta e importación** (`ramal-core/tests/paths.rs`), con carpetas temporales: importa los dos ficheros, uno solo, ninguno; no reimporta con la marca; no pisa una carpeta que ya tiene `settings.toml`; un `state.json` que no se puede leer se copia igual (lo moverá a `.bad` el arranque, como hoy).
 - **Instancia** (`ramal-core/tests/instance.rs`): los dos nombres de canal son distintos y una instancia en uno no recibe las rutas mandadas al otro.
@@ -204,6 +210,7 @@ Las del MVP y de los PRD 01 a 04, más:
   - "Tienes la última versión" con la misma versión;
   - con la casilla desmarcada no se llama al comprobador al arrancar;
   - "Instalar y reiniciar" con un fetch en marcha pregunta; si se dice que no, no se lanza el instalador (un lanzador falso registra la llamada);
+  - dos veces seguidas baja una; cerrar el progreso no la cancela; `state.json` está guardado al lanzar; si el lanzador falla, Ramal sigue abierto y lo dice;
   - en canal `Packaged` (inyectado) no hay `CheckForUpdates` en la paleta ni fila en Preferencias, y no se comprueba al arrancar.
 - **Registro de acciones:** los comandos nuevos tienen etiqueta en los dos idiomas y no hay atajos repetidos en un mismo contexto.
 - **Instaladores** (`instaladores.yml`): los pasos "Actualizar encima" y el job `msix` de arriba.

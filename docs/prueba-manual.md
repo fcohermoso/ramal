@@ -399,6 +399,17 @@ Cada corte del [PRD 05](prd/05-firma-y-actualizaciones.md) rellena aquí su part
   - [ ] "Novedades" abre la página de esa versión y la notificación sigue. "Más tarde" y la ✕ la cierran, y no vuelve hasta el próximo arranque o hasta "Buscar actualizaciones".
   - [ ] Con un proxy en Configuración › Red e Internet › Proxy, "Buscar actualizaciones" pasa por él.
   - [ ] En la copia de la Store no están ni "Buscar actualizaciones" (menú y paleta) ni la casilla, y Ramal no se conecta a nada al arrancar.
+- [ ] **Instalar y reiniciar** (corte 4, [#162](https://github.com/fcohermoso/ramal/issues/162)). En la copia NSIS, en español. Necesita una versión más nueva con su `latest.json` firmado: se pasa en el corte 6, con la 0.6.1 publicada o con un borrador de prueba y su `latest.json` servido a mano.
+  - [ ] Preparación: varias pestañas abiertas, el tema cambiado y el acceso directo del escritorio borrado.
+  - [ ] "Instalar y reiniciar" saca "Descargando Ramal …" con el porcentaje y la barra, también con el tema oscuro. Cerrarla con la ✕ no para la descarga, y pulsar otra vez "Instalar y reiniciar" vuelve a mostrarla sin empezar de cero.
+  - [ ] Al terminar, Ramal se cierra solo, sale la barra de progreso del instalador, sin preguntas ni avisos de SmartScreen, y Ramal se vuelve a abrir. "Acerca de Ramal" muestra la versión nueva.
+  - [ ] Están las mismas pestañas, la misma activa, el tema y el estado de cada repo. No hay acceso directo nuevo en el escritorio, y en Aplicaciones instaladas hay un solo Ramal, con la versión nueva.
+  - [ ] Unos segundos después de reabrirse, `%LOCALAPPDATA%\Ramal\updates` ya no existe, y no ha salido ningún aviso. Si el instalador seguía abierto, desaparece en el siguiente arranque.
+  - [ ] Con un fetch, un pull o un push en marcha, al terminar la descarga pregunta si cancelarlo y cerrar. "Cancelar" lo deja todo como estaba, con la notificación de la versión. Volver a pulsar "Instalar y reiniciar" pregunta enseguida, sin bajar otra vez.
+  - [ ] Sin red a media descarga, sale "No se ha podido actualizar Ramal" con el motivo antes de un minuto, y Ramal sigue abierto.
+  - [ ] Con un instalador que no corresponde a la firma, sale "La descarga no está firmada por Ramal. No se ha instalado." y no se instala nada.
+  - [ ] Con Smart App Control activado, si bloquea el instalador, Ramal no se cierra y dice que no se ha podido abrir.
+  - [ ] Después de actualizar, desinstalar Ramal borra `%LOCALAPPDATA%\Ramal` entera.
 
 ## macOS, pendiente
 

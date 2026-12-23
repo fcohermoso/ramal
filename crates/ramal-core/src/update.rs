@@ -1,10 +1,13 @@
 //! Whether there is a newer Ramal than this one (PRD 05, "Manifiesto de
 //! actualización y firma" and "Red"): reads the update manifest of the
 //! latest release, `latest.json`, checks its minisign signature before
-//! parsing it, and compares versions. Only for the copy of the NSIS
-//! installer; the one of the Store is updated by the Store (ADR 0009).
+//! parsing it, and compares versions. Then downloads its installer and runs
+//! it ([`install`]). Only for the copy of the NSIS installer; the one of the
+//! Store is updated by the Store (ADR 0009).
 //!
 //! It blocks: the UI calls it from a background thread.
+
+pub mod install;
 
 use std::io;
 use std::sync::Arc;
@@ -16,8 +19,9 @@ use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use serde::Deserialize;
 use ureq::Agent;
-use ureq::config::AutoHeaderValue;
+use ureq::config::{AutoHeaderValue, ConfigBuilder};
 use ureq::tls::{RootCerts, TlsConfig};
+use ureq::typestate::AgentScope;
 
 /// The public keys of Ramal's releases: a signature of either is good.
 /// The first is the one of the CI; the second never leaves the maintainer,
@@ -35,11 +39,17 @@ const RELEASES: &str = "https://github.com/fcohermoso/ramal/releases/latest/down
 /// The name of the manifest, also in its signature.
 pub const MANIFEST: &str = "latest.json";
 
-/// Of each file, with its redirects.
+/// Of the manifest and of its signature, each with its redirects.
 const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long the download of the installer goes on without receiving anything.
+const STALLED: Duration = Duration::from_secs(30);
 
 /// A larger manifest or signature is not one of Ramal's.
 const MAX_MANIFEST: u64 = 64 * 1024;
+
+/// Nor is a larger installer.
+const MAX_INSTALLER: u64 = 200 * 1024 * 1024;
 
 /// The version of this copy.
 pub fn current_version() -> Version {
@@ -52,6 +62,8 @@ pub struct Endpoint {
     base: String,
     keys: Vec<String>,
     timeout: Duration,
+    stalled: Duration,
+    max_installer: u64,
     /// A server of the tests, the only one without TLS.
     loopback: bool,
 }
@@ -63,25 +75,59 @@ impl Endpoint {
             base: RELEASES.to_string(),
             keys: PUBLIC_KEYS.map(str::to_string).to_vec(),
             timeout: TIMEOUT,
+            stalled: STALLED,
+            max_installer: MAX_INSTALLER,
             loopback: false,
         }
     }
 
     /// A server on `127.0.0.1` with keys of its own. For tests: without
-    /// TLS and without the proxy.
+    /// TLS and without the proxy. `timeout` is also how long a download may
+    /// go without data.
     #[doc(hidden)]
     pub fn loopback(port: u16, keys: &[&str], timeout: Duration) -> Self {
         Self {
             base: format!("http://127.0.0.1:{port}"),
             keys: keys.iter().map(|k| k.to_string()).collect(),
             timeout,
+            stalled: timeout,
+            max_installer: MAX_INSTALLER,
             loopback: true,
         }
     }
 
+    /// Installers of up to `bytes`. For tests.
+    #[doc(hidden)]
+    pub fn with_max_installer(self, bytes: u64) -> Self {
+        Self {
+            max_installer: bytes,
+            ..self
+        }
+    }
+
+    /// For the manifest and its signature.
+    fn agent(&self) -> Agent {
+        self.agent_with(|config| config.timeout_global(Some(self.timeout)))
+    }
+
+    /// For the installer: as long as it takes, while something arrives.
+    fn download_agent(&self) -> Agent {
+        let stalled = Some(self.stalled);
+        self.agent_with(|config| {
+            config
+                .timeout_resolve(stalled)
+                .timeout_connect(stalled)
+                .timeout_per_read(stalled)
+                .timeout_per_write(stalled)
+        })
+    }
+
     /// Asks as `Ramal/<version>` and says nothing else (PRD 05,
     /// "Privacidad"): no other header, and always the same URL.
-    fn agent(&self) -> Agent {
+    fn agent_with(
+        &self,
+        timeouts: impl FnOnce(ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope>,
+    ) -> Agent {
         // Deprecated for its lack of post-quantum algorithms: they protect what
         // must stay secret for years, and here everything is public and signed.
         // aws-lc-rs would add a large C library to build and to ship.
@@ -90,7 +136,6 @@ impl Endpoint {
         let config = Agent::config_builder()
             // Of every request, those of a redirect too.
             .https_only(!self.loopback)
-            .timeout_global(Some(self.timeout))
             .user_agent(format!("Ramal/{}", env!("CARGO_PKG_VERSION")))
             .accept(AutoHeaderValue::None)
             .accept_encoding(AutoHeaderValue::None)
@@ -106,7 +151,7 @@ impl Endpoint {
         } else {
             config
         };
-        config.build().into()
+        timeouts(config).build().into()
     }
 
     fn get(&self, agent: &Agent, file: &str) -> Result<Vec<u8>, CheckError> {
@@ -256,6 +301,19 @@ mod tests {
         assert_eq!(agent.config().timeouts().global, Some(TIMEOUT));
         // Refused before connecting.
         let refused = agent.get("http://127.0.0.1:9/latest.json").call();
+        assert!(matches!(refused, Err(ureq::Error::RequireHttpsOnly(_))));
+    }
+
+    #[test]
+    fn the_installer_is_asked_over_https_without_a_total_time() {
+        let endpoint = Endpoint::github();
+        assert_eq!(endpoint.max_installer, 200 * 1024 * 1024);
+        let agent = endpoint.download_agent();
+        assert!(agent.config().https_only());
+        assert_eq!(agent.config().timeouts().global, None);
+        assert_eq!(agent.config().timeouts().connect, Some(STALLED));
+        assert_eq!(agent.config().timeout_per_read(), Some(STALLED));
+        let refused = agent.get("http://127.0.0.1:9/setup.exe").call();
         assert!(matches!(refused, Err(ureq::Error::RequireHttpsOnly(_))));
     }
 }

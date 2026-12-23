@@ -21,6 +21,12 @@ pub fn config_dir() -> Option<PathBuf> {
     }
 }
 
+/// Where the NSIS copy downloads its updates (PRD 05, "Instalar y
+/// reiniciar"): `%LOCALAPPDATA%\Ramal\updates`, inside its own folder.
+pub fn updates_dir() -> Option<PathBuf> {
+    Some(dirs::data_local_dir()?.join("Ramal").join("updates"))
+}
+
 /// `%APPDATA%\Ramal`, `~/Library/Application Support/Ramal`.
 fn nsis_dir() -> Option<PathBuf> {
     Some(dirs::config_dir()?.join("Ramal"))

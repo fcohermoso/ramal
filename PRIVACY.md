@@ -9,6 +9,7 @@ Ramal does not collect usage data and has no telemetry. It has no server of its 
 **The copy from GitHub** (the `setup.exe`) looks for a newer version of Ramal: once, a few seconds after it opens, and when you choose "Check for Updates".
 
 - It reads two files of the [latest release on GitHub](https://github.com/fcohermoso/ramal/releases/latest): `latest.json`, which says what the latest version is, and its signature, `latest.json.sig`.
+- If you choose "Install and Restart", it also downloads the installer of that version from the same release. It never does it by itself.
 - GitHub sees your IP address, as with any page you visit, and the header `User-Agent: Ramal/<version>`, with the version you have. Ramal sends no identifier, nothing about your system, and nothing about your repositories.
 - What GitHub does with that is in the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 - To turn it off, untick "Check for updates when Ramal starts" in Preferences. Then Ramal only looks when you choose "Check for Updates".
@@ -34,6 +35,7 @@ Ramal no recoge datos de uso ni tiene telemetría. No tiene servidor propio ni c
 **La copia de GitHub** (el `setup.exe`) busca si hay una versión más nueva de Ramal: una vez, unos segundos después de abrirse, y cuando eliges "Buscar actualizaciones".
 
 - Lee dos ficheros de la [última release en GitHub](https://github.com/fcohermoso/ramal/releases/latest): `latest.json`, que dice cuál es la última versión, y su firma, `latest.json.sig`.
+- Si eliges "Instalar y reiniciar", baja también el instalador de esa versión, de la misma release. Nunca lo hace por su cuenta.
 - GitHub ve tu dirección IP, como con cualquier página que visitas, y la cabecera `User-Agent: Ramal/<versión>`, con la versión que tienes. Ramal no envía ningún identificador, ni nada sobre tu sistema o tus repositorios.
 - Lo que GitHub hace con eso está en la [declaración de privacidad de GitHub](https://docs.github.com/es/site-policy/privacy-policies/github-general-privacy-statement).
 - Para que no lo haga, desmarca "Buscar actualizaciones al arrancar" en Preferencias. Así Ramal solo busca cuando eliges "Buscar actualizaciones".

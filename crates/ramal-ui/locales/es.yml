@@ -403,6 +403,7 @@ network:
   push_cancelled: "Push cancelado: puede que el remoto ya tenga los cambios; se comprobará en el próximo fetch"
   close_tab_ask: "Hay un push o un pull en marcha en esta pestaña. ¿Cancelarlo y cerrar?"
   close_app_ask: "Hay un push o un pull en marcha. ¿Cancelarlo y cerrar?"
+  install_ask: "Hay un push, un pull o un fetch en marcha. ¿Cancelarlo y cerrar para instalar la actualización?"
   close_confirm: "Cancelar y cerrar"
   merging: "Fusionando…"
   phase:
@@ -456,7 +457,8 @@ updates:
   notes: "Novedades"
   later: "Más tarde"
   latest: "Tienes la última versión (%{version})"
-  soon: "Instalar desde Ramal llegará próximamente. Por ahora, descárgala desde \"Novedades\"."
+  downloading: "Descargando Ramal %{version}…"
+  install_failed: "No se ha podido actualizar Ramal"
   failed: "No se han podido buscar actualizaciones"
   error:
     connection: "No hay conexión con GitHub."
@@ -464,6 +466,11 @@ updates:
     http: "GitHub ha respondido con el error HTTP %{code}."
     manifest: "La información de la última versión no es válida."
     signature: "La firma de la última versión no es válida."
+    not_signed: "La descarga no está firmada por Ramal. No se ha instalado."
+    too_large: "La descarga es demasiado grande para ser de Ramal. No se ha instalado."
+    busy: "Otra ventana de Ramal ya está descargando una actualización."
+    file: "No se ha podido guardar la descarga: %{error}"
+    launch: "No se ha podido abrir el instalador: %{error}"
 
 prefs:
   title: "Preferencias — Ramal"

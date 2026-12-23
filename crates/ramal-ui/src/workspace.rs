@@ -32,8 +32,8 @@ use crate::palette::{self, PaletteStart, PaletteView, RefChoice, ReviewChoice};
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
 
-pub use updates::UpdateChecker;
 use updates::Updates;
+pub use updates::{UpdateChecker, UpdateInstaller};
 
 /// How long the window must stay put before its bounds are saved.
 const BOUNDS_SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -46,6 +46,8 @@ pub struct WorkspaceConfig {
     /// What looks for a newer version. `None`, as in the tests, never does;
     /// the copy of the Store ignores it (PRD 05, story 15).
     pub updates: Option<UpdateChecker>,
+    /// What downloads and installs it; the copy of the Store ignores it too.
+    pub installer: Option<UpdateInstaller>,
 }
 
 struct Tab {
@@ -88,6 +90,15 @@ pub struct Workspace {
     updates: Updates,
 }
 
+/// Why Ramal closes, and so what comes after cancelling what runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Closing {
+    Window,
+    Quit,
+    /// Quits too, once the installer of a newer version runs (PRD 05).
+    Install,
+}
+
 /// The Preferences window: there is one at most.
 enum PreferencesWindow {
     Closed,
@@ -116,8 +127,11 @@ impl Workspace {
         });
         menus::tick(settings.messages, settings.presentation, cx);
         // The Store updates its own copy.
-        let checker = config.updates.clone();
-        let updates = Updates::new(checker.filter(|_| config.channel == Channel::Nsis));
+        let nsis = config.channel == Channel::Nsis;
+        let updates = Updates::new(
+            config.updates.clone().filter(|_| nsis),
+            config.installer.clone().filter(|_| nsis),
+        );
         // Before the bar, which reads the menus.
         menus::set_updates(updates.enabled(), cx);
         let menu_bar = (!menus::SYSTEM_BAR).then(|| AppMenuBar::new(cx));
@@ -163,7 +177,7 @@ impl Workspace {
         };
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
-            this.update(cx, |ws, cx| ws.close_window(false, window, cx))
+            this.update(cx, |ws, cx| ws.close_window(Closing::Window, window, cx))
                 .unwrap_or(true)
         });
         let saved = std::mem::take(&mut ws.state.tabs);
@@ -192,6 +206,7 @@ impl Workspace {
         ws.update_title(window);
         // So that Ctrl/Cmd+R and friends reach it before any click.
         window.focus(&ws.focus, cx);
+        ws.clean_updates(cx);
         ws.check_at_startup(window, cx);
         ws
     }
@@ -682,7 +697,7 @@ impl Workspace {
             }
             Command::OpenPreferences => self.open_preferences(cx),
             Command::Quit => {
-                if self.close_window(true, window, cx) {
+                if self.close_window(Closing::Quit, window, cx) {
                     cx.quit();
                 }
             }
@@ -765,11 +780,13 @@ impl Workspace {
         .detach();
     }
 
-    /// Whether some tab runs a push or a pull.
-    fn needs_close_confirmation(&self, cx: &App) -> bool {
-        self.tabs
-            .iter()
-            .any(|t| t.view.read(cx).close_needs_confirmation())
+    /// Whether some tab runs a push or a pull. Installing asks about a fetch
+    /// too (PRD 05, story 8): the user may have pressed it long before.
+    fn needs_close_confirmation(&self, how: Closing, cx: &App) -> bool {
+        self.tabs.iter().any(|t| {
+            let view = t.view.read(cx);
+            view.close_needs_confirmation() || how == Closing::Install && view.runs_network_action()
+        })
     }
 
     fn cancel_all(&self, cx: &mut Context<Self>) {
@@ -781,23 +798,31 @@ impl Workspace {
     /// Closing the window or quitting: asks first while a push or a pull
     /// runs, and cancels every network action (PRD 01, story 7). Returns
     /// whether it may close now.
-    fn close_window(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.closing || !self.needs_close_confirmation(cx) {
+    fn close_window(&mut self, how: Closing, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.closing || !self.needs_close_confirmation(how, cx) {
             self.cancel_all(cx);
             return true;
         }
-        let answer = ask_cancel_and_close(&tr!("network.close_app_ask"), window, cx);
+        let question = match how {
+            Closing::Window | Closing::Quit => tr!("network.close_app_ask"),
+            Closing::Install => tr!("network.install_ask"),
+        };
+        let answer = ask_cancel_and_close(&question, window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if !answer.await {
-                return;
-            }
+            let yes = answer.await;
             let _ = this.update_in(cx, |ws, window, cx| {
+                if !yes {
+                    if how == Closing::Install {
+                        ws.keep_open();
+                    }
+                    return;
+                }
                 ws.closing = true;
                 ws.cancel_all(cx);
-                if quit {
-                    cx.quit();
-                } else {
-                    window.remove_window();
+                match how {
+                    Closing::Window => window.remove_window(),
+                    Closing::Quit => cx.quit(),
+                    Closing::Install => ws.run_installer(window, cx),
                 }
             });
         })
