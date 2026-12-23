@@ -5,14 +5,13 @@
 //! keys made only for them, already thrown away: `a` and `b` are the two
 //! keys that Ramal would carry, and `other` is somebody else's.
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc::{Receiver, channel};
+use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
 use ramal_core::update::{
     CheckError, Endpoint, InvalidSignature, MANIFEST, Update, check, current_version, verify,
 };
+use ramal_test_support::http::{Answer, serve};
 use semver::Version;
 
 const KEYS: [&str; 2] = [
@@ -29,69 +28,8 @@ macro_rules! fixture {
     };
 }
 
-/// What the server answers to a path.
-#[derive(Clone)]
-enum Answer {
-    /// The status line without its version, and the body.
-    With(&'static str, Vec<u8>),
-    Redirect(&'static str),
-    /// Nothing: it reads the request and waits.
-    Silence,
-}
-
 fn ok(body: &[u8]) -> Answer {
-    Answer::With("200 OK", body.to_vec())
-}
-
-/// Serves until the process ends; the requests, as they arrive.
-fn serve(answers: Vec<(&'static str, Answer)>) -> (u16, Receiver<Vec<String>>) {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = channel();
-    std::thread::spawn(move || {
-        let mut silent = Vec::new();
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            // One request per connection: the answers close it.
-            let request = read_request(&stream);
-            let path = request[0].split(' ').nth(1).unwrap_or_default().to_string();
-            let _ = tx.send(request);
-            let answer = answers.iter().find(|(p, _)| *p == path);
-            match answer.map(|(_, a)| a.clone()) {
-                Some(Answer::With(status, body)) => reply(&mut stream, status, "", &body),
-                Some(Answer::Redirect(to)) => {
-                    let location = format!("Location: {to}\r\n");
-                    reply(&mut stream, "302 Found", &location, b"");
-                }
-                Some(Answer::Silence) => silent.push(stream),
-                None => reply(&mut stream, "404 Not Found", "", b"Not Found"),
-            }
-        }
-    });
-    (port, rx)
-}
-
-fn read_request(stream: &TcpStream) -> Vec<String> {
-    let lines = BufReader::new(stream).lines();
-    let head = lines
-        .map_while(Result::ok)
-        .take_while(|l| !l.is_empty())
-        .collect::<Vec<_>>();
-    if head.is_empty() {
-        vec![String::new()]
-    } else {
-        head
-    }
-}
-
-fn reply(stream: &mut TcpStream, status: &str, headers: &str, body: &[u8]) {
-    let length = body.len();
-    let head = format!(
-        "HTTP/1.1 {status}\r\n{headers}Content-Length: {length}\r\nConnection: close\r\n\r\n"
-    );
-    // The client may leave before the end of a body that is too large.
-    let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(body);
+    Answer::ok(body)
 }
 
 fn version(v: &str) -> Version {

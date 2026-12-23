@@ -36,7 +36,7 @@ pub use file_view::{FileTarget, FileView, FileViewEvent};
 pub use rebase_editor::{RebaseEditor, RebaseEditorEvent};
 pub use repo_settings::{RepoSettings, Section as RepoSettingsSection};
 pub use repo_view::{DetailTarget, Remembered, RepoView, RepoViewEvent, ViewConfig};
-pub use workspace::{UpdateChecker, Workspace, WorkspaceConfig, window_bounds};
+pub use workspace::{UpdateChecker, UpdateInstaller, Workspace, WorkspaceConfig, window_bounds};
 
 pub use commands::{
     About, CheckForUpdates, CloseTab, InstallUpdate, NextStash, NextTab, OpenCommandPalette,
@@ -101,6 +101,7 @@ pub fn run(
             channel: ramal_core::channel::Channel::current(),
             // The releases only have an installer for Windows.
             updates: cfg!(windows).then(UpdateChecker::github),
+            installer: cfg!(windows).then(UpdateInstaller::github).flatten(),
             ..Default::default()
         };
         let window = gpui_kit::open_window(options, cx, move |window, cx| {

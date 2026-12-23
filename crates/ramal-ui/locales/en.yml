@@ -415,6 +415,7 @@ network:
   push_cancelled: "Push cancelled: the remote may already have the changes; the next fetch will tell."
   close_tab_ask: "A push or a pull is running in this tab. Cancel it and close?"
   close_app_ask: "A push or a pull is running. Cancel it and close?"
+  install_ask: "A push, a pull or a fetch is running. Cancel it and close to install the update?"
   close_confirm: "Cancel it and close"
   # The merge of a pull, once its fetch is done.
   merging: "Merging…"
@@ -473,7 +474,8 @@ updates:
   notes: "What's New"
   later: "Later"
   latest: "You have the latest version (%{version})"
-  soon: "Installing from Ramal is coming soon. For now, download it from \"What's New\"."
+  downloading: "Downloading Ramal %{version}…"
+  install_failed: "Could not update Ramal"
   failed: "Could not check for updates"
   error:
     connection: "No connection to GitHub."
@@ -481,6 +483,11 @@ updates:
     http: "GitHub answered with HTTP error %{code}."
     manifest: "The information about the latest version is not valid."
     signature: "The signature of the latest version is not valid."
+    not_signed: "The download is not signed by Ramal. It has not been installed."
+    too_large: "The download is too large to be Ramal's. It has not been installed."
+    busy: "Another Ramal window is already downloading an update."
+    file: "The download could not be saved: %{error}"
+    launch: "The installer could not be opened: %{error}"
 
 prefs:
   title: "Preferences — Ramal"

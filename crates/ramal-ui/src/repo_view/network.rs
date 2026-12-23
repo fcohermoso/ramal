@@ -80,6 +80,12 @@ impl Running {
         push || pull || self.merging()
     }
 
+    /// Whether it has a push or a fetch still to end.
+    pub fn on_the_network(&self) -> bool {
+        let rest = &self.actions[self.current.min(self.actions.len())..];
+        rest.iter().any(|a| a.network().is_some())
+    }
+
     /// The merge of a pull, once its fetch is done: it cannot be cancelled
     /// and the strip says "Merging…" (story 3).
     pub fn merging(&self) -> bool {
@@ -126,6 +132,13 @@ impl RepoView {
         self.running
             .as_ref()
             .is_some_and(Running::close_needs_confirmation)
+    }
+
+    /// Whether a push, a pull or a fetch of the user runs; the periodic
+    /// fetch does not count.
+    pub fn runs_network_action(&self) -> bool {
+        let running = self.running.as_ref();
+        running.is_some_and(|r| r.on_the_network() || r.merging())
     }
 
     /// Cancels the network action that runs, if any, and the periodic

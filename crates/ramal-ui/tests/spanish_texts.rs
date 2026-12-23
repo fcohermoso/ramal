@@ -111,3 +111,20 @@ fn the_warnings_of_the_settings_are_translated() {
         ]
     );
 }
+
+/// Word for word, as PRD 05 has them (stories 7 and 8).
+#[test]
+fn installing_an_update_speaks_spanish() {
+    let texts: std::collections::BTreeMap<_, _> =
+        ramal_ui::i18n::messages("es").into_iter().collect();
+    for (key, text) in [
+        ("updates.downloading", "Descargando Ramal %{version}…"),
+        (
+            "updates.error.not_signed",
+            "La descarga no está firmada por Ramal. No se ha instalado.",
+        ),
+        ("network.close_confirm", "Cancelar y cerrar"),
+    ] {
+        assert_eq!(texts[key], text, "{key}");
+    }
+}

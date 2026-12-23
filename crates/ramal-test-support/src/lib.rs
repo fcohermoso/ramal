@@ -3,6 +3,7 @@
 //! generator for large histories.
 
 mod generate;
+pub mod http;
 
 pub use generate::{GeneratedHistory, generate_history};
 
