@@ -45,6 +45,9 @@ pub struct Settings {
     pub theme: ThemeChoice,
     /// Applied when Ramal starts (story 51).
     pub language: LanguageChoice,
+    /// Look for a newer version when Ramal starts (PRD 05, story 11). The
+    /// copy of the Store keeps it, but never looks.
+    pub check_for_updates: bool,
     /// How commit messages and their signatures show (PRD 02, stories 43-47).
     pub messages: MessageSettings,
     /// How the graph and the detail show (PRD 02, stories 27-32).
@@ -69,6 +72,7 @@ impl Default for Settings {
             columns: VisibleColumns::default(),
             theme: ThemeChoice::default(),
             language: LanguageChoice::default(),
+            check_for_updates: true,
             messages: MessageSettings::default(),
             presentation: Presentation::default(),
             integrations: IntegrationSettings::default(),
@@ -395,6 +399,7 @@ const KEYS: &[Key] = &[
         v => search_depth = count(v, 0, MAX_SEARCH_DEPTH)),
     key!(None, "theme", s => s.theme.name(), v => theme = choice(v)),
     key!(None, "language", s => s.language.name(), v => language = choice(v)),
+    key!(None, "check_for_updates", s => s.check_for_updates, v => check_for_updates = v.as_bool()),
     key!(Some("columns"), "date", s => s.columns.date, v => columns.date = v.as_bool()),
     key!(Some("columns"), "author", s => s.columns.author, v => columns.author = v.as_bool()),
     key!(Some("columns"), "commit", s => s.columns.commit, v => columns.commit = v.as_bool()),

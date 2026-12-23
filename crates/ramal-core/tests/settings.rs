@@ -50,6 +50,7 @@ fn changed() -> Settings {
         },
         theme: ThemeChoice::Dark,
         language: LanguageChoice::Spanish,
+        check_for_updates: false,
         messages: MessageSettings {
             signature: false,
             shortcodes: false,
@@ -132,6 +133,7 @@ only_current_branch = true
 search_depth = 5
 theme = "dark"
 language = "es"
+check_for_updates = false
 
 [columns]
 date = false
@@ -356,4 +358,17 @@ fn the_custom_providers_are_saved_only_when_they_change_and_go_when_empty() {
     let text = f.text();
     assert!(!text.contains("integrations"), "{text}");
     assert!(text.starts_with("# mine"), "{text}");
+}
+
+/// PRD 05, story 11: whoever comes from the 0.5 gets the check.
+#[test]
+fn a_file_of_the_0_5_looks_for_updates_until_told_not_to() {
+    let f = with(Some("theme = \"dark\"\nlanguage = \"es\"\n"));
+    let (mut s, warnings) = f.file.load();
+    assert!(s.check_for_updates);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    s.check_for_updates = false;
+    f.file.save(&s).unwrap();
+    assert!(f.text().contains("check_for_updates = false"));
+    assert_eq!(f.file.load().0, s);
 }

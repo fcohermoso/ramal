@@ -448,6 +448,23 @@ window:
   repos_found: "%{count} repositorios en %{folder}"
   open_all: "Abrir todos"
 
+updates:
+  check: "Buscar actualizaciones"
+  available: "Ramal %{version} está disponible"
+  current: "Tienes la %{version}."
+  install: "Instalar y reiniciar"
+  notes: "Novedades"
+  later: "Más tarde"
+  latest: "Tienes la última versión (%{version})"
+  soon: "Instalar desde Ramal llegará próximamente. Por ahora, descárgala desde \"Novedades\"."
+  failed: "No se han podido buscar actualizaciones"
+  error:
+    connection: "No hay conexión con GitHub."
+    timeout: "GitHub ha tardado demasiado en responder."
+    http: "GitHub ha respondido con el error HTTP %{code}."
+    manifest: "La información de la última versión no es válida."
+    signature: "La firma de la última versión no es válida."
+
 prefs:
   title: "Preferencias — Ramal"
   save_failed: "No se han podido guardar las preferencias: %{error}"
@@ -462,6 +479,8 @@ prefs:
   language_en: "English"
   language_es: "Español"
   language_restart: "Reinicia Ramal para verlo en español."
+  check_for_updates: "Buscar actualizaciones al arrancar"
+  what_is_sent: "Qué se envía"
   date_format: "Formato de fecha"
   date_time: "Fecha y hora"
   date_only: "Solo fecha"

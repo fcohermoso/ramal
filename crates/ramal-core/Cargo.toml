@@ -25,6 +25,13 @@ regex = "1"
 fancy-regex = "0.16.2"
 percent-encoding = "2.3.2"
 toml_edit = "0.25.21"
+# The updater (PRD 05, ADR 0009): rustls with ring, which needs neither
+# CMake nor NASM, and only the certificates of the system.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "win-system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+minisign-verify = "0.3.2"
+semver = { version = "1.0.28", features = ["serde"] }
+base64 = "0.23.1"
 
 # The identity of the package and its folder (PRD 05), through WinRT: safe
 # calls. The same version as gpui. `LocalFolder` needs Storage_Search.

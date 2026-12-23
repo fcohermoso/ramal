@@ -233,8 +233,9 @@ impl RepoView {
         let upstream = sync.and_then(SyncState::upstream);
         Facts {
             tabs: true,
-            // The workspace knows.
+            // The workspace knows these two.
             other_tabs: false,
+            updates: false,
             repo: self.session.is_some(),
             busy: self.is_busy(),
             operation: self.blocked(),

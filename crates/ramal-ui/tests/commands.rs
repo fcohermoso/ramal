@@ -111,7 +111,10 @@ fn without_a_repo_only_the_global_commands_apply() {
             | Command::PreviousTab
             | Command::GoToRef
             | Command::ResumeReview
-            | Command::EndReviewFrom => Availability::NotApplicable,
+            | Command::EndReviewFrom
+            // Only in a copy that updates itself (PRD 05).
+            | Command::CheckForUpdates
+            | Command::InstallUpdate => Availability::NotApplicable,
             // The preferences of the app that View changes.
             _ if s.command.app_wide() => Availability::Available,
             Command::ToggleShortcodes | Command::ToggleMarkdown => Availability::Available,

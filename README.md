@@ -15,6 +15,8 @@ Por ahora solo hay versión para Windows; la de macOS está en pausa. El instala
 
 - **Windows 10 22H2 u 11 (x64):** `ramal_…_x64-setup.exe`, sin permisos de administrador. Si SmartScreen avisa: "Más información" y "Ejecutar de todas formas".
 
+Qué se conecta a la red y qué envía: [PRIVACY.md](PRIVACY.md).
+
 ## Desarrollo
 
 Workspace de Rust (versión fijada en `rust-toolchain.toml`); hace falta git ≥ 2.31 en el `PATH` para los tests.

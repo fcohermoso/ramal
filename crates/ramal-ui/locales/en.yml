@@ -464,6 +464,24 @@ window:
   repos_found: "%{count} repositories in %{folder}"
   open_all: "Open all"
 
+# A newer version of Ramal (PRD 05).
+updates:
+  check: "Check for Updates"
+  available: "Ramal %{version} is available"
+  current: "You have %{version}."
+  install: "Install and Restart"
+  notes: "What's New"
+  later: "Later"
+  latest: "You have the latest version (%{version})"
+  soon: "Installing from Ramal is coming soon. For now, download it from \"What's New\"."
+  failed: "Could not check for updates"
+  error:
+    connection: "No connection to GitHub."
+    timeout: "GitHub took too long to answer."
+    http: "GitHub answered with HTTP error %{code}."
+    manifest: "The information about the latest version is not valid."
+    signature: "The signature of the latest version is not valid."
+
 prefs:
   title: "Preferences — Ramal"
   save_failed: "The preferences could not be saved: %{error}"
@@ -480,6 +498,9 @@ prefs:
   language_es: "Español"
   # Shown in the language chosen, not in the current one.
   language_restart: "Restart Ramal to see it in English."
+  check_for_updates: "Check for updates when Ramal starts"
+  # A link to PRIVACY.md.
+  what_is_sent: "What is sent"
   date_format: "Date format"
   date_time: "Date and time"
   date_only: "Date only"

@@ -541,3 +541,32 @@ fn the_reviews_filter_by_hash_and_subject() {
     assert!(found("zzz").is_empty());
     assert_eq!(found("").len(), 2);
 }
+
+/// PRD 05, story 15: the copy of the Store has no such command. Installing
+/// belongs to the note of a newer version.
+#[test]
+fn looking_for_updates_is_only_in_a_copy_that_updates_itself() {
+    let list = |updates| {
+        let facts = Facts {
+            updates,
+            busy: true,
+            ..repo_facts(None)
+        };
+        sections(&facts, &[Command::InstallUpdate])
+    };
+    let s = list(true);
+    assert_eq!(
+        listed(&s, Command::CheckForUpdates),
+        Some(Availability::Available)
+    );
+    assert_eq!(listed(&s, Command::InstallUpdate), None);
+    for query in ["update", "actualizar", "version", "buscar actualizaciones"] {
+        assert!(
+            commands(&filter(&s, query)).contains(&Command::CheckForUpdates),
+            "{query}"
+        );
+    }
+    let s = list(false);
+    assert_eq!(listed(&s, Command::CheckForUpdates), None);
+    assert_eq!(listed(&s, Command::InstallUpdate), None);
+}

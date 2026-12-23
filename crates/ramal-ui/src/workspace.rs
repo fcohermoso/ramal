@@ -2,6 +2,8 @@
 //! with recent repos, a tab per repo, the picker for a folder with several
 //! repos, and what is remembered in `state.json` between sessions (#14).
 
+mod updates;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -30,6 +32,9 @@ use crate::palette::{self, PaletteStart, PaletteView, RefChoice, ReviewChoice};
 use crate::preferences::Preferences;
 use crate::repo_view::{Remembered, RepoView, RepoViewEvent, ViewConfig};
 
+pub use updates::UpdateChecker;
+use updates::Updates;
+
 /// How long the window must stay put before its bounds are saved.
 const BOUNDS_SAVE_DELAY: Duration = Duration::from_millis(500);
 
@@ -38,6 +43,9 @@ pub struct WorkspaceConfig {
     pub view: ViewConfig,
     /// Where this copy of Ramal comes from (PRD 05).
     pub channel: Channel,
+    /// What looks for a newer version. `None`, as in the tests, never does;
+    /// the copy of the Store ignores it (PRD 05, story 15).
+    pub updates: Option<UpdateChecker>,
 }
 
 struct Tab {
@@ -77,6 +85,7 @@ pub struct Workspace {
     closing: bool,
     /// The title of the window, as last set.
     title: String,
+    updates: Updates,
 }
 
 /// The Preferences window: there is one at most.
@@ -106,6 +115,11 @@ impl Workspace {
             apply_theme(this.settings.theme, window, cx);
         });
         menus::tick(settings.messages, settings.presentation, cx);
+        // The Store updates its own copy.
+        let checker = config.updates.clone();
+        let updates = Updates::new(checker.filter(|_| config.channel == Channel::Nsis));
+        // Before the bar, which reads the menus.
+        menus::set_updates(updates.enabled(), cx);
         let menu_bar = (!menus::SYSTEM_BAR).then(|| AppMenuBar::new(cx));
         let bounds = cx.observe_window_bounds(window, |this, window, cx| {
             this.window_moved(window, cx);
@@ -145,6 +159,7 @@ impl Workspace {
             save_bounds: None,
             closing: false,
             title: String::new(),
+            updates,
         };
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
@@ -177,6 +192,7 @@ impl Workspace {
         ws.update_title(window);
         // So that Ctrl/Cmd+R and friends reach it before any click.
         window.focus(&ws.focus, cx);
+        ws.check_at_startup(window, cx);
         ws
     }
 
@@ -539,6 +555,7 @@ impl Workspace {
         };
         Facts {
             other_tabs: self.tabs.len() > 1,
+            updates: self.updates_itself(),
             ..facts
         }
     }
@@ -671,6 +688,8 @@ impl Workspace {
             }
             Command::About => Self::show_about(self.config.channel, window, cx),
             Command::OpenWebsite => cx.open_url(menus::WEBSITE),
+            Command::CheckForUpdates => self.check_for_updates(window, cx),
+            Command::InstallUpdate => self.install_update(window, cx),
             Command::OpenCommandPalette => self.open_palette(PaletteStart::Commands, window, cx),
             Command::GoToRef => self.open_palette(PaletteStart::Refs, window, cx),
             Command::ResumeReview => {

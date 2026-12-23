@@ -18,6 +18,9 @@ use crate::i18n::{after_restart, tr};
 use crate::issue_linking::{IssueFields, Typed as IssueTyped};
 use crate::{CloseTab, Workspace};
 
+/// What Ramal sends and to whom (PRD 05, story 13).
+const PRIVACY: &str = "https://github.com/fcohermoso/ramal/blob/main/PRIVACY.md";
+
 /// A setting that is typed.
 struct Field {
     id: &'static str,
@@ -100,6 +103,8 @@ pub(crate) struct Preferences {
     issues: IssueFields,
     /// The pull request providers of the user's own (PRD 04, story 24).
     providers: ProviderEditor,
+    /// Whether this copy of Ramal looks for updates.
+    updates: bool,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -107,6 +112,7 @@ pub(crate) struct Preferences {
 impl Preferences {
     pub(crate) fn new(ws: &Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = ws.read(cx).settings().clone();
+        let updates = ws.read(cx).updates_itself();
         let typed = FIELDS
             .iter()
             .enumerate()
@@ -155,6 +161,7 @@ impl Preferences {
             typed,
             issues,
             providers,
+            updates,
             focus,
             _subs: subs,
         }
@@ -327,6 +334,22 @@ impl Render for Preferences {
                 .text_color(theme.muted_foreground)
                 .child(tr!("prefs.language_restart", locale = next))
         });
+        // Not in the copy of the Store (PRD 05, stories 11, 13 and 15).
+        let updates = self.updates.then(|| {
+            let sent = Button::new("pref-what-is-sent")
+                .link()
+                .small()
+                .label(tr!("prefs.what_is_sent"))
+                .on_click(|_, _, cx| cx.open_url(PRIVACY));
+            let check = self.check(
+                "pref-check-for-updates",
+                tr!("prefs.check_for_updates"),
+                |s| s.check_for_updates,
+                |s, on| s.check_for_updates = on,
+                cx,
+            );
+            h_flex().gap_2().child(check).child(sent)
+        });
         v_flex()
             .id("preferences")
             .track_focus(&self.focus)
@@ -356,6 +379,7 @@ impl Render for Preferences {
                 cx,
             ))
             .child(v_flex().gap_1().child(language).children(restart))
+            .children(updates)
             .child(self.choice::<DateFormat>(
                 "pref-date-format",
                 tr!("prefs.date_format"),
