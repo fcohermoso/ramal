@@ -3,7 +3,8 @@
      with ramal.exe, THIRD-PARTY-NOTICES.txt and icons/msix/, and sets here the
      version of ramal.exe and, once the name is reserved in Partner Center, the
      identity of the MSIX_* variables of the repo. What is written below is the
-     identity for tests. -->
+     identity for tests. "Ramal" was taken in the Store: both DisplayName carry
+     the name reserved there. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -15,7 +16,7 @@
   <Identity Name="fcohermoso.RamalPrueba" Publisher="CN=RamalPrueba"
             Version="0.0.0.0" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>Ramal</DisplayName>
+    <DisplayName>Ramal Git Viewer</DisplayName>
     <PublisherDisplayName>fcohermoso</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -33,7 +34,7 @@
   <Applications>
     <Application Id="Ramal" Executable="ramal.exe"
                  uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
-      <uap:VisualElements DisplayName="Ramal"
+      <uap:VisualElements DisplayName="Ramal Git Viewer"
                           Description="A desktop viewer of the history of git repositories"
                           BackgroundColor="transparent"
                           Square150x150Logo="Assets\Square150x150Logo.png"
