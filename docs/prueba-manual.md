@@ -382,7 +382,7 @@ Cada corte del [PRD 05](prd/05-firma-y-actualizaciones.md) rellena aquí su part
     Copy-Item -Recurse $env:APPDATA\Ramal $env:TEMP\Ramal-backup
     Add-AppxPackage firmado.msix
     ```
-  - [ ] Sale en el menú Inicio y en Aplicaciones instaladas como "Ramal", con su icono nítido, también con la pantalla escalada, y sin ventana de consola.
+  - [ ] Sale en el menú Inicio y en Aplicaciones instaladas como "Ramal Git Viewer" (el título de la ventana sigue siendo "Ramal"), con su icono nítido, también con la pantalla escalada, y sin ventana de consola.
   - [ ] En un terminal nuevo, `ramal C:\ruta\al\repo` abre el repo.
   - [ ] M1, `AppData` con integridad media: tras cambiar el tema, mover la ventana y cerrar, `settings.toml` y `state.json` cambian en `%LOCALAPPDATA%\Packages\<PFN>\LocalState`. No cambian en `%APPDATA%\Ramal`, y no aparece `Packages\<PFN>\LocalCache\Roaming\Ramal`.
   - [ ] M2, GCM: en un clon con remoto HTTPS privado, sin la credencial guardada (`cmdkey /delete:git:https://github.com`), Fetch abre la ventana de Git Credential Manager. Al iniciar sesión el fetch termina, `cmdkey /list` vuelve a mostrar la credencial y un `git fetch` en un terminal ya no pregunta.
