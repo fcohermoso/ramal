@@ -1,6 +1,6 @@
 # Ramal
 
-Visor y gestor de historial git de escritorio: muestra el grafo de commits de un repositorio local y permite actuar sobre él (ramas, tags, commits, stashes).
+Cliente git de escritorio centrado en el historial: muestra el grafo de commits de un repositorio local, permite actuar sobre él (ramas, tags, commits, stashes) y crear commits con los cambios del directorio de trabajo.
 
 ## Lenguaje
 
@@ -8,12 +8,16 @@ Visor y gestor de historial git de escritorio: muestra el grafo de commits de un
 La representación visual del historial: una fila por commit con sus líneas de ascendencia en carriles de colores.
 _Avoid_: árbol, log
 
-**Fila de cambios sin confirmar**:
+**Fila de cambios sin commit**:
 La fila sintética en lo alto del grafo que representa los cambios del directorio de trabajo y del índice respecto a HEAD.
 _Avoid_: working copy, uncommitted commit
 
+**Panel de cambios**:
+El panel a la izquierda del grafo que lista los ficheros con cambios sin commit y desde el que se hace stage y commit. Convive con la fila de cambios sin commit.
+_Avoid_: columna (reservada para las del grafo), sidebar, working copy
+
 **Detalle de commit**:
-El panel que muestra los metadatos y los ficheros cambiados de un commit (o de la fila de cambios sin confirmar). Se abre en línea, bajo su fila, o anclado abajo, siguiendo a la fila seleccionada. El diff de un fichero se abre en la vista de diff.
+El panel que muestra los metadatos y los ficheros cambiados de un commit (o de la fila de cambios sin commit). Se abre en línea, bajo su fila, o anclado abajo, siguiendo a la fila seleccionada. El diff de un fichero se abre en la vista de diff.
 _Avoid_: commit view, inspector
 
 **Estado de firma**:
@@ -21,11 +25,11 @@ Lo que el detalle de commit dice de la firma GPG, X.509 o SSH de un commit: veri
 _Avoid_: firma (por el resultado de verificarla), signature status
 
 **Vista de diff**:
-La vista que sustituye el contenido de la pestaña para mostrar los diffs de un commit, de la fila de cambios sin confirmar o de una comparación: lista de ficheros a la izquierda y diffs a la derecha. Esc vuelve al grafo.
+La vista que ocupa el sitio del grafo para mostrar los diffs de un commit, de la fila de cambios sin commit o de una comparación: lista de ficheros a la izquierda y diffs a la derecha. Con los cambios sin commit, el panel de cambios hace de lista. Esc vuelve al grafo.
 _Avoid_: diff viewer, editor de diffs
 
 **Comparación**:
-El detalle entre dos commits cualesquiera (o un commit y la fila de cambios sin confirmar): los ficheros que cambian del más antiguo al más nuevo, sin pasar por su merge-base.
+El detalle entre dos commits cualesquiera (o un commit y la fila de cambios sin commit): los ficheros que cambian del más antiguo al más nuevo, sin pasar por su merge-base.
 _Avoid_: diff range, compare view
 
 **Revisión de código**:
@@ -100,8 +104,28 @@ _Avoid_: operación (reservada para la operación en curso), comando, tarea
 Una acción que habla con un remoto (fetch, pull, push, borrar rama remota, prune de un remoto). Muestra su progreso y se puede cancelar.
 _Avoid_: operación de red, sincronización
 
+**Staged**:
+Los cambios que están en el índice y que entrarán en el próximo commit. Ponerlos ahí es hacer *stage*; sacarlos, *unstage*.
+_Avoid_: preparados, preparar, índice (en la interfaz)
+
+**Changes**:
+En el panel de cambios, los cambios de ficheros con seguimiento que aún no están staged. Un fichero cambiado después de su stage está en Staged y en Changes a la vez.
+_Avoid_: sin preparar, unstaged
+
+**Untracked**:
+Los ficheros que git aún no sigue.
+_Avoid_: sin seguimiento, no seguidos
+
+**Discard**:
+Perder los cambios de un fichero que no están staged; lo staged se conserva.
+_Avoid_: descartar, revertir
+
+**Amend**:
+Rehacer el último commit con lo que está staged y, si se quiere, otro mensaje.
+_Avoid_: enmendar, corregir
+
 **Stash**:
-Cambios sin confirmar guardados aparte con un mensaje, para recuperarlos más tarde. En el grafo es un vértice cuadrado unido solo a su commit base.
+Cambios sin commit guardados aparte con un mensaje, para recuperarlos más tarde. En el grafo es un vértice cuadrado unido solo a su commit base.
 _Avoid_: alijo, cambios guardados, shelve
 
 **Commit base** (de un stash):

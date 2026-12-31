@@ -3,7 +3,7 @@ Visor de historial git (grafo de commits) de escritorio en Rust para Windows y m
 
 ## Documentación
 
-- **Spec:** [PRD del MVP](docs/prd/00-mvp.md) y PRDs de las fases [1](docs/prd/01-sincronizar-y-stash.md), [2](docs/prd/02-historial-avanzado.md), [3](docs/prd/03-revision-de-codigo.md) y [4](docs/prd/04-configuracion-e-integraciones.md).
+- **Spec:** [PRD del MVP](docs/prd/00-mvp.md) y PRDs de las fases [1](docs/prd/01-sincronizar-y-stash.md), [2](docs/prd/02-historial-avanzado.md), [3](docs/prd/03-revision-de-codigo.md), [4](docs/prd/04-configuracion-e-integraciones.md), [5](docs/prd/05-firma-y-actualizaciones.md) y [6](docs/prd/06-panel-de-cambios.md).
 - **Decisiones:** [ADRs](docs/adr/) y [glosario](GLOSSARY.md).
 - **Investigaciones:** [docs/research/](docs/research/), con el [catálogo de funciones](docs/research/catalogo-funciones.md) como referencia de paridad.
 - **Pruebas:** [lista de prueba manual](docs/prueba-manual.md).
