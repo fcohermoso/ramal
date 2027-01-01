@@ -226,7 +226,7 @@ jobs:
       identidad: ${{ steps.msix.outputs.identidad }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: ramal-exe
           path: target/release
@@ -408,7 +408,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: ramal-release
           path: release
